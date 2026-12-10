@@ -166,10 +166,8 @@ def test_F_TASK_007_a_goal_shows_its_full_delegation_chain(launch, model):
         turn("delegate", to="dev", goal="写代码", acceptance="能跑"),
         turn("delegate", to="qa", goal="写测试", acceptance="能跑"),
         WAIT,
-        expect_error,
         turn("accept"),
         WAIT,
-        expect_error,
         turn("accept"),
     )
     model.script("dev", deliver_ok("login.py"))

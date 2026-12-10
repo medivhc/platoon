@@ -9,14 +9,46 @@
         tid = org.submit(...)
         org.wait_task(tid, "succeeded")
 """
+
 from __future__ import annotations
 
+import contextlib
+import os
+from collections.abc import Callable
 from pathlib import Path
-from typing import Callable
 
 import pytest
 
-from tests.e2e.harness import OrgHarness, OrgSpec, ScriptedModel, load_api, mvp_org
+from tests.e2e.harness import (
+    OrgHarness,
+    OrgSpec,
+    PlatoonNotImplemented,
+    ScriptedModel,
+    load_api,
+    mvp_org,
+)
+
+# ---------------------------------------------------------------------------
+# 未实现 = 待办，不是失败
+#
+# 设置环境变量 PLATOON_PENDING=xfail 时（CI 默认如此），因"功能未实现"而失败的用例
+# 记为 xfail，其它任何原因的失败照常失败。本地做 TDD 时不设置，红灯照常显示。
+# "功能未实现"指：抛出 PlatoonNotImplemented（platoon.api 不存在），
+# 或实现代码对尚未实现的部分抛出 NotImplementedError。
+# ---------------------------------------------------------------------------
+PENDING_EXCEPTIONS = (PlatoonNotImplemented, NotImplementedError)
+
+
+@pytest.hookimpl(hookwrapper=True)
+def pytest_runtest_makereport(item, call):
+    outcome = yield
+    report = outcome.get_result()
+    if os.environ.get("PLATOON_PENDING") != "xfail":
+        return
+    pending = call.excinfo is not None and call.excinfo.errisinstance(PENDING_EXCEPTIONS)
+    if report.when in ("setup", "call") and pending:
+        report.outcome = "skipped"
+        report.wasxfail = f"未实现：{call.excinfo.value}"
 
 
 @pytest.fixture
@@ -56,7 +88,5 @@ def launch(api, spec, model, record_dir, tmp_path) -> Callable[..., OrgHarness]:
     yield _launch
 
     for org in started:
-        try:
+        with contextlib.suppress(Exception):  # 清理阶段不掩盖用例本身的失败
             org.stop()
-        except Exception:  # 清理阶段不掩盖用例本身的失败
-            pass

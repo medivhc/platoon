@@ -1,4 +1,5 @@
 """多个用例共用的剧本片段。只组合 harness 的公开能力，不含断言。"""
+
 from __future__ import annotations
 
 from typing import Any

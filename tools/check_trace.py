@@ -7,6 +7,7 @@
 测试通过 @pytest.mark.feature("F-XXX-000") 或在测试名/文档字符串中写出 ID 来引用功能点。
 存在未覆盖的 [MVP] 功能点时，退出码为 1。
 """
+
 from __future__ import annotations
 
 import re
@@ -37,8 +38,7 @@ def main() -> int:
 
     unknown = sorted(refs - feats.keys())
     missing = sorted(
-        fid for fid, (_, scope) in feats.items()
-        if fid not in refs and (check_all or scope == "MVP")
+        fid for fid, (_, scope) in feats.items() if fid not in refs and (check_all or scope == "MVP")
     )
 
     mvp_total = sum(1 for _, s in feats.values() if s == "MVP")

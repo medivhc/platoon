@@ -1,4 +1,5 @@
 """测试基础设施自身的检查（不涉及 Platoon 的功能行为）。"""
+
 from __future__ import annotations
 
 import pytest

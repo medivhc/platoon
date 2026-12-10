@@ -3,6 +3,7 @@
 标准组织的监督参数：心跳超时 0.5 秒，打回上限 2 次，违规上限 2 次。
 "超过上限"指第 3 次才触发。
 """
+
 from __future__ import annotations
 
 import pytest
@@ -25,7 +26,8 @@ REJECT = turn("reject", reason="还是不行")
 def _rejected_three_times(org, model, *, dev_extra=(), pm_extra=()):
     """dev 交付 3 次、pm 打回 3 次，使任务超过打回上限。返回 dev 的子任务。"""
     _, child = delegate_to_dev(
-        org, model,
+        org,
+        model,
         dev=[deliver_ok(), deliver_ok(), deliver_ok(), *dev_extra],
         pm_after=[REJECT, REJECT, REJECT, *pm_extra],
     )
@@ -40,8 +42,11 @@ def test_F_SUP_001_a_silent_assignee_is_declared_lost(launch, model):
     t = org.wait_task(child["id"], "failed", timeout=3.0)
     assert t["failure_reason"] == REASON_ASSIGNEE_LOST
     wait_until(
-        lambda: [o for o in model.observations("pm", "task_failed")
-                 if o["task"]["failure_reason"] == REASON_ASSIGNEE_LOST],
+        lambda: [
+            o
+            for o in model.observations("pm", "task_failed")
+            if o["task"]["failure_reason"] == REASON_ASSIGNEE_LOST
+        ],
         lambda o: len(o) == 1,
         what="pm 收到失联通知",
     )
@@ -70,13 +75,16 @@ def test_F_SUP_002_a_third_rejection_degrades_and_stops_retrying(launch, model):
 def test_F_SUP_002_b_rejections_within_limit_are_redone_normally(launch, model):
     org = launch()
     _, child = delegate_to_dev(
-        org, model,
+        org,
+        model,
         dev=[deliver_ok(), deliver_ok(), deliver_ok()],
         pm_after=[REJECT, REJECT],
     )
-    t = wait_until(lambda: org.task(child["id"]),
-                   lambda t: t["rejections"] == 2 and t["state"] == "delivered",
-                   what="第 2 次打回后重做并再次交付")
+    t = wait_until(
+        lambda: org.task(child["id"]),
+        lambda t: t["rejections"] == 2 and t["state"] == "delivered",
+        what="第 2 次打回后重做并再次交付",
+    )
     assert t["state"] == "delivered"
     assert org.supervisor()["state"] == "normal"
 
@@ -94,8 +102,9 @@ def test_F_SUP_003_b_human_can_continue_with_an_instruction(launch, model):
     org = launch()
     t = _rejected_three_times(org, model, dev_extra=[deliver_ok("login_v4.py")], pm_extra=[turn("accept")])
     org.takeover(t["id"], "continue", "先补错误处理再提交")
-    [ins] = wait_until(lambda: model.observations("dev", "instruction"), lambda o: len(o) == 1,
-                       what="dev 收到人工指示")
+    [ins] = wait_until(
+        lambda: model.observations("dev", "instruction"), lambda o: len(o) == 1, what="dev 收到人工指示"
+    )
     assert ins["text"] == "先补错误处理再提交"
     done = org.wait_task(t["id"], "succeeded")
     assert done["result"]["artifact"] == "login_v4.py"
@@ -123,8 +132,9 @@ def test_F_SUP_003_d_human_can_cancel(launch, model):
 def test_F_SUP_004_a_unauthorised_tool_call_is_blocked_and_counted(launch, model):
     org = launch()
     delegate_to_dev(org, model, dev=[turn("call_tool", tool="run_tests")])
-    [r] = wait_until(lambda: model.action_results("dev", "call_tool"), lambda r: len(r) == 1,
-                     what="dev 的工具调用得到结果")
+    [r] = wait_until(
+        lambda: model.action_results("dev", "call_tool"), lambda r: len(r) == 1, what="dev 的工具调用得到结果"
+    )
     assert r["ok"] is False
     assert r["error"] == ERR_TOOL_NOT_ALLOWED
     assert org.violations("dev") == 1

@@ -77,13 +77,28 @@ Platoon 把 L4 智驾中间件的工程方法（发布订阅、Action、心跳�
 ## 常用命令
 
 ```bash
-pip install -e ".[test]"
+pip install -e ".[dev]"
+pre-commit install              # 提交前自动跑 lint、类型检查、可追溯性检查
 pytest                          # 全部
 pytest -m mvp                   # 只跑 MVP
 pytest -k F_TASK_005            # 只跑某个功能点
 pytest tests/harness_selftest   # 只验证测试基础设施
 python tools/check_trace.py     # 可追溯性检查
+ruff check . && ruff format --check . && mypy   # lint 与类型检查
 ```
+
+## CI 与代码规范
+
+- 每次推送到 main 和每个 PR 都会跑 CI（`.github/workflows/ci.yml`）：
+  - **Lint 与类型检查**：`ruff check`、`ruff format --check`、`mypy`。规则配置在 `pyproject.toml`。
+  - **测试**：Python 3.11 / 3.12 / 3.13 三个版本，外加可追溯性检查。CI 摘要里有按模块统计的实现进度。
+- **未实现不算失败**：CI 设置了 `PLATOON_PENDING=xfail`，因"功能未实现"而失败的用例记为 xfail，其它任何失败照常让 CI 变红。"功能未实现"只包括两种情况：
+  - `platoon.api` 还不存在；
+  - 实现代码对尚未做的部分抛出 `NotImplementedError`。
+
+  所以实现时，**尚未实现的接口必须抛 `NotImplementedError`**，不要返回占位值、不要 `pass`，否则会把"未实现"变成"实现错误"，或者更糟，让测试意外通过。
+- 本地默认不设置 `PLATOON_PENDING`，红灯照常显示，便于做 TDD。
+- CI 必须保持绿色。CI 变红说明有真实的失败，优先修复，不要靠跳过或标记 xfail 绕过。
 
 ## 技术约定
 
@@ -100,7 +115,7 @@ python tools/check_trace.py     # 可追溯性检查
 ## 提交约定
 
 - 一次提交只做一件事：一个功能点的红绿重构、一次文档修订、一次契约调整。
-- 提交前：`pytest` 中除尚未实现的用例外全部通过，`check_trace.py` 通过。
+- 提交前：`pytest` 中除尚未实现的用例外全部通过，lint、类型检查和 `check_trace.py` 通过（装了 pre-commit 会自动检查）。
 - 提交说明第一行用 `docs:` / `test:` / `feat:` / `refactor:` / `chore:` 开头，正文写清楚改了什么、对应哪些功能点。
 
 ## 不要做的事

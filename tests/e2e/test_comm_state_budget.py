@@ -1,4 +1,5 @@
 """第 4–6 节 频道（COMM）、共享知识（STATE）、预算（BUDGET）"""
+
 from __future__ import annotations
 
 import pytest
@@ -70,7 +71,9 @@ def test_F_STATE_001_b_reading_always_returns_the_latest_version(launch, model):
     )
     model.script("dev", turn("read_kb", key="policy/code-style"))
     org.submit("交付登录功能", "可以登录", to="pm")
-    [r] = wait_until(lambda: model.action_results("dev", "read_kb"), lambda r: len(r) == 1, what="dev 读到知识")
+    [r] = wait_until(
+        lambda: model.action_results("dev", "read_kb"), lambda r: len(r) == 1, what="dev 读到知识"
+    )
     assert r["result"]["value"] == "Black"
     assert r["result"]["version"] == 2
 
@@ -115,8 +118,11 @@ def test_F_BUDGET_001_a_exhausted_budget_fails_the_task_and_notifies_the_issuer(
     assert t["failure_reason"] == REASON_BUDGET_EXHAUSTED
     assert model.remaining("dev") == 1  # 耗尽后没有再取回合
     wait_until(
-        lambda: [o for o in model.observations("pm", "task_failed")
-                 if o["task"]["failure_reason"] == REASON_BUDGET_EXHAUSTED],
+        lambda: [
+            o
+            for o in model.observations("pm", "task_failed")
+            if o["task"]["failure_reason"] == REASON_BUDGET_EXHAUSTED
+        ],
         lambda o: len(o) == 1,
         what="pm 收到预算耗尽通知",
     )

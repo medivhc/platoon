@@ -1,4 +1,5 @@
 """第 1 节 组织定义与启动（ORG）"""
+
 from __future__ import annotations
 
 import pytest
@@ -40,7 +41,8 @@ def test_F_ORG_002_a_reporting_cycle_is_rejected_and_nothing_starts(api, model, 
     spec.roles["qa"]["reports_to"] = "dev"
     err = _launch_expecting_rejection(api, spec, model, record_dir, tmp_path)
     where = f"{err.location} {err.reason}"
-    assert "dev" in where and "qa" in where, f"错误没有指出成环的角色：{where}"
+    assert "dev" in where, f"错误没有指出成环的角色：{where}"
+    assert "qa" in where, f"错误没有指出成环的角色：{where}"
     assert model.calls == []  # 没有任何 agent 被启动
 
 
@@ -67,7 +69,8 @@ def test_F_ORG_003_a_org_tree_shows_reporting_lines_and_states(launch):
     tree = org.tree()
     assert tree["name"] == "human"
     [pm] = tree["children"]
-    assert pm["name"] == "pm" and pm["state"] == "standby"
+    assert pm["name"] == "pm"
+    assert pm["state"] == "standby"
     assert {c["name"] for c in pm["children"]} == {"dev", "qa"}
     for c in pm["children"]:
         assert c["children"] == []

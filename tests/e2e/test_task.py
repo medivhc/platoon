@@ -1,13 +1,14 @@
 """第 3 节 任务委派（TASK）"""
+
 from __future__ import annotations
 
 import pytest
 
 from tests.e2e.flows import ACCEPT, GOAL, delegate_to_dev, deliver_ok
 from tests.e2e.harness import (
-    WAIT,
     ERR_NOT_DIRECT_SUBORDINATE,
     ERR_TASK_ALREADY_ENDED,
+    WAIT,
     stays,
     turn,
     wait_until,
@@ -29,7 +30,7 @@ def test_F_TASK_001_a_delegating_to_direct_subordinate_creates_accepted_task(lau
 
 def _dev_delegates_to(org, model, target):
     """让 dev 拿到一个任务，并在执行中尝试委派给 target。"""
-    root, child = delegate_to_dev(
+    _, child = delegate_to_dev(
         org, model, dev=[turn("delegate", to=target, goal="帮我测一下", acceptance="通过")]
     )
     results = wait_until(
@@ -80,9 +81,7 @@ def test_F_TASK_004_a_successful_delivery_carries_the_artifact(launch, model):
 @pytest.mark.feature("F-TASK-004")
 def test_F_TASK_004_b_failed_delivery_carries_the_reason(launch, model):
     org = launch()
-    _, child = delegate_to_dev(
-        org, model, dev=[turn("deliver", status="failure", reason="依赖的库无法安装")]
-    )
+    _, child = delegate_to_dev(org, model, dev=[turn("deliver", status="failure", reason="依赖的库无法安装")])
     t = org.wait_task(child["id"], "failed")
     assert t["failure_reason"] == "依赖的库无法安装"
 
@@ -91,7 +90,8 @@ def test_F_TASK_004_b_failed_delivery_carries_the_reason(launch, model):
 def test_F_TASK_005_a_rejected_result_is_redone_with_the_reason(launch, model):
     org = launch()
     _, child = delegate_to_dev(
-        org, model,
+        org,
+        model,
         dev=[deliver_ok(), deliver_ok("login_v2.py")],
         pm_after=[turn("reject", reason="缺少错误处理")],
     )
@@ -108,7 +108,8 @@ def test_F_TASK_005_a_rejected_result_is_redone_with_the_reason(launch, model):
 def test_F_TASK_005_b_redone_result_can_then_be_accepted(launch, model):
     org = launch()
     _, child = delegate_to_dev(
-        org, model,
+        org,
+        model,
         dev=[deliver_ok(), deliver_ok("login_v2.py")],
         pm_after=[turn("reject", reason="缺少错误处理"), turn("accept")],
     )
@@ -122,7 +123,9 @@ def test_F_TASK_006_a_issuer_can_cancel_a_running_task(launch, model):
     _, child = delegate_to_dev(org, model, dev=[turn("report", progress="进行中")], wait_states=("running",))
     org.cancel(child["id"])
     org.wait_task(child["id"], "cancelled")
-    wait_until(lambda: model.observations("dev", "task_cancelled"), lambda o: len(o) == 1, what="dev 收到取消")
+    wait_until(
+        lambda: model.observations("dev", "task_cancelled"), lambda o: len(o) == 1, what="dev 收到取消"
+    )
 
 
 @pytest.mark.feature("F-TASK-006")

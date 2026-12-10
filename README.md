@@ -16,7 +16,8 @@
 本项目按 spec-driven TDD 推进：功能文档 → 端到端测试框架 → 功能点拆分 → 自然语言用例 → 具体测试用例 → 严格 TDD 实现。
 
 ```bash
-pip install -e ".[test]"
+pip install -e ".[dev]"
+pre-commit install
 pytest                        # 跑全部测试
 python tools/check_trace.py   # 检查每个 MVP 功能点是否已有测试覆盖
 ```

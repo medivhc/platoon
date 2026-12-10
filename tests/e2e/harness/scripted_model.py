@@ -44,16 +44,26 @@
       action_result   {"action", "ok", "result", "error"}  —— 上一个动作的结果
   - 被拒绝的动作也会产生 action_result（ok=False，error 为错误代码）。
 """
+
 from __future__ import annotations
 
 from collections import defaultdict, deque
 from dataclasses import dataclass, field
 from typing import Any
 
-
 ACTIONS = {
-    "delegate", "report", "deliver", "reject", "accept", "call_tool",
-    "read_kb", "write_kb", "publish", "hang", "spend", "wait",
+    "delegate",
+    "report",
+    "deliver",
+    "reject",
+    "accept",
+    "call_tool",
+    "read_kb",
+    "write_kb",
+    "publish",
+    "hang",
+    "spend",
+    "wait",
 }
 
 
@@ -73,7 +83,7 @@ class ScriptedModel:
     _scripts: dict[str, deque] = field(default_factory=lambda: defaultdict(deque))
     calls: list[dict[str, Any]] = field(default_factory=list)
 
-    def script(self, role: str, *turns: dict[str, Any]) -> "ScriptedModel":
+    def script(self, role: str, *turns: dict[str, Any]) -> ScriptedModel:
         self._scripts[role].extend(turns)
         return self
 

@@ -3,6 +3,7 @@
 测试用它拼出一份组织声明并写成 YAML 文件，再交给被测系统启动。
 声明格式是 Platoon 对用户暴露的外部契约，因此放在 e2e 层定义。
 """
+
 from __future__ import annotations
 
 import copy
@@ -37,7 +38,7 @@ class OrgSpec:
         tools: list[str] | None = None,
         budget: int = 10_000,
         model: str = "scripted",
-    ) -> "OrgSpec":
+    ) -> OrgSpec:
         self.roles[name] = {
             "reports_to": reports_to,
             "subscribe": subscribe or [],
@@ -47,11 +48,11 @@ class OrgSpec:
         }
         return self
 
-    def knowledge_entry(self, key: str, *, owner: str, value: Any) -> "OrgSpec":
+    def knowledge_entry(self, key: str, *, owner: str, value: Any) -> OrgSpec:
         self.knowledge[key] = {"owner": owner, "value": value}
         return self
 
-    def with_supervision(self, **overrides: Any) -> "OrgSpec":
+    def with_supervision(self, **overrides: Any) -> OrgSpec:
         self.supervision.update(overrides)
         return self
 

@@ -30,7 +30,7 @@ tools/check_trace.py    检查每个 [MVP] 功能点都有测试引用
 ## 运行
 
 ```bash
-pip install -e ".[test]"
+pip install -e ".[dev]"
 pytest                          # 全部
 pytest -m mvp                   # 只跑 MVP
 pytest tests/harness_selftest   # 只验证基础设施

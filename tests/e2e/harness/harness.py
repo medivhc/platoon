@@ -6,12 +6,14 @@
 被测系统需要在 `platoon.api` 中提供下面 PlatoonAPI / OrgHandle 描述的公开接口。
 在实现出现之前，launch 会以 PlatoonNotImplemented 失败，这正是第 5 步要看到的红灯。
 """
+
 from __future__ import annotations
 
 import importlib
 import time
+from collections.abc import Callable
 from pathlib import Path
-from typing import Any, Callable, Protocol, TypeVar
+from typing import Any, Protocol, TypeVar
 
 T = TypeVar("T")
 
@@ -20,8 +22,14 @@ T = TypeVar("T")
 # ---------------------------------------------------------------------------
 # 任务状态（第 3、7 节）。delivered = 已交付成功、待发起方验收。
 TASK_STATES = {
-    "accepted", "running", "delivered", "succeeded", "failed", "cancelled",
-    "degraded", "awaiting_human",
+    "accepted",
+    "running",
+    "delivered",
+    "succeeded",
+    "failed",
+    "cancelled",
+    "degraded",
+    "awaiting_human",
 }
 TERMINAL_TASK_STATES = {"succeeded", "failed", "cancelled"}
 
@@ -87,7 +95,7 @@ class OrgHandle(Protocol):
     # 频道、知识、预算
     def publish(self, channel: str, body: Any) -> None: ...  # 人类向频道发布
     def received(self, agent: str) -> list[dict[str, Any]]: ...  # [{"channel", "body"}]
-    def kb_get(self, key: str) -> dict[str, Any]: ...            # {"value", "version", "owner"}
+    def kb_get(self, key: str) -> dict[str, Any]: ...  # {"value", "version", "owner"}
     def budget(self, agent: str | None = None) -> dict[str, int]: ...  # {"used", "limit"}
 
     # 录制
@@ -100,16 +108,18 @@ class PlatoonAPI(Protocol):
     def replay(self, recording: Path, *, model: Any) -> OrgHandle: ...
     #   重放一份录制。model 仅用于证明回放期间没有调用模型。
     def load_recording(self, recording: Path) -> dict[str, list[dict[str, Any]]]: ...
+
     #   {"messages": [...], "task_events": [{"task", "state"}, ...],
     #    "model_calls": [{"role", "observation", "turn"}, ...]}
 
 
 def load_api() -> PlatoonAPI:
     try:
-        return importlib.import_module("platoon.api")  # type: ignore[return-value]
+        return importlib.import_module("platoon.api")
     except ModuleNotFoundError as exc:
         raise PlatoonNotImplemented(
-            "platoon.api 尚未实现：需要提供 launch()、replay()、load_recording()，见 tests/e2e/harness/harness.py"
+            "platoon.api 尚未实现：需要提供 launch()、replay()、load_recording()，"
+            "见 tests/e2e/harness/harness.py"
         ) from exc
 
 
@@ -175,12 +185,14 @@ class OrgHarness:
         """等待 parent 派生出执行方为 assignee 的子任务（并可要求其进入某些状态）。"""
         unknown = set(states) - TASK_STATES
         assert not unknown, f"测试里用了未定义的任务状态：{unknown}"
-        return wait_until(
+        found = wait_until(
             lambda: self.child(parent_id, assignee),
             lambda c: c is not None and (not states or c["state"] in states),
             timeout=timeout,
             what=f"{parent_id} 派给 {assignee} 的子任务进入 {states or '任意状态'}",
         )
+        assert found is not None
+        return found
 
     # ---- agent / 监督 ----------------------------------------------------
     def wait_agent(self, name: str, state: str, timeout: float = 5.0) -> dict[str, Any]:

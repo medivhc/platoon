@@ -1,4 +1,5 @@
 """第 2 节 Agent 生命周期（LIFE）"""
+
 from __future__ import annotations
 
 import pytest

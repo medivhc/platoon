@@ -51,6 +51,32 @@ def test_harness_rejects_undefined_states():
         OrgHarness(Dummy()).wait_task("t1", "done")
 
 
+def test_wait_agent_tolerates_an_agent_that_is_not_registered_yet():
+    class Dummy:
+        def __init__(self):
+            self.probes = 0
+
+        def agents(self):
+            self.probes += 1
+            return {} if self.probes == 1 else {"dev": {"state": "active"}}
+
+    assert OrgHarness(Dummy()).wait_agent("dev", "active", timeout=1.0)["state"] == "active"
+
+
+def test_wait_task_tolerates_a_task_that_is_not_visible_yet():
+    class Dummy:
+        def __init__(self):
+            self.probes = 0
+
+        def task(self, _):
+            self.probes += 1
+            if self.probes == 1:
+                raise KeyError("task")
+            return {"state": "running"}
+
+    assert OrgHarness(Dummy()).wait_task("t1", "running", timeout=1.0)["state"] == "running"
+
+
 def test_missing_implementation_is_reported_as_not_implemented():
     try:
         load_api()

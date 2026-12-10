@@ -14,8 +14,6 @@ from __future__ import annotations
 
 import contextlib
 import os
-import subprocess
-import sys
 from collections.abc import Callable
 from pathlib import Path
 
@@ -30,6 +28,7 @@ from tests.e2e.harness import (
     load_api,
     mvp_org,
 )
+from tests.e2e.harness.workspace import WORKSPACE_TEST, create_workspace_repo
 
 # ---------------------------------------------------------------------------
 # 未实现 = 待办，不是失败
@@ -76,27 +75,15 @@ def llm() -> FakeLLM:
     return FakeLLM()
 
 
-# 工作区仓库的测试命令：ok.txt 的内容是 yes 时通过
-WORKSPACE_TEST = f"{sys.executable} check.py"
-CHECK_PY = "import sys\nsys.exit(0 if open('ok.txt').read().strip() == 'yes' else 1)\n"
+# 工作区仓库的测试命令由 harness.workspace 定义，测试用例通过这里导入，
+# 保持 `from tests.e2e.conftest import WORKSPACE_TEST` 的既有写法不变。
+__all__ = ["WORKSPACE_TEST", "launch", "llm", "model", "record_dir", "spec", "workspace"]
 
 
 @pytest.fixture
 def workspace(tmp_path: Path) -> Path:
     """一个真实的 git 仓库，作为组织的工作区（F-AGENT-004）。初始时测试不通过。"""
-    repo = tmp_path / "repo"
-    repo.mkdir()
-    (repo / "check.py").write_text(CHECK_PY)
-    (repo / "ok.txt").write_text("no\n")
-    (repo / "README.md").write_text("demo\n")
-
-    def git(*args: str) -> None:
-        subprocess.run(["git", *args], cwd=repo, check=True, capture_output=True)
-
-    git("init", "-q", "-b", "main")
-    git("add", "-A")
-    git("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "init")
-    return repo
+    return create_workspace_repo(tmp_path)
 
 
 @pytest.fixture

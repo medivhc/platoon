@@ -151,22 +151,32 @@ def load_api() -> PlatoonAPI:
 # ---------------------------------------------------------------------------
 # 测试侧的便利封装
 # ---------------------------------------------------------------------------
+# 默认等待上限。CI 机器可能被多个任务挤占，5 秒对一次「启动组织 → 调度器执行」
+# 并不宽裕；按协调手册 P-04，统一放宽到 10 秒。用例显式传入的 timeout 仍然优先。
+DEFAULT_TIMEOUT = 10.0
+
+
 def wait_until(
     probe: Callable[[], T],
     predicate: Callable[[T], bool],
     *,
-    timeout: float = 5.0,
+    timeout: float = DEFAULT_TIMEOUT,
     interval: float = 0.02,
     what: str = "条件",
 ) -> T:
     """轮询直到 predicate 成立；超时则以最后一次观察值报错，便于定位。"""
     deadline = time.monotonic() + timeout
+    polls = 0
     last = probe()
+    polls += 1
     while not predicate(last):
-        if time.monotonic() > deadline:
-            raise AssertionError(f"等待{what}超时（{timeout}s），最后观察到：{last!r}")
-        time.sleep(interval)
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            raise AssertionError(f"等待{what}超时（{timeout}s，轮询 {polls} 次），最后观察到：{last!r}")
+        # 最后一段不要睡过 deadline，否则反馈会变慢。
+        time.sleep(min(interval, remaining))
         last = probe()
+        polls += 1
     return last
 
 
@@ -208,24 +218,35 @@ class OrgHarness:
         self.org = org
 
     # ---- 任务 ----------------------------------------------------------
-    def wait_task(self, task_id: str, *states: str, timeout: float = 5.0) -> dict[str, Any]:
+    def _task_or_none(self, task_id: str) -> dict[str, Any] | None:
+        """任务可能在下一次轮询前才可见；把"暂时查不到"当作尚未就绪。"""
+        try:
+            return self.org.task(task_id)
+        except KeyError:
+            return None
+
+    def wait_task(self, task_id: str, *states: str, timeout: float = DEFAULT_TIMEOUT) -> dict[str, Any]:
         unknown = set(states) - TASK_STATES
         assert not unknown, f"测试里用了未定义的任务状态：{unknown}"
-        return wait_until(
-            lambda: self.org.task(task_id),
-            lambda t: t["state"] in states,
+        found = wait_until(
+            lambda: self._task_or_none(task_id),
+            lambda t: t is not None and t["state"] in states,
             timeout=timeout,
             what=f"任务 {task_id} 进入 {states}",
         )
+        assert found is not None
+        return found
 
     def child(self, parent_id: str, assignee: str) -> dict[str, Any] | None:
         for cid in self.org.task(parent_id)["children"]:
-            c = self.org.task(cid)
-            if c["assignee"] == assignee:
+            c = self._task_or_none(cid)
+            if c is not None and c["assignee"] == assignee:
                 return c
         return None
 
-    def wait_child(self, parent_id: str, assignee: str, *states: str, timeout: float = 5.0) -> dict[str, Any]:
+    def wait_child(
+        self, parent_id: str, assignee: str, *states: str, timeout: float = DEFAULT_TIMEOUT
+    ) -> dict[str, Any]:
         """等待 parent 派生出执行方为 assignee 的子任务（并可要求其进入某些状态）。"""
         unknown = set(states) - TASK_STATES
         assert not unknown, f"测试里用了未定义的任务状态：{unknown}"
@@ -239,16 +260,18 @@ class OrgHarness:
         return found
 
     # ---- agent / 监督 ----------------------------------------------------
-    def wait_agent(self, name: str, state: str, timeout: float = 5.0) -> dict[str, Any]:
+    def wait_agent(self, name: str, state: str, timeout: float = DEFAULT_TIMEOUT) -> dict[str, Any]:
         assert state in LIFE_STATES, f"未定义的生命周期状态：{state}"
-        return wait_until(
-            lambda: self.org.agents()[name],
-            lambda a: a["state"] == state,
+        found = wait_until(
+            lambda: self.org.agents().get(name),
+            lambda a: a is not None and a["state"] == state,
             timeout=timeout,
             what=f"agent {name} 进入 {state}",
         )
+        assert found is not None
+        return found
 
-    def wait_supervisor(self, state: str, timeout: float = 5.0) -> dict[str, Any]:
+    def wait_supervisor(self, state: str, timeout: float = DEFAULT_TIMEOUT) -> dict[str, Any]:
         assert state in SUPERVISOR_STATES, f"未定义的监督状态：{state}"
         return wait_until(
             self.org.supervisor,

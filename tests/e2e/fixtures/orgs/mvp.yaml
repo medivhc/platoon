@@ -10,13 +10,13 @@ roles:
   dev:
     reports_to: pm
     subscribe: ["org/eng/dev/**"]
-    tools: [write_code]
+    tools: [read_file, write_file]
     budget: 10000
     model: scripted
   qa:
     reports_to: pm
     subscribe: ["org/eng/qa/**"]
-    tools: [run_tests]
+    tools: [read_file, run_tests]
     budget: 10000
     model: scripted
 knowledge:
@@ -27,3 +27,4 @@ supervision:
   heartbeat_timeout_s: 0.5
   max_rejections: 2
   max_violations: 2
+  max_invalid_outputs: 2

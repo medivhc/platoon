@@ -1,3 +1,4 @@
+from .fake_llm import FakeLLM, garbage, reply
 from .harness import *
 from .harness import (
     LIFE_STATES,
@@ -20,12 +21,15 @@ __all__ = [
     "TASK_STATES",
     "TERMINAL_TASK_STATES",
     "WAIT",
+    "FakeLLM",
     "OrgHarness",
     "OrgSpec",
     "PlatoonNotImplemented",
     "ScriptedModel",
+    "garbage",
     "load_api",
     "mvp_org",
+    "reply",
     "stays",
     "turn",
     "wait_until",

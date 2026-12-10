@@ -19,12 +19,14 @@ class OrgSpec:
     name: str = "test-org"
     roles: dict[str, dict[str, Any]] = field(default_factory=dict)
     knowledge: dict[str, dict[str, Any]] = field(default_factory=dict)
+    workspace: dict[str, str] | None = None
     supervision: dict[str, Any] = field(
         default_factory=lambda: {
             # 测试里把时间阈值压到很短，避免用例变慢
             "heartbeat_timeout_s": 0.5,
             "max_rejections": 2,
             "max_violations": 2,
+            "max_invalid_outputs": 2,
         }
     )
 
@@ -38,6 +40,7 @@ class OrgSpec:
         tools: list[str] | None = None,
         budget: int = 10_000,
         model: str = "scripted",
+        duty: str | None = None,
     ) -> OrgSpec:
         self.roles[name] = {
             "reports_to": reports_to,
@@ -46,6 +49,13 @@ class OrgSpec:
             "budget": budget,
             "model": model,
         }
+        if duty is not None:
+            self.roles[name]["duty"] = duty
+        return self
+
+    def with_workspace(self, repo: str, test: str) -> OrgSpec:
+        """工作区：一个代码仓库（本地路径）及其测试命令（F-AGENT-004）。"""
+        self.workspace = {"repo": repo, "test": test}
         return self
 
     def knowledge_entry(self, key: str, *, owner: str, value: Any) -> OrgSpec:
@@ -64,6 +74,7 @@ class OrgSpec:
                 "roles": self.roles,
                 "knowledge": self.knowledge,
                 "supervision": self.supervision,
+                **({"workspace": self.workspace} if self.workspace else {}),
             }
         )
 
@@ -77,7 +88,7 @@ def mvp_org() -> OrgSpec:
     return (
         OrgSpec(name="mvp")
         .role("pm", reports_to=None, subscribe=["org/eng/**"])
-        .role("dev", reports_to="pm", subscribe=["org/eng/dev/**"], tools=["write_code"])
-        .role("qa", reports_to="pm", subscribe=["org/eng/qa/**"], tools=["run_tests"])
+        .role("dev", reports_to="pm", subscribe=["org/eng/dev/**"], tools=["read_file", "write_file"])
+        .role("qa", reports_to="pm", subscribe=["org/eng/qa/**"], tools=["read_file", "run_tests"])
         .knowledge_entry("policy/code-style", owner="pm", value="PEP 8")
     )

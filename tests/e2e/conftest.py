@@ -14,12 +14,15 @@ from __future__ import annotations
 
 import contextlib
 import os
+import subprocess
+import sys
 from collections.abc import Callable
 from pathlib import Path
 
 import pytest
 
 from tests.e2e.harness import (
+    FakeLLM,
     OrgHarness,
     OrgSpec,
     PlatoonNotImplemented,
@@ -68,6 +71,35 @@ def model() -> ScriptedModel:
 
 
 @pytest.fixture
+def llm() -> FakeLLM:
+    """替身大模型，给 model 不是 scripted 的角色用。"""
+    return FakeLLM()
+
+
+# 工作区仓库的测试命令：ok.txt 的内容是 yes 时通过
+WORKSPACE_TEST = f"{sys.executable} check.py"
+CHECK_PY = "import sys\nsys.exit(0 if open('ok.txt').read().strip() == 'yes' else 1)\n"
+
+
+@pytest.fixture
+def workspace(tmp_path: Path) -> Path:
+    """一个真实的 git 仓库，作为组织的工作区（F-AGENT-004）。初始时测试不通过。"""
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    (repo / "check.py").write_text(CHECK_PY)
+    (repo / "ok.txt").write_text("no\n")
+    (repo / "README.md").write_text("demo\n")
+
+    def git(*args: str) -> None:
+        subprocess.run(["git", *args], cwd=repo, check=True, capture_output=True)
+
+    git("init", "-q", "-b", "main")
+    git("add", "-A")
+    git("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "init")
+    return repo
+
+
+@pytest.fixture
 def record_dir(tmp_path: Path) -> Path:
     d = tmp_path / "recordings"
     d.mkdir()
@@ -75,13 +107,13 @@ def record_dir(tmp_path: Path) -> Path:
 
 
 @pytest.fixture
-def launch(api, spec, model, record_dir, tmp_path) -> Callable[..., OrgHarness]:
+def launch(api, spec, model, llm, record_dir, tmp_path) -> Callable[..., OrgHarness]:
     """启动组织的工厂；同一用例内启动的组织都会在结束时停止。"""
     started: list[OrgHarness] = []
 
     def _launch(custom_spec: OrgSpec | None = None) -> OrgHarness:
         path = (custom_spec or spec).write(tmp_path / "org.yaml")
-        org = OrgHarness(api.launch(path, model=model, record_dir=record_dir))
+        org = OrgHarness(api.launch(path, model=model, llm=llm, record_dir=record_dir))
         started.append(org)
         return org
 

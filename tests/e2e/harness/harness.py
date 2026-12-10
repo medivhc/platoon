@@ -46,12 +46,22 @@ ERR_KB_NOT_OWNER = "kb_not_owner"
 ERR_TOOL_NOT_ALLOWED = "tool_not_allowed"
 ERR_TASK_ALREADY_ENDED = "task_already_ended"
 ERR_INVALID_ORG_SPEC = "invalid_org_spec"
+ERR_MODEL_UNAVAILABLE = "model_unavailable"
+ERR_OUTSIDE_WORKSPACE = "outside_workspace"
 
 # 任务失败或取消的原因代码（task["failure_reason"]）
 REASON_BUDGET_EXHAUSTED = "budget_exhausted"
 REASON_ASSIGNEE_LOST = "assignee_lost"
 REASON_AGENT_SUSPENDED = "agent_suspended"
 REASON_ORG_STOPPED = "org_stopped"
+REASON_INVALID_OUTPUT = "invalid_output"
+
+# 内置工具（F-AGENT-006），通过 call_tool 动作使用：
+#   read_file   args={"path"}             → result {"content"}
+#   write_file  args={"path", "content"}  → result {}
+#   run_tests   args={}                   → result {"passed": bool, "output": str}
+# 路径相对于该 agent 的工作副本；越出工作区 → error outside_workspace，并记一次违规。
+TOOLS = {"read_file", "write_file", "run_tests"}
 
 
 class PlatoonNotImplemented(AssertionError):
@@ -69,7 +79,7 @@ class OrgHandle(Protocol):
 
     # 组织与生命周期
     def agents(self) -> dict[str, dict[str, Any]]: ...
-    #   name -> {"role", "reports_to", "state"}
+    #   name -> {"role", "reports_to", "state", "model", "duty"}
     def tree(self) -> dict[str, Any]: ...
     #   {"name": "human", "children": [{"name": "pm", "state": ..., "children": [...]}]}
     def stop(self) -> None: ...
@@ -81,6 +91,8 @@ class OrgHandle(Protocol):
     #   {"id", "state", "issuer", "assignee", "goal", "acceptance",
     #    "progress": [str, ...]（按时间顺序）, "result": {...} | None,
     #    "failure_reason": str | None, "rejections": int, "children": [task_id, ...]}
+    #   有工作区时，执行方交付成功的 result 还带 "change"：一份可以用 git apply
+    #   合并进工作区的统一 diff（F-AGENT-005）。
     def cancel(self, task_id: str) -> None: ...
 
     # 监督与人工接管
@@ -102,9 +114,22 @@ class OrgHandle(Protocol):
     def export_recording(self, path: Path) -> Path: ...
 
 
+class LLMProvider(Protocol):
+    """模型服务（F-AGENT-001）。测试里由 FakeLLM 提供，见 fake_llm.py。"""
+
+    def check(self, model: str) -> None: ...  # 不可用时抛出异常
+    def complete(self, model: str, messages: list[dict[str, str]]) -> dict[str, Any]: ...
+
+    #   返回 {"text": str, "cost": int}
+
+
 class PlatoonAPI(Protocol):
-    def launch(self, spec_path: Path, *, model: Any, record_dir: Path) -> OrgHandle: ...
-    #   声明非法时抛出异常：.code == "invalid_org_spec"，并带 .location 与 .reason
+    def launch(
+        self, spec_path: Path, *, model: Any, llm: LLMProvider | None = None, record_dir: Path
+    ) -> OrgHandle: ...
+    #   声明里 model 为 "scripted" 的角色用 model（ScriptedModel），其余角色用 llm。
+    #   声明非法时抛出异常：.code == "invalid_org_spec"，并带 .location 与 .reason。
+    #   某个角色的模型不可用时抛出异常：.code == "model_unavailable"，.reason 里有模型名。
     def replay(self, recording: Path, *, model: Any) -> OrgHandle: ...
     #   重放一份录制。model 仅用于证明回放期间没有调用模型。
     def load_recording(self, recording: Path) -> dict[str, list[dict[str, Any]]]: ...

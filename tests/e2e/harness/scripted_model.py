@@ -23,7 +23,7 @@
   deliver    status="success" 且 artifact=...，或 status="failure" 且 reason=...
   reject     reason          —— 作用于当前观察中的那份交付
   accept                     —— 同上
-  call_tool  tool
+  call_tool  tool, args={...}   —— 内置工具见 harness.TOOLS
   read_kb    key
   write_kb   key, value
   publish    channel, body

@@ -11,6 +11,7 @@ from typing import Any
 from .llm import LLMProvider
 from .org import Org
 from .recorder import Recording
+from .spec import load_spec
 
 
 def launch(
@@ -21,6 +22,8 @@ def launch(
     record_dir: Path,
 ) -> Org:
     """读取声明、校验、检查模型，然后启动组织。"""
+    # W-10 只负责声明读取与校验；启动流程由 W-11 补齐。
+    load_spec(spec_path)
     raise NotImplementedError("platoon.api.launch 尚未实现")
 
 

@@ -2,6 +2,8 @@
 
 给在本仓库里工作的 agent（以及人）的开发约定。动手之前先读完这份文件。
 
+> 多个节点协作时：协调者从 [docs/coordinator/README.md](docs/coordinator/README.md) 开始；其他节点除本文件外，还必须遵守 [docs/coordinator/05-protocol.md](docs/coordinator/05-protocol.md) 的协作协议。
+
 ## 项目是什么
 
 Platoon 把 L4 智驾中间件的工程方法（发布订阅、Action、心跳与安全状态机、远程接管、录制回放、资源调度）用到多 agent 协作上，让一组 agent 像公司一样工作。背景和取舍见 [docs/VISION.md](docs/VISION.md)。

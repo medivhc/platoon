@@ -170,6 +170,25 @@ def wait_until(
     return last
 
 
+def expect_error(fn: Callable[[], Any], code: str) -> BaseException:
+    """调用 fn，断言它抛出带指定 .code 的异常，并返回该异常。
+
+    NotImplementedError 原样抛出，不当作"预期的异常"：否则骨架阶段的"未实现"
+    会被误判为"抛错了但代码不对"，从待办变成真实失败。
+    """
+    try:
+        fn()
+    except NotImplementedError:
+        raise
+    except Exception as exc:
+        caught: BaseException = exc
+    else:
+        raise AssertionError(f"期望抛出错误 {code}，但没有抛出")
+    actual = getattr(caught, "code", None)
+    assert actual == code, f"期望错误代码 {code}，实际为 {actual!r}：{caught!r}"
+    return caught
+
+
 def stays(probe: Callable[[], T], predicate: Callable[[T], bool], *, duration: float = 0.3) -> T:
     """在一段时间内持续满足条件（用于断言"不会发生"）。"""
     deadline = time.monotonic() + duration

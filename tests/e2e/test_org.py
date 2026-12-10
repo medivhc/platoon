@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from tests.e2e.harness import ERR_INVALID_ORG_SPEC, mvp_org
+from tests.e2e.harness import ERR_INVALID_ORG_SPEC, expect_error, mvp_org
 
 pytestmark = pytest.mark.mvp
 
@@ -27,11 +27,7 @@ def test_F_ORG_001_b_launched_org_accepts_a_goal_immediately(launch, model):
 
 def _launch_expecting_rejection(api, spec, model, record_dir, tmp_path):
     path = spec.write(tmp_path / "org.yaml")
-    with pytest.raises(Exception) as info:
-        api.launch(path, model=model, record_dir=record_dir)
-    err = info.value
-    assert getattr(err, "code", None) == ERR_INVALID_ORG_SPEC, f"异常缺少 invalid_org_spec 代码：{err!r}"
-    return err
+    return expect_error(lambda: api.launch(path, model=model, record_dir=record_dir), ERR_INVALID_ORG_SPEC)
 
 
 @pytest.mark.feature("F-ORG-002")

@@ -9,6 +9,7 @@ from tests.e2e.harness import (
     ERR_NOT_DIRECT_SUBORDINATE,
     ERR_TASK_ALREADY_ENDED,
     WAIT,
+    expect_error,
     stays,
     turn,
     wait_until,
@@ -153,9 +154,7 @@ def test_F_TASK_006_c_an_ended_task_cannot_be_cancelled(launch, model):
     org = launch()
     _, child = delegate_to_dev(org, model, dev=[deliver_ok()], pm_after=[turn("accept")])
     org.wait_task(child["id"], "succeeded")
-    with pytest.raises(Exception) as info:
-        org.cancel(child["id"])
-    assert getattr(info.value, "code", None) == ERR_TASK_ALREADY_ENDED
+    expect_error(lambda: org.cancel(child["id"]), ERR_TASK_ALREADY_ENDED)
     stays(lambda: org.task(child["id"])["state"], lambda s: s == "succeeded")
 
 
@@ -167,8 +166,10 @@ def test_F_TASK_007_a_goal_shows_its_full_delegation_chain(launch, model):
         turn("delegate", to="dev", goal="写代码", acceptance="能跑"),
         turn("delegate", to="qa", goal="写测试", acceptance="能跑"),
         WAIT,
+        expect_error,
         turn("accept"),
         WAIT,
+        expect_error,
         turn("accept"),
     )
     model.script("dev", deliver_ok("login.py"))

@@ -9,6 +9,7 @@ from tests.e2e.harness import (
     OrgHarness,
     PlatoonNotImplemented,
     ScriptedModel,
+    expect_error,
     load_api,
     mvp_org,
     turn,
@@ -57,3 +58,33 @@ def test_missing_implementation_is_reported_as_not_implemented():
         pass  # 尚未实现时的预期结果
     else:
         pytest.skip("platoon.api 已存在")
+
+
+class _Coded(Exception):
+    def __init__(self, code):
+        super().__init__(code)
+        self.code = code
+
+
+def _raise(exc):
+    def fn():
+        raise exc
+
+    return fn
+
+
+def test_expect_error_returns_the_matching_error():
+    err = expect_error(_raise(_Coded("kb_not_found")), "kb_not_found")
+    assert err.code == "kb_not_found"
+
+
+def test_expect_error_lets_not_implemented_through():
+    with pytest.raises(NotImplementedError):
+        expect_error(_raise(NotImplementedError("骨架")), "kb_not_found")
+
+
+def test_expect_error_fails_on_wrong_code_or_no_error():
+    with pytest.raises(AssertionError, match="期望错误代码"):
+        expect_error(_raise(_Coded("other")), "kb_not_found")
+    with pytest.raises(AssertionError, match="没有抛出"):
+        expect_error(lambda: None, "kb_not_found")

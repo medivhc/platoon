@@ -16,6 +16,7 @@ from tests.e2e.harness import (
     ERR_OUTSIDE_WORKSPACE,
     REASON_BUDGET_EXHAUSTED,
     REASON_INVALID_OUTPUT,
+    expect_error,
     garbage,
     reply,
     turn,
@@ -59,10 +60,10 @@ def test_F_AGENT_001_a_role_decisions_come_from_its_model(dev_on_llm, launch, mo
 def test_F_AGENT_001_b_unavailable_model_fails_launch(dev_on_llm, api, model, llm, record_dir, tmp_path):
     llm.unavailable(DEV_MODEL)
     path = dev_on_llm.write(tmp_path / "org.yaml")
-    with pytest.raises(Exception) as info:
-        api.launch(path, model=model, llm=llm, record_dir=record_dir)
-    assert getattr(info.value, "code", None) == ERR_MODEL_UNAVAILABLE
-    assert DEV_MODEL in str(info.value.reason)
+    err = expect_error(
+        lambda: api.launch(path, model=model, llm=llm, record_dir=record_dir), ERR_MODEL_UNAVAILABLE
+    )
+    assert DEV_MODEL in str(err.reason)
     assert model.calls == []
     assert llm.requests == []  # 没有换用其他模型去调用
 

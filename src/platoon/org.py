@@ -1,0 +1,125 @@
+"""Org：实现 OrgHandle，持有全部运行时状态，并把人类作为组织根节点。"""
+
+from __future__ import annotations
+
+from pathlib import Path
+from typing import Any
+
+from .agent import AgentRunner
+from .budget import BudgetBook
+from .bus import ChannelBus
+from .clock import Clock
+from .ids import Ids
+from .kb import KnowledgeBase
+from .llm import LLMProvider
+from .recorder import Recorder
+from .scheduler import Scheduler
+from .spec import OrgSpec
+from .supervisor import Supervisor
+from .task import TaskTable
+from .workspace import WorkspaceManager
+
+HUMAN = "human"
+
+
+class Org:
+    """一个运行中（或已停止）的组织。"""
+
+    spec: OrgSpec
+    model: Any
+    llm: LLMProvider | None
+    record_dir: Path
+    clock: Clock
+    ids: Ids
+    recorder: Recorder
+    scheduler: Scheduler
+    tasks: TaskTable
+    bus: ChannelBus
+    kb: KnowledgeBase
+    budgets: BudgetBook
+    supervisor_impl: Supervisor
+    workspaces: WorkspaceManager | None
+    agents_by_name: dict[str, AgentRunner]
+
+    def __init__(
+        self,
+        spec: OrgSpec,
+        *,
+        model: Any,
+        llm: LLMProvider | None,
+        record_dir: Path,
+        replay: bool = False,
+    ) -> None:
+        raise NotImplementedError("Org 尚未实现")
+
+    # ---- 组织与生命周期 ------------------------------------------------
+    def start(self) -> None:
+        raise NotImplementedError("Org.start 尚未实现")
+
+    def agents(self) -> dict[str, dict[str, Any]]:
+        raise NotImplementedError("Org.agents 尚未实现")
+
+    def tree(self) -> dict[str, Any]:
+        raise NotImplementedError("Org.tree 尚未实现")
+
+    def stop(self) -> None:
+        raise NotImplementedError("Org.stop 尚未实现")
+
+    # ---- 任务 ----------------------------------------------------------
+    def submit(self, goal: str, acceptance: str, to: str) -> str:
+        raise NotImplementedError("Org.submit 尚未实现")
+
+    def task(self, task_id: str) -> dict[str, Any]:
+        raise NotImplementedError("Org.task 尚未实现")
+
+    def cancel(self, task_id: str) -> None:
+        raise NotImplementedError("Org.cancel 尚未实现")
+
+    # ---- 监督与人工接管 ------------------------------------------------
+    def supervisor(self) -> dict[str, Any]:
+        raise NotImplementedError("Org.supervisor 尚未实现")
+
+    def takeover(self, task_id: str, decision: str, payload: Any = None) -> None:
+        raise NotImplementedError("Org.takeover 尚未实现")
+
+    def violations(self, agent: str) -> int:
+        raise NotImplementedError("Org.violations 尚未实现")
+
+    # ---- 频道、知识、预算 ----------------------------------------------
+    def publish(self, channel: str, body: Any) -> None:
+        raise NotImplementedError("Org.publish 尚未实现")
+
+    def received(self, agent: str) -> list[dict[str, Any]]:
+        raise NotImplementedError("Org.received 尚未实现")
+
+    def kb_get(self, key: str) -> dict[str, Any]:
+        raise NotImplementedError("Org.kb_get 尚未实现")
+
+    def budget(self, agent: str | None = None) -> dict[str, int]:
+        raise NotImplementedError("Org.budget 尚未实现")
+
+    # ---- 录制 ----------------------------------------------------------
+    def export_recording(self, path: Path) -> Path:
+        raise NotImplementedError("Org.export_recording 尚未实现")
+
+    # ---- 调度线程内部 --------------------------------------------------
+    def _run_loop(self) -> None:
+        raise NotImplementedError("Org._run_loop 尚未实现")
+
+    def _handle_event(self, event: dict[str, Any]) -> None:
+        raise NotImplementedError("Org._handle_event 尚未实现")
+
+    def _handle_command(self, command: Any) -> Any:
+        raise NotImplementedError("Org._handle_command 尚未实现")
+
+    def _notify(self, target: str, event: dict[str, Any]) -> None:
+        raise NotImplementedError("Org._notify 尚未实现")
+
+    def _publish_snapshot(self) -> None:
+        raise NotImplementedError("Org._publish_snapshot 尚未实现")
+
+    def _recompute_agent_states(self) -> None:
+        raise NotImplementedError("Org._recompute_agent_states 尚未实现")
+
+    def _build_runtime(self) -> None:
+        raise NotImplementedError("Org._build_runtime 尚未实现")

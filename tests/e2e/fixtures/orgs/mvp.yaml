@@ -1,0 +1,29 @@
+# MVP 验收场景用的标准组织（与 harness.org_spec.mvp_org() 一致，供人阅读和 CLI 手动试跑）
+org: mvp
+roles:
+  pm:
+    reports_to: null          # 上级是人类
+    subscribe: ["org/eng/**"]
+    tools: []
+    budget: 10000
+    model: scripted
+  dev:
+    reports_to: pm
+    subscribe: ["org/eng/dev/**"]
+    tools: [write_code]
+    budget: 10000
+    model: scripted
+  qa:
+    reports_to: pm
+    subscribe: ["org/eng/qa/**"]
+    tools: [run_tests]
+    budget: 10000
+    model: scripted
+knowledge:
+  policy/code-style:
+    owner: pm
+    value: PEP 8
+supervision:
+  heartbeat_timeout_s: 0.5
+  max_rejections: 2
+  max_violations: 2

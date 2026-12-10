@@ -8,6 +8,7 @@
 
 - [产品愿景](docs/VISION.md)：问题、核心洞察、目标用户、路线图、已定决策
 - [功能文档](FEATURES.md)：按模块列出的全部功能点（只描述外部行为，不涉及实现），每个功能点有稳定 ID，并标注 MVP / V2 / 后续
+- [内部设计](docs/DESIGN.md)：模块划分、调度、任务状态机、监督、录制回放、工作区与 agent 循环（W-01 定稿）
 - [e2e 测试约定](tests/e2e/README.md)：测试边界、目录结构、写用例的规则
 - [AGENTS.md](AGENTS.md)：开发方法论与协作约定（agent 和人都适用）
 - [协调者手册](docs/coordinator/README.md)：多节点并行开发时的调度、协议与问题处理

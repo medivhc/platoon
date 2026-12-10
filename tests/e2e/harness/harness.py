@@ -15,18 +15,35 @@ from typing import Any, Callable, Protocol, TypeVar
 
 T = TypeVar("T")
 
-# 任务的对外可见状态（与 FEATURES.md 第 3、7 节一致）
+# ---------------------------------------------------------------------------
+# 对外可见的状态与代码（与 FEATURES.md 一致）
+# ---------------------------------------------------------------------------
+# 任务状态（第 3、7 节）。delivered = 已交付成功、待发起方验收。
 TASK_STATES = {
-    "accepted", "running", "succeeded", "failed", "cancelled",
-    "rejected", "degraded", "awaiting_human",
+    "accepted", "running", "delivered", "succeeded", "failed", "cancelled",
+    "degraded", "awaiting_human",
 }
 TERMINAL_TASK_STATES = {"succeeded", "failed", "cancelled"}
 
 # agent 生命周期状态（F-LIFE-001）
-LIFE_STATES = {"unconfigured", "standby", "active", "exited"}
+LIFE_STATES = {"unconfigured", "standby", "active", "suspended", "exited"}
 
 # 监督者状态（F-SUP-005）
 SUPERVISOR_STATES = {"normal", "degraded", "awaiting_human"}
+
+# 动作被拒绝时的错误代码（出现在 action_result.error 或 PlatoonError.code）
+ERR_NOT_DIRECT_SUBORDINATE = "not_direct_subordinate"
+ERR_KB_NOT_FOUND = "kb_not_found"
+ERR_KB_NOT_OWNER = "kb_not_owner"
+ERR_TOOL_NOT_ALLOWED = "tool_not_allowed"
+ERR_TASK_ALREADY_ENDED = "task_already_ended"
+ERR_INVALID_ORG_SPEC = "invalid_org_spec"
+
+# 任务失败或取消的原因代码（task["failure_reason"]）
+REASON_BUDGET_EXHAUSTED = "budget_exhausted"
+REASON_ASSIGNEE_LOST = "assignee_lost"
+REASON_AGENT_SUSPENDED = "agent_suspended"
+REASON_ORG_STOPPED = "org_stopped"
 
 
 class PlatoonNotImplemented(AssertionError):
@@ -37,28 +54,41 @@ class PlatoonNotImplemented(AssertionError):
 # 被测系统必须提供的公开接口（契约）
 # ---------------------------------------------------------------------------
 class OrgHandle(Protocol):
+    """一个运行中（或已停止）的组织。stop() 之后所有查询仍然可用。
+
+    人类操作被拒绝时抛出异常，异常带 .code（见上方 ERR_*）。
+    """
+
     # 组织与生命周期
-    def agents(self) -> dict[str, dict[str, Any]]: ...          # name -> {role, reports_to, state}
-    def tree(self) -> dict[str, Any]: ...                        # 汇报树
+    def agents(self) -> dict[str, dict[str, Any]]: ...
+    #   name -> {"role", "reports_to", "state"}
+    def tree(self) -> dict[str, Any]: ...
+    #   {"name": "human", "children": [{"name": "pm", "state": ..., "children": [...]}]}
     def stop(self) -> None: ...
 
     # 任务
-    def submit(self, goal: str, acceptance: str, to: str) -> str: ...   # 人类下发，返回 task_id
+    def submit(self, goal: str, acceptance: str, to: str) -> str: ...
+    #   人类下发任务，返回 task_id
     def task(self, task_id: str) -> dict[str, Any]: ...
-    #   返回字段至少包含：state, issuer, assignee, progress(list), result,
-    #   failure_reason, rejections(int), children(list[task_id])
+    #   {"id", "state", "issuer", "assignee", "goal", "acceptance",
+    #    "progress": [str, ...]（按时间顺序）, "result": {...} | None,
+    #    "failure_reason": str | None, "rejections": int, "children": [task_id, ...]}
     def cancel(self, task_id: str) -> None: ...
 
     # 监督与人工接管
-    def supervisor(self) -> dict[str, Any]: ...                 # {state, reason}
+    def supervisor(self) -> dict[str, Any]: ...
+    #   {"state", "reason": str | None, "task": task_id | None,
+    #    "events": [{"kind": ..., "agent": ..., "task": ...}, ...]}
     def takeover(self, task_id: str, decision: str, payload: Any = None) -> None: ...
     #   decision ∈ {"continue", "deliver", "cancel"}
+    #   continue: payload = 给执行方的指示（str）；deliver: payload = 结果（dict）
     def violations(self, agent: str) -> int: ...
 
     # 频道、知识、预算
-    def received(self, agent: str) -> list[dict[str, Any]]: ...  # 该 agent 收到的频道消息
-    def kb_get(self, key: str) -> dict[str, Any]: ...            # {value, version, owner}
-    def budget(self, agent: str | None = None) -> dict[str, int]: ...  # {used, limit}
+    def publish(self, channel: str, body: Any) -> None: ...  # 人类向频道发布
+    def received(self, agent: str) -> list[dict[str, Any]]: ...  # [{"channel", "body"}]
+    def kb_get(self, key: str) -> dict[str, Any]: ...            # {"value", "version", "owner"}
+    def budget(self, agent: str | None = None) -> dict[str, int]: ...  # {"used", "limit"}
 
     # 录制
     def export_recording(self, path: Path) -> Path: ...
@@ -66,8 +96,12 @@ class OrgHandle(Protocol):
 
 class PlatoonAPI(Protocol):
     def launch(self, spec_path: Path, *, model: Any, record_dir: Path) -> OrgHandle: ...
-    #   声明非法时抛出 InvalidOrgSpec，异常带 .location 与 .reason
-    def replay(self, recording: Path) -> OrgHandle: ...
+    #   声明非法时抛出异常：.code == "invalid_org_spec"，并带 .location 与 .reason
+    def replay(self, recording: Path, *, model: Any) -> OrgHandle: ...
+    #   重放一份录制。model 仅用于证明回放期间没有调用模型。
+    def load_recording(self, recording: Path) -> dict[str, list[dict[str, Any]]]: ...
+    #   {"messages": [...], "task_events": [{"task", "state"}, ...],
+    #    "model_calls": [{"role", "observation", "turn"}, ...]}
 
 
 def load_api() -> PlatoonAPI:
@@ -75,7 +109,7 @@ def load_api() -> PlatoonAPI:
         return importlib.import_module("platoon.api")  # type: ignore[return-value]
     except ModuleNotFoundError as exc:
         raise PlatoonNotImplemented(
-            "platoon.api 尚未实现：需要提供 launch() 与 replay()，见 tests/e2e/harness/harness.py"
+            "platoon.api 尚未实现：需要提供 launch()、replay()、load_recording()，见 tests/e2e/harness/harness.py"
         ) from exc
 
 
@@ -101,12 +135,25 @@ def wait_until(
     return last
 
 
+def stays(probe: Callable[[], T], predicate: Callable[[T], bool], *, duration: float = 0.3) -> T:
+    """在一段时间内持续满足条件（用于断言"不会发生"）。"""
+    deadline = time.monotonic() + duration
+    last = probe()
+    while time.monotonic() < deadline:
+        assert predicate(last), f"条件在 {duration}s 内被打破，观察到：{last!r}"
+        time.sleep(0.02)
+        last = probe()
+    assert predicate(last), f"条件在 {duration}s 内被打破，观察到：{last!r}"
+    return last
+
+
 class OrgHarness:
     """包一层 OrgHandle，提供测试常用的等待与查询。"""
 
     def __init__(self, org: OrgHandle):
         self.org = org
 
+    # ---- 任务 ----------------------------------------------------------
     def wait_task(self, task_id: str, *states: str, timeout: float = 5.0) -> dict[str, Any]:
         unknown = set(states) - TASK_STATES
         assert not unknown, f"测试里用了未定义的任务状态：{unknown}"
@@ -117,6 +164,25 @@ class OrgHarness:
             what=f"任务 {task_id} 进入 {states}",
         )
 
+    def child(self, parent_id: str, assignee: str) -> dict[str, Any] | None:
+        for cid in self.org.task(parent_id)["children"]:
+            c = self.org.task(cid)
+            if c["assignee"] == assignee:
+                return c
+        return None
+
+    def wait_child(self, parent_id: str, assignee: str, *states: str, timeout: float = 5.0) -> dict[str, Any]:
+        """等待 parent 派生出执行方为 assignee 的子任务（并可要求其进入某些状态）。"""
+        unknown = set(states) - TASK_STATES
+        assert not unknown, f"测试里用了未定义的任务状态：{unknown}"
+        return wait_until(
+            lambda: self.child(parent_id, assignee),
+            lambda c: c is not None and (not states or c["state"] in states),
+            timeout=timeout,
+            what=f"{parent_id} 派给 {assignee} 的子任务进入 {states or '任意状态'}",
+        )
+
+    # ---- agent / 监督 ----------------------------------------------------
     def wait_agent(self, name: str, state: str, timeout: float = 5.0) -> dict[str, Any]:
         assert state in LIFE_STATES, f"未定义的生命周期状态：{state}"
         return wait_until(

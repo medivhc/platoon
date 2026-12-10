@@ -15,6 +15,34 @@
   publish    向频道发布消息              F-COMM-001
   hang       停止发出存活信号（模拟失联）  F-SUP-001
   spend      消耗指定数量的预算           F-BUDGET-001
+  wait       结束本轮，等待下一个事件（不是动作，不产生 action_result）
+
+动作参数：
+  delegate   to, goal, acceptance
+  report     progress
+  deliver    status="success" 且 artifact=...，或 status="failure" 且 reason=...
+  reject     reason          —— 作用于当前观察中的那份交付
+  accept                     —— 同上
+  call_tool  tool
+  read_kb    key
+  write_kb   key, value
+  publish    channel, body
+  hang                       —— 此后不再发出存活信号，也不再取回合
+  spend      amount          —— 只有 spend 消耗预算
+
+运行约定（被测系统需遵守）：
+  - agent 每收到一个事件，就开始一轮：连续取回合并执行，直到本轮结束，然后等待下一个事件。
+    本轮结束的条件：取到 None；或刚执行完 deliver / hang；或取到 wait。
+    一轮中第一次取回合时，观察是触发这一轮的事件；之后每次取回合时，观察是上一个动作的 action_result。
+  - 观察是 dict，必有 "event" 字段：
+      task_assigned   {"task": 任务}            —— 收到委派
+      task_delivered  {"task": 子任务}          —— 下级交付成功，等待我验收
+      task_rejected   {"task": 任务, "reason"}  —— 我的交付被打回
+      task_failed     {"task": 子任务}          —— 下级的任务失败（含失败原因）
+      task_cancelled  {"task": 任务}
+      instruction     {"task": 任务, "text"}    —— 人工接管后给出的指示
+      action_result   {"action", "ok", "result", "error"}  —— 上一个动作的结果
+  - 被拒绝的动作也会产生 action_result（ok=False，error 为错误代码）。
 """
 from __future__ import annotations
 
@@ -25,7 +53,7 @@ from typing import Any
 
 ACTIONS = {
     "delegate", "report", "deliver", "reject", "accept", "call_tool",
-    "read_kb", "write_kb", "publish", "hang", "spend",
+    "read_kb", "write_kb", "publish", "hang", "spend", "wait",
 }
 
 
@@ -33,6 +61,9 @@ def turn(action: str, **params: Any) -> dict[str, Any]:
     if action not in ACTIONS:
         raise ValueError(f"未知动作 {action!r}，可选：{sorted(ACTIONS)}")
     return {"action": action, **params}
+
+
+WAIT = {"action": "wait"}
 
 
 @dataclass
@@ -57,3 +88,11 @@ class ScriptedModel:
 
     def calls_for(self, role: str) -> list[dict[str, Any]]:
         return [c for c in self.calls if c["role"] == role]
+
+    def observations(self, role: str, event: str | None = None) -> list[dict[str, Any]]:
+        """该角色收到过的观察（可按 event 过滤），按时间顺序。"""
+        obs = [c["observation"] for c in self.calls_for(role)]
+        return [o for o in obs if isinstance(o, dict) and (event is None or o.get("event") == event)]
+
+    def action_results(self, role: str, action: str) -> list[dict[str, Any]]:
+        return [o for o in self.observations(role, "action_result") if o.get("action") == action]

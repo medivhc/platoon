@@ -1,0 +1,109 @@
+"""错误类型、契约错误码与状态常量。
+
+实现侧在这里维护与 ``tests/e2e/harness`` 一致的字面量，避免 ``src`` 反向依赖测试。
+具体的抛出与转换逻辑由后续工作项实现。
+"""
+
+from __future__ import annotations
+
+
+class PlatoonError(Exception):
+    """对调用方可见的错误，``code`` 是稳定契约。"""
+
+    def __init__(
+        self,
+        code: str,
+        location: str | None = None,
+        reason: str | None = None,
+    ) -> None:
+        self.code = code
+        self.location = location
+        self.reason = reason
+        message = reason or code
+        if location is not None:
+            message = f"{message} ({location})"
+        super().__init__(message)
+
+
+class InternalError(RuntimeError):
+    """内部不变量被破坏；不对外暴露为契约错误。"""
+
+
+class InvalidTransition(InternalError):
+    """非法的任务状态转换。"""
+
+
+# ---- 契约错误码 ---------------------------------------------------------
+ERR_INVALID_ORG_SPEC = "invalid_org_spec"
+ERR_MODEL_UNAVAILABLE = "model_unavailable"
+ERR_NOT_DIRECT_SUBORDINATE = "not_direct_subordinate"
+ERR_KB_NOT_FOUND = "kb_not_found"
+ERR_KB_NOT_OWNER = "kb_not_owner"
+ERR_TOOL_NOT_ALLOWED = "tool_not_allowed"
+ERR_TASK_ALREADY_ENDED = "task_already_ended"
+ERR_OUTSIDE_WORKSPACE = "outside_workspace"
+
+# 设计第 19 节建议的内部扩展错误码。
+ERR_INVALID_STATE = "invalid_state"
+ERR_WORKSPACE_NOT_CONFIGURED = "workspace_not_configured"
+ERR_FILE_NOT_FOUND = "file_not_found"
+ERR_UNKNOWN_AGENT = "unknown_agent"
+ERR_UNKNOWN_TASK = "unknown_task"
+
+CONTRACT_ERROR_CODES = frozenset(
+    {
+        ERR_INVALID_ORG_SPEC,
+        ERR_MODEL_UNAVAILABLE,
+        ERR_NOT_DIRECT_SUBORDINATE,
+        ERR_KB_NOT_FOUND,
+        ERR_KB_NOT_OWNER,
+        ERR_TOOL_NOT_ALLOWED,
+        ERR_TASK_ALREADY_ENDED,
+        ERR_OUTSIDE_WORKSPACE,
+    }
+)
+
+# ---- 任务失败/取消原因 ---------------------------------------------------
+REASON_BUDGET_EXHAUSTED = "budget_exhausted"
+REASON_ASSIGNEE_LOST = "assignee_lost"
+REASON_AGENT_SUSPENDED = "agent_suspended"
+REASON_ORG_STOPPED = "org_stopped"
+REASON_INVALID_OUTPUT = "invalid_output"
+
+# ---- 外部可见状态 -------------------------------------------------------
+TASK_STATES = frozenset(
+    {
+        "accepted",
+        "running",
+        "delivered",
+        "succeeded",
+        "failed",
+        "cancelled",
+        "degraded",
+        "awaiting_human",
+    }
+)
+TERMINAL_TASK_STATES = frozenset({"succeeded", "failed", "cancelled"})
+
+LIFE_STATES = frozenset({"unconfigured", "standby", "active", "suspended", "exited"})
+SUPERVISOR_STATES = frozenset({"normal", "degraded", "awaiting_human"})
+
+# ---- 动作与工具词表 -----------------------------------------------------
+ACTION_NAMES = frozenset(
+    {
+        "delegate",
+        "report",
+        "deliver",
+        "reject",
+        "accept",
+        "call_tool",
+        "read_kb",
+        "write_kb",
+        "publish",
+        "hang",
+        "spend",
+        "wait",
+    }
+)
+
+TOOL_NAMES = frozenset({"read_file", "write_file", "run_tests"})

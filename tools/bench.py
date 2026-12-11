@@ -4,6 +4,7 @@
 
     python tools/bench.py --repeat 20 --agents 3 8
     python tools/bench.py --repeat 20 --agents 3 8 --workspace --json
+    python tools/bench.py --all --repeat 30 --agents 1 3 8 --sessions 50 --rounds 10
 
 说明：
 
@@ -11,6 +12,7 @@
 - ``workspace`` 场景会临时创建一个已有提交的 git 仓库，并为每个 agent 创建 worktree；
   测量只覆盖 ``launch()`` 返回前的启动路径，``stop()`` 与清理不计入。
 - 任务延迟覆盖两种真实路径：人类直接下发（交付即成功）与 PM 委派后验收并回交人类。
+- 并发会话场景启动 N 个独立组织，每个组织每轮完成一条单轮任务，统计吞吐与轮次延迟。
 - 结果是墙钟时间，受机器、文件系统、git 版本影响；文档中的数字应同时记录环境。
 """
 

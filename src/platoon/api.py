@@ -51,6 +51,13 @@ def replay(recording: Path, *, model: Any) -> Org:
     return Replayer(_load_recording(recording), model=model).run()
 
 
+def compare(recording: Path, *, spec: Path | None = None, model: Any = None) -> dict[str, Any]:
+    """用同一份录制在不同声明/模型下重新运行，返回任务、预算与调用次数差异。"""
+    from .compare import compare as _compare
+
+    return _compare(recording, spec=spec, model=model)
+
+
 def load_recording(recording: Path) -> Recording:
     """返回录制中的 messages / task_events / model_calls。"""
     return _load_recording(recording)

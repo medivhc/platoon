@@ -67,12 +67,13 @@ def test_pyproject_declares_console_script() -> None:
     assert data["project"]["scripts"]["platoon"] == "platoon.cli:main"
 
 
-def test_help_lists_run_validate_and_replay(tmp_path: Path) -> None:
+def test_help_lists_run_validate_replay_and_compare(tmp_path: Path) -> None:
     result = _run(["--help"], cwd=tmp_path)
     assert result.returncode == 0, result.stderr
     assert "run" in result.stdout
     assert "validate" in result.stdout
     assert "replay" in result.stdout
+    assert "compare" in result.stdout
 
 
 def test_version_prints_the_declared_version(tmp_path: Path) -> None:
@@ -254,6 +255,69 @@ def test_replay_command_reports_a_malformed_human_action(tmp_path: Path) -> None
     assert result.returncode == 2
     assert "invalid_recording" in result.stderr
     assert "human_actions" in result.stderr
+    assert "Traceback" not in result.stderr
+
+
+def test_compare_command_reports_no_differences(tmp_path: Path) -> None:
+    recording = _exported_run(tmp_path)
+
+    result = _run(["compare", str(recording), "--json"], cwd=tmp_path)
+
+    assert result.returncode == 0, result.stderr
+    summary = json.loads(result.stdout)
+    assert summary["changed"] is False
+    assert summary["differences"] == []
+    assert summary["org"] == "cli-demo"
+    assert {task["state"] for task in summary["baseline"]["tasks"].values()} == {"succeeded"}
+    assert summary["human_actions"] == {"recorded": 1, "applied": 1}
+
+
+def test_compare_command_reports_a_budget_change(tmp_path: Path) -> None:
+    recording = _exported_run(tmp_path)
+    candidate = _write(
+        tmp_path / "candidate.yaml",
+        SPEC.replace("    budget: 10000", "    budget: 0", 1),
+    )
+
+    result = _run(["compare", str(recording), "--org", str(candidate), "--json"], cwd=tmp_path)
+
+    assert result.returncode == 0, result.stderr
+    summary = json.loads(result.stdout)
+    assert summary["changed"] is True
+    diffs = summary["differences"]
+    assert any(
+        item["kind"] == "task"
+        and item["task"] == "t1"
+        and item["field"] == "state"
+        and item["baseline"] == "succeeded"
+        and item["candidate"] == "failed"
+        for item in diffs
+    )
+    assert any(
+        item["kind"] == "budget"
+        and item["agent"] == "pm"
+        and item["field"] == "limit"
+        and item["baseline"] == 10_000
+        and item["candidate"] == 0
+        for item in diffs
+    )
+
+    human = _run(["compare", str(recording), "--org", str(candidate)], cwd=tmp_path)
+    assert human.returncode == 0, human.stderr
+    assert "差异" in human.stdout
+    assert "t1" in human.stdout
+
+
+def test_compare_command_reports_an_invalid_recording(tmp_path: Path) -> None:
+    recording = _write(
+        tmp_path / "broken.json",
+        json.dumps({"version": 1, "messages": [], "task_events": [], "model_calls": []}),
+    )
+
+    result = _run(["compare", str(recording)], cwd=tmp_path)
+
+    assert result.returncode == 2
+    assert "invalid_recording" in result.stderr
     assert "Traceback" not in result.stderr
 
 

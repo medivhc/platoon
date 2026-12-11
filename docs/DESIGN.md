@@ -112,7 +112,7 @@ model.script(
 
 ```
 src/platoon/
-  api.py          公开入口：launch / replay / load_recording；异常转换
+  api.py          公开入口：launch / replay / compare / load_recording；异常转换
   errors.py       PlatoonError(code, location=None, reason=None) 与错误码常量
   spec.py         读取、校验组织声明 → 不可变 OrgSpec / RoleSpec
   ids.py          每个 Org 私有的确定性 ID 生成器：t1,t2…；m1,m2…；e1,e2…
@@ -128,6 +128,7 @@ src/platoon/
   supervisor.py   监督者：失联、违规/暂停、降级/人工接管、事件列表、状态聚合
   recorder.py     录制：消息、任务事件、模型调用、组织声明、人类操作位置
   replay.py       回放：读取录制，构造 replay 模式的 Org，同步重放
+  compare.py      回放对比：候选声明/模型下重跑，输出任务、预算与调用次数差异
   llm.py          LLM 决策循环：上下文、调用、解析、重试；返回 turn 与 cost
   workspace.py    每个 agent 的 git worktree；路径约束；变更 diff；清理
   tools.py        内置工具 read_file / write_file / run_tests
@@ -148,7 +149,8 @@ api
 │   ├── actions
 │   ├── task, bus, kb, budget, workspace, tools
 │   └── spec, ids, clock, errors
-└── replay ── recorder, org
+├── replay ── recorder, org
+└── compare ── recorder, replay, org, spec
 ```
 
 - `scheduler.py` 是基础设施：只依赖 `clock`、`errors` 和传入的回调/队列，不 import 业务模块。
@@ -672,6 +674,8 @@ MVP 至少包含：
 
 `load_recording(path)` 返回契约规定的三个列表键，`task_events` 元素至少含 `task/state`，
 `model_calls` 元素至少含 `role/observation/turn`。额外元数据可以存在文件里，但不要依赖测试读取。
+阶段三起导出还会附带 `tasks` 任务快照与 `budget` 预算快照，只供 `compare()` 作基线；它们不是
+`F-REC-002` 回放契约的一部分。
 读取时同时校验 `human_actions`：动作必须属于 `submit/publish/cancel/takeover/stop`，payload 必须是对象，
 各动作的必需字段（目标、验收标准、接收人、频道、任务、接管决策等）必须是正确类型的字符串；
 `task_events.state` 必须是已知任务状态。任一校验失败都抛 `invalid_recording`，不进入回放。
@@ -819,6 +823,58 @@ W-02 只建骨架和签名，所有方法体抛 `NotImplementedError`；不要�
 
 - 见第 0.2 节。**这不是产品语义问题，也不是设计能绕过的**。请协调者批准由第 4 步负责人修脚本；
   在修复前该用例不可能由合规实现变绿。
+
+---
+
+## 20. 阶段三：回放对比（F-REC-003）
+
+阶段二完成“同一配置下确定性回放”。阶段三在其上增加“同一份录制、不同配置下重新运行并比较结果”，
+为后续回归门禁（F-EVO-003、F-INTEL-005）提供数据面；本阶段不实现进化和模型分配本身。
+
+### 20.1 外部行为
+
+- `api.compare(recording, *, spec=None, model=None)` 同步返回一份比较结果，不修改原录制。
+- `spec` 是可选的组织声明路径：省略时使用录制中的组织声明；提供时用它重建候选组织。
+- `model` 是可选的新模型：省略时沿用录制中的模型回合；提供时每个决策都调用它，
+  录制中的模型回合不再使用。后者用于模拟“换模型/换脚本后再跑一次”。
+- 录制中的人类操作仍在原 `after_seq` 位置注入。候选运行不要求任务状态事件与录制一致，
+  差异本身就是输出。
+- 比较结果至少包含：
+  - `baseline` / `candidate`：任务终态（`state/rejections/result/failure_reason`）、
+    预算（每个角色与合计的 `used/limit`）、模型调用次数（总数与按角色）；
+  - `differences`：逐项差异，任务差异带 `task` 与 `field`，预算差异带 `agent` 与 `field`；
+  - `changed`：是否存在差异；
+  - `human_actions`：录制中的操作数与候选实际注入数。
+- CLI 提供 `platoon compare <recording> [--org <spec>] [--script <script>] [--json]`。
+  比较成功退出码 0（即使有差异）；录制非法退出码 2；本地/IO 错误退出码 1。
+
+### 20.2 候选运行
+
+1. 读取并校验录制；候选声明非法时仍用 `invalid_org_spec`，不进入运行。
+2. 用候选声明重建 Org，并使用 replay 模式：逻辑时钟、不创建 worktree、不调用启动检查。
+   工作区/工具的外部副作用不在本阶段比较范围内（与 Q-08 一致）。
+3. 预置录制中的 `human_actions`，由 Org 在 `after_seq` 边界注入。
+4. 候选模型：
+   - 未提供 `model` 时，用 `ReplayModel` 按角色顺序取录制回合；它只消费录制，不触碰真实模型。
+   - 提供 `model` 时，用一层计数包装把每次决策转交给它；录制回合被忽略。
+5. 运行到“调度空闲且静止”即停止，不要求到达录制终点。候选可能因配置变化提前结束、
+   留下未注入的人类操作，`human_actions.applied` 会如实反映。
+6. 超时（默认 10 秒）或调度线程抛出非契约异常时，以 `replay_diverged` 报错并说明对比运行失败；
+   契约错误（如候选声明非法）保持原错误码。
+
+### 20.3 基线数据
+
+- 新录制在导出时额外写入 `tasks`（任务快照）、`budget`（按角色与合计）两个顶层对象，
+  作为比较基线；它们不改变 `load_recording` 的三个列表契约。
+- 旧录制没有这两个对象时：任务只从 `task_events` 还原终态，预算从 `model_calls.cost` 求和、
+  限额从录制中的组织声明读取；缺少的字段不参与差异比较，避免把“未知”误报成“改变”。
+- 比较只读取录制，不写回；同一份录制可以反复比较。
+
+### 20.4 非目标
+
+- 不执行工作区/工具的外部副作用重放，也不把工具结果纳入差异。
+- 不做“指标变差即拒绝”的门禁判定；那属于 F-EVO-003，需要先确认指标口径。
+- 不把比较结果自动应用回组织声明或模型配置。
 
 ---
 

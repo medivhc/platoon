@@ -50,6 +50,8 @@ def main(argv: list[str] | None = None) -> int:
             return _cmd_run(args)
         if args.command == "replay":
             return _cmd_replay(args)
+        if args.command == "compare":
+            return _cmd_compare(args)
     except PlatoonError as exc:
         _print_error(exc.code, exc.reason or str(exc))
         return 2
@@ -98,6 +100,12 @@ def _build_parser() -> argparse.ArgumentParser:
         help="只输出指定任务，可重复",
     )
     replay.add_argument("--json", action="store_true", help="以 JSON 输出结果")
+
+    compare = sub.add_parser("compare", help="用同一份录制对比配置变更的影响")
+    compare.add_argument("recording", type=Path)
+    compare.add_argument("--org", dest="spec", type=Path, help="候选组织声明；默认用录制中的声明")
+    compare.add_argument("--script", type=Path, help="候选 scripted 回合脚本；默认沿用录制回合")
+    compare.add_argument("--json", action="store_true", help="以 JSON 输出结果")
     return parser
 
 
@@ -187,6 +195,34 @@ def _cmd_replay(args: argparse.Namespace) -> int:
     finally:
         if org is not None:
             org.stop()
+
+
+def _cmd_compare(args: argparse.Namespace) -> int:
+    from .api import compare
+
+    model = ScriptedFileModel(_load_scripts(args.script)) if args.script is not None else None
+    result = {"recording": str(args.recording), **compare(args.recording, spec=args.spec, model=model)}
+    if args.json:
+        print(json.dumps(result, ensure_ascii=False, indent=2))
+    else:
+        _print_comparison(result)
+    return 0
+
+
+def _print_comparison(result: dict[str, Any]) -> None:
+    print(f"组织：{result['org']}")
+    if not result["changed"]:
+        print("对比结果：无差异")
+        return
+    print(f"对比结果：有差异（{len(result['differences'])} 项）")
+    for item in result["differences"]:
+        kind = item["kind"]
+        if kind == "task":
+            print(f"任务 {item['task']}.{item['field']}：{item['baseline']!r} -> {item['candidate']!r}")
+        elif kind == "budget":
+            print(f"预算 {item['agent']}.{item['field']}：{item['baseline']!r} -> {item['candidate']!r}")
+        else:
+            print(f"模型调用 {item['role']}：{item['baseline']!r} -> {item['candidate']!r}")
 
 
 def _export_if_requested(org: Org, args: argparse.Namespace) -> None:

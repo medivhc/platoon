@@ -2,6 +2,7 @@
 
 本清单验收阶段二（issue #39）的成果：CLI 回放、录制回放端到端、运行期错误恢复与文档收口。
 阶段二已合入 `main`；`w16-replay-err`（基线 `main@a8ac696`）补强发布/停止回放与损坏录制校验。
+后续阶段三的回放对比见 [`stage3-replay-compare.md`](stage3-replay-compare.md)。
 
 > 验收环境：Linux x86_64、Python 3.13.7、20 核；`pyyaml 6.x`。
 > 所有命令在仓库根目录执行；未安装时用 `PYTHONPATH=src python -m platoon`。

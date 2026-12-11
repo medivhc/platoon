@@ -136,10 +136,14 @@ class PlatoonAPI(Protocol):
     #   某个角色的模型不可用时抛出异常：.code == "model_unavailable"，.reason 里有模型名。
     def replay(self, recording: Path, *, model: Any) -> OrgHandle: ...
     #   重放一份录制。model 仅用于证明回放期间没有调用模型。
+    def compare(self, recording: Path, *, spec: Path | None = None, model: Any = None) -> dict[str, Any]: ...
+    #   阶段三（F-REC-003）：用同一份录制的输入，在候选声明/模型下重新运行并返回差异。
+    #   {"org", "baseline", "candidate", "differences", "changed", "human_actions"}
     def load_recording(self, recording: Path) -> dict[str, list[dict[str, Any]]]: ...
 
     #   {"messages": [...], "task_events": [{"task", "state"}, ...],
     #    "model_calls": [{"role", "observation", "turn"}, ...]}
+    #   阶段三导出的录制还会带 tasks / budget，供 compare() 作基线。
 
 
 def load_api() -> PlatoonAPI:

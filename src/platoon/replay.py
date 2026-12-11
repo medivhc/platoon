@@ -89,11 +89,17 @@ class Replayer:
                 if isinstance(error, PlatoonError):
                     raise error
                 raise _diverged(f"回放执行失败：{error}") from error
-            if org.replay_actions_done() and org.scheduler.is_idle():
+            if org.scheduler.is_idle():
                 remaining = replay_model.remaining()
-                if remaining == 0:
-                    return
-                raise _diverged(f"录制中还有 {remaining} 次模型调用，但回放已无事件可处理")
+                if org.replay_actions_done():
+                    if remaining == 0:
+                        return
+                    raise _diverged(f"录制中还有 {remaining} 次模型调用，但回放已无事件可处理")
+                next_seq = org.next_replay_action_seq()
+                if next_seq is not None and next_seq > org.recorder.current_seq():
+                    raise _diverged(
+                        f"人类操作 after_seq={next_seq} 超出回放终点 {org.recorder.current_seq()}，无法继续"
+                    )
             time.sleep(0.005)
         raise _diverged("回放未在限定时间内到达录制终点")
 

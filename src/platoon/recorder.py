@@ -8,10 +8,22 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, TypeAlias
 
-from .errors import ERR_INVALID_RECORDING, PlatoonError
+from .errors import ERR_INVALID_RECORDING, TASK_STATES, PlatoonError
 
 Recording: TypeAlias = dict[str, Any]
 RECORDING_VERSION = 1
+
+# 录制中的人类操作是回放时唯一会改变组织状态的输入，必须在开始回放前完成结构校验。
+# payload 里允许额外字段，但下面这些字段缺失或类型不对时，回放无法忠实还原。
+_HUMAN_ACTION_FIELDS: dict[str, tuple[str, ...]] = {
+    "submit": ("goal", "acceptance", "to"),
+    "publish": ("channel",),
+    "cancel": ("task",),
+    "takeover": ("task", "decision"),
+    "stop": (),
+}
+_HUMAN_ACTION_NON_EMPTY = frozenset({"goal", "to", "channel", "task", "decision"})
+_TAKEOVER_DECISIONS = frozenset({"continue", "deliver", "cancel"})
 
 
 @dataclass
@@ -165,6 +177,8 @@ def load_recording(path: Path) -> Recording:
             raise _invalid(target, f"task_events[{index}] 缺少字符串字段 task")
         if not isinstance(event.get("state"), str):
             raise _invalid(target, f"task_events[{index}] 缺少字符串字段 state")
+        if event["state"] not in TASK_STATES:
+            raise _invalid(target, f"task_events[{index}].state 未知：{event['state']!r}")
     for index, call in enumerate(data["model_calls"]):
         if not isinstance(call, dict) or not {"role", "observation", "turn"} <= set(call):
             raise _invalid(target, f"model_calls[{index}] 缺少 role/observation/turn")
@@ -176,7 +190,27 @@ def load_recording(path: Path) -> Recording:
         after_seq = action.get("after_seq")
         if not isinstance(after_seq, int) or isinstance(after_seq, bool) or after_seq < 0:
             raise _invalid(target, f"human_actions[{index}].after_seq 必须是非负整数")
-        action.setdefault("payload", None)
+        kind = action["action"]
+        fields = _HUMAN_ACTION_FIELDS.get(kind)
+        if fields is None:
+            raise _invalid(target, f"human_actions[{index}].action 未知：{kind!r}")
+        payload = action.get("payload")
+        if payload is None:
+            payload = {}
+        if not isinstance(payload, dict):
+            raise _invalid(target, f"human_actions[{index}].payload 必须是对象")
+        action["payload"] = payload
+        for field in fields:
+            value = payload.get(field)
+            if not isinstance(value, str):
+                raise _invalid(target, f"human_actions[{index}].payload.{field} 必须是字符串")
+            if field in _HUMAN_ACTION_NON_EMPTY and not value:
+                raise _invalid(target, f"human_actions[{index}].payload.{field} 不能为空")
+        if kind == "takeover" and payload["decision"] not in _TAKEOVER_DECISIONS:
+            raise _invalid(
+                target,
+                f"human_actions[{index}].payload.decision 必须是 {'/'.join(sorted(_TAKEOVER_DECISIONS))}",
+            )
     return data
 
 

@@ -207,3 +207,131 @@ def test_F_REC_002_f_replay_reports_the_first_divergence(api, launch, model, tmp
 
     err = expect_error(lambda: api.replay(tampered, model=ScriptedModel()), ERR_REPLAY_DIVERGED)
     assert "task_events" in str(err.reason)
+
+
+@pytest.mark.feature("F-REC-002")
+def test_F_REC_002_h_replay_reproduces_a_publish(api, launch, model, tmp_path):
+    """人类发布发生在录制的输入边界，回放后消息投递与操作位置一致。"""
+    model.script("pm", turn("delegate", to="dev", goal="写代码", acceptance="能跑"), WAIT)
+    model.script("dev", WAIT)
+    org = launch()
+    root = org.submit("验证发布回放", "-", to="pm")
+    child = org.wait_child(root, "dev")
+    org.wait_task(child["id"], "running")
+    org.publish("org/eng/dev/build", {"ok": True})
+    original = org.received("dev")
+    path = org.export_recording(tmp_path / "publish.rec")
+    recorded = api.load_recording(path)
+
+    replayed = api.replay(path, model=ScriptedModel())
+    try:
+        assert replayed.received("dev") == original
+        replayed_rec = replayed.export_recording(tmp_path / "publish-replayed.rec")
+        replayed_actions = api.load_recording(replayed_rec)["human_actions"]
+        assert [(a["action"], a["after_seq"]) for a in replayed_actions] == [
+            (a["action"], a["after_seq"]) for a in recorded["human_actions"]
+        ]
+    finally:
+        replayed.stop()
+
+
+@pytest.mark.feature("F-REC-002")
+def test_F_REC_002_i_replay_reproduces_a_human_stop(api, launch, model, tmp_path):
+    """人类停止发生在录制的输入边界，回放后任务取消与 agent 退出状态一致。"""
+    model.script("pm", turn("delegate", to="dev", goal="写代码", acceptance="能跑"), WAIT)
+    model.script("dev", WAIT)
+    org = launch()
+    root = org.submit("验证停止回放", "-", to="pm")
+    child = org.wait_child(root, "dev")
+    org.wait_task(child["id"], "running")
+    org.stop()
+    task_ids = [root, child["id"]]
+    original = _snapshot(org, task_ids)
+    original_agents = {name: agent["state"] for name, agent in org.agents().items()}
+    path = org.export_recording(tmp_path / "stop.rec")
+    recorded = api.load_recording(path)
+
+    replayed = api.replay(path, model=ScriptedModel())
+    try:
+        assert _snapshot(replayed, task_ids) == original
+        assert {name: agent["state"] for name, agent in replayed.agents().items()} == original_agents
+        replayed_rec = replayed.export_recording(tmp_path / "stop-replayed.rec")
+        replayed_actions = api.load_recording(replayed_rec)["human_actions"]
+        assert [(a["action"], a["after_seq"]) for a in replayed_actions] == [
+            (a["action"], a["after_seq"]) for a in recorded["human_actions"]
+        ]
+    finally:
+        replayed.stop()
+
+
+@pytest.mark.feature("F-REC-002")
+@pytest.mark.parametrize(
+    ("bad_action", "fragment"),
+    [
+        ({"action": "explode", "payload": {}, "after_seq": 0}, "explode"),
+        ({"action": "submit", "payload": {"acceptance": "", "to": "pm"}, "after_seq": 0}, "goal"),
+        ({"action": "publish", "payload": {}, "after_seq": 0}, "channel"),
+        ({"action": "publish", "payload": ["x"], "after_seq": 0}, "payload"),
+        (
+            {"action": "takeover", "payload": {"task": "t1", "decision": "explode"}, "after_seq": 0},
+            "decision",
+        ),
+    ],
+    ids=["unknown-action", "missing-goal", "missing-channel", "non-object-payload", "bad-decision"],
+)
+def test_F_REC_002_j_replay_rejects_a_malformed_human_action(
+    api, launch, model, tmp_path, bad_action, fragment
+):
+    """人类操作字段缺失、类型错误或动作未知时，在开始回放前以 invalid_recording 拒绝。"""
+    model.script("pm", turn("delegate", to="dev", goal="写代码", acceptance="能跑"), WAIT)
+    model.script("dev", WAIT)
+    org = launch()
+    root = org.submit("校验损坏的人类操作", "-", to="pm")
+    org.wait_child(root, "dev")
+    path = org.export_recording(tmp_path / "base.rec")
+
+    data = json.loads(path.read_text(encoding="utf-8"))
+    data["human_actions"].append(bad_action)
+    tampered = tmp_path / "tampered.rec"
+    tampered.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+
+    err = expect_error(lambda: api.replay(tampered, model=ScriptedModel()), ERR_INVALID_RECORDING)
+    assert fragment in str(err.reason)
+
+
+@pytest.mark.feature("F-REC-002")
+def test_F_REC_002_k_replay_rejects_an_unknown_task_state(api, launch, model, tmp_path):
+    """任务状态事件出现录制格式不认识的状态时，以 invalid_recording 拒绝。"""
+    model.script("pm", turn("delegate", to="dev", goal="写代码", acceptance="能跑"), WAIT)
+    model.script("dev", WAIT)
+    org = launch()
+    root = org.submit("校验损坏的任务事件", "-", to="pm")
+    org.wait_child(root, "dev")
+    path = org.export_recording(tmp_path / "base.rec")
+
+    data = json.loads(path.read_text(encoding="utf-8"))
+    data["task_events"][0]["state"] = "teleported"
+    tampered = tmp_path / "tampered.rec"
+    tampered.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+
+    err = expect_error(lambda: api.replay(tampered, model=ScriptedModel()), ERR_INVALID_RECORDING)
+    assert "teleported" in str(err.reason)
+
+
+@pytest.mark.feature("F-REC-002")
+def test_F_REC_002_l_replay_reports_a_human_action_beyond_the_recording(api, launch, model, tmp_path):
+    """after_seq 超出录制终点时立即报分叉，而不是等到回放超时。"""
+    model.script("pm", turn("delegate", to="dev", goal="写代码", acceptance="能跑"), WAIT)
+    model.script("dev", WAIT)
+    org = launch()
+    root = org.submit("校验越界的人类操作", "-", to="pm")
+    org.wait_child(root, "dev")
+    path = org.export_recording(tmp_path / "base.rec")
+
+    data = json.loads(path.read_text(encoding="utf-8"))
+    data["human_actions"].append({"action": "stop", "payload": {}, "after_seq": 999})
+    tampered = tmp_path / "tampered.rec"
+    tampered.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+
+    err = expect_error(lambda: api.replay(tampered, model=ScriptedModel()), ERR_REPLAY_DIVERGED)
+    assert "after_seq=999" in str(err.reason)

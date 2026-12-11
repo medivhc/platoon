@@ -210,6 +210,12 @@ class Org:
     def replay_actions_done(self) -> bool:
         return self._replay_action_index >= len(self._replay_actions)
 
+    def next_replay_action_seq(self) -> int | None:
+        """回放内部：下一个待注入人类操作的 ``after_seq``；没有则返回 None。"""
+        if self._replay_action_index >= len(self._replay_actions):
+            return None
+        return int(self._replay_actions[self._replay_action_index].get("after_seq", 0))
+
     # ---- 调度线程内部 --------------------------------------------------
     def _handle_event(self, event: dict[str, Any]) -> None:
         # 回放与真实运行使用同一套输入序号，才能按 after_seq 还原人类操作位置。

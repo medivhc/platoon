@@ -141,10 +141,14 @@ class Recorder:
             "human_actions": copy.deepcopy(self._human_actions),
         }
 
-    def export(self, path: Path) -> Path:
+    def export(self, path: Path, *, metadata: dict[str, Any] | None = None) -> Path:
         target = Path(path)
         target.parent.mkdir(parents=True, exist_ok=True)
         payload = {"version": RECORDING_VERSION, "org": copy.deepcopy(self.org_spec), **self.snapshot()}
+        if metadata is not None:
+            for key in ("tasks", "budget"):
+                if key in metadata:
+                    payload[key] = copy.deepcopy(metadata[key])
         tmp = target.with_name(target.name + ".tmp")
         tmp.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
         tmp.replace(target)
@@ -171,6 +175,14 @@ def load_recording(path: Path) -> Recording:
         if not isinstance(value, list):
             raise _invalid(target, f"{key} 必须是列表")
         data[key] = value
+
+    for key in ("tasks", "budget"):
+        if key in data and not isinstance(data[key], dict):
+            raise _invalid(target, f"{key} 必须是对象")
+    if isinstance(data.get("tasks"), dict):
+        for task_id, snapshot in data["tasks"].items():
+            if not isinstance(task_id, str) or not isinstance(snapshot, dict):
+                raise _invalid(target, "tasks 必须映射到任务快照对象")
 
     for index, event in enumerate(data["task_events"]):
         if not isinstance(event, dict) or not isinstance(event.get("task"), str):

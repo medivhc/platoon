@@ -197,9 +197,19 @@ class Org:
 
     # ---- 录制 ----------------------------------------------------------
     def export_recording(self, path: Path) -> Path:
+        def _export() -> Path:
+            metadata = {
+                "tasks": {task.id: task.snapshot() for task in self.tasks.all_tasks()},
+                "budget": {
+                    "agents": {name: self.budgets.for_agent(name) for name in self.spec.roles},
+                    "total": self.budgets.total(),
+                },
+            }
+            return self.recorder.export(path, metadata=metadata)
+
         if self.scheduler.is_running():
-            return self.scheduler.call(lambda: self.recorder.export(path))
-        return self.recorder.export(path)
+            return self.scheduler.call(_export)
+        return _export()
 
     # ---- 回放 ----------------------------------------------------------
     def set_replay_actions(self, actions: list[dict[str, Any]]) -> None:

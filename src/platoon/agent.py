@@ -14,6 +14,7 @@ from .errors import (
     REASON_AGENT_SUSPENDED,
     REASON_BUDGET_EXHAUSTED,
     REASON_INVALID_OUTPUT,
+    REASON_MODEL_UNAVAILABLE,
     TERMINAL_TASK_STATES,
     InternalError,
     PlatoonError,
@@ -152,7 +153,25 @@ class AgentRunner:
             last_action_result=observation if observation.get("event") == "action_result" else None,
             instruction=observation.get("text") if observation.get("event") == "instruction" else None,
         )
-        attempt = loop.decide(messages)
+        try:
+            attempt = loop.decide(messages)
+        except Exception as exc:
+            # 启动检查之后模型服务仍可能中断。此时让当前任务失败并通知发起方，
+            # 但保留调度线程和组织，避免一次模型故障拖垮整个运行。
+            if self._recorder is not None:
+                self._recorder.record_model_call(
+                    role=self._name,
+                    observation=observation,
+                    turn=None,
+                    text=f"model_unavailable: {exc}",
+                    cost=0,
+                    messages=messages,
+                )
+            if task is not None:
+                self._fail_task(task, REASON_MODEL_UNAVAILABLE)
+            else:
+                self._fail_tasks(REASON_MODEL_UNAVAILABLE)
+            return "stop", None
         self._budget.charge(self._name, attempt.cost)
         if self._recorder is not None:
             self._recorder.record_model_call(

@@ -8,7 +8,10 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, TypeAlias
 
+from .errors import ERR_INVALID_RECORDING, PlatoonError
+
 Recording: TypeAlias = dict[str, Any]
+RECORDING_VERSION = 1
 
 
 @dataclass
@@ -129,7 +132,7 @@ class Recorder:
     def export(self, path: Path) -> Path:
         target = Path(path)
         target.parent.mkdir(parents=True, exist_ok=True)
-        payload = {"version": 1, "org": copy.deepcopy(self.org_spec), **self.snapshot()}
+        payload = {"version": RECORDING_VERSION, "org": copy.deepcopy(self.org_spec), **self.snapshot()}
         tmp = target.with_name(target.name + ".tmp")
         tmp.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
         tmp.replace(target)
@@ -137,11 +140,45 @@ class Recorder:
 
 
 def load_recording(path: Path) -> Recording:
-    """读取录制并返回契约要求的 messages / task_events / model_calls。"""
-    data = json.loads(Path(path).read_text(encoding="utf-8"))
+    """读取并校验录制，返回契约要求的 messages / task_events / model_calls。"""
+    target = Path(path)
+    try:
+        data = json.loads(target.read_text(encoding="utf-8"))
+    except ValueError as exc:
+        raise _invalid(target, f"不是合法 JSON：{exc}") from exc
     if not isinstance(data, dict):
-        raise ValueError(f"录制文件格式非法：{path}")
-    for key in ("messages", "task_events", "model_calls"):
-        data.setdefault(key, [])
-    data.setdefault("human_actions", [])
+        raise _invalid(target, "顶层必须是 JSON 对象")
+
+    version = data.get("version", RECORDING_VERSION)
+    if not isinstance(version, int) or isinstance(version, bool) or version != RECORDING_VERSION:
+        raise _invalid(target, f"不支持的录制版本：{version!r}（期望 {RECORDING_VERSION}）")
+
+    data["version"] = version
+    for key in ("messages", "task_events", "model_calls", "human_actions"):
+        value = data.get(key, [])
+        if not isinstance(value, list):
+            raise _invalid(target, f"{key} 必须是列表")
+        data[key] = value
+
+    for index, event in enumerate(data["task_events"]):
+        if not isinstance(event, dict) or not isinstance(event.get("task"), str):
+            raise _invalid(target, f"task_events[{index}] 缺少字符串字段 task")
+        if not isinstance(event.get("state"), str):
+            raise _invalid(target, f"task_events[{index}] 缺少字符串字段 state")
+    for index, call in enumerate(data["model_calls"]):
+        if not isinstance(call, dict) or not {"role", "observation", "turn"} <= set(call):
+            raise _invalid(target, f"model_calls[{index}] 缺少 role/observation/turn")
+        if not isinstance(call.get("role"), str):
+            raise _invalid(target, f"model_calls[{index}].role 必须是字符串")
+    for index, action in enumerate(data["human_actions"]):
+        if not isinstance(action, dict) or not isinstance(action.get("action"), str):
+            raise _invalid(target, f"human_actions[{index}] 缺少字符串字段 action")
+        after_seq = action.get("after_seq")
+        if not isinstance(after_seq, int) or isinstance(after_seq, bool) or after_seq < 0:
+            raise _invalid(target, f"human_actions[{index}].after_seq 必须是非负整数")
+        action.setdefault("payload", None)
     return data
+
+
+def _invalid(path: Path, reason: str) -> PlatoonError:
+    return PlatoonError(ERR_INVALID_RECORDING, location=str(path), reason=f"录制文件非法：{reason}")

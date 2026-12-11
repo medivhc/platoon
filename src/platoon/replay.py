@@ -1,4 +1,4 @@
-"""回放：读取录制，构造 replay 模式的 Org，同步重放到终点。"""
+"""回放：读取录制，按录制中的输入位置注入人类操作，并同步重放到终点。"""
 
 from __future__ import annotations
 
@@ -9,7 +9,7 @@ from collections import defaultdict, deque
 from pathlib import Path
 from typing import Any
 
-from .errors import TERMINAL_TASK_STATES
+from .errors import ERR_INVALID_RECORDING, ERR_REPLAY_DIVERGED, PlatoonError
 from .org import Org
 from .recorder import Recording, load_recording
 from .spec import parse_spec
@@ -25,10 +25,15 @@ class ReplayModel:
         for call in calls:
             self._queues[str(call.get("role"))].append(call)
         self._total = len(calls)
+        self._misses = 0
+        self._first_miss_role: str | None = None
 
     def next_turn(self, role: str, observation: Any) -> dict[str, Any] | None:
         queue = self._queues.get(role)
         if not queue:
+            self._misses += 1
+            if self._first_miss_role is None:
+                self._first_miss_role = role
             return None
         call = queue.popleft()
         self._total -= 1
@@ -40,6 +45,14 @@ class ReplayModel:
     def remaining(self) -> int:
         return self._total
 
+    @property
+    def misses(self) -> int:
+        return self._misses
+
+    @property
+    def first_miss_role(self) -> str | None:
+        return self._first_miss_role
+
 
 class Replayer:
     def __init__(self, recording: Recording, *, model: Any = None) -> None:
@@ -49,63 +62,78 @@ class Replayer:
     def run(self) -> Org:
         spec_data = self.recording.get("org")
         if not isinstance(spec_data, dict):
-            raise ValueError("录制缺少组织声明，无法回放")
-        spec = parse_spec(spec_data)
+            raise _invalid("录制缺少组织声明，无法回放")
+        try:
+            spec = parse_spec(spec_data)
+        except PlatoonError as exc:
+            raise _invalid(f"组织声明无法重建：{exc.reason or exc}") from exc
+
         replay_model = ReplayModel(list(self.recording.get("model_calls") or []))
         record_dir = Path(tempfile.mkdtemp(prefix="platoon-replay-"))
         org = Org(spec, model=replay_model, llm=None, record_dir=record_dir, replay=True)
+        org.set_replay_actions(list(self.recording.get("human_actions") or []))
         org.start()
         try:
-            for action in self.recording.get("human_actions") or []:
-                self._inject(org, action)
             self._drive_to_end(org, replay_model)
+            self._verify(org, replay_model)
         except BaseException:
             org.stop()
             raise
         return org
 
-    def _inject(self, org: Org, action: dict[str, Any]) -> None:
-        kind = action.get("action")
-        payload = action.get("payload") or {}
-        if not isinstance(payload, dict):
-            payload = {}
-        if kind == "submit":
-            org.submit(str(payload["goal"]), str(payload["acceptance"]), str(payload["to"]))
-        elif kind == "publish":
-            org.publish(str(payload["channel"]), payload.get("body"))
-        elif kind == "cancel":
-            org.cancel(str(payload["task"]))
-        elif kind == "takeover":
-            task_id = str(payload["task"])
-            self._wait_state(org, task_id, {"awaiting_human"})
-            org.takeover(task_id, str(payload["decision"]), payload.get("payload"))
-        elif kind == "stop":
-            org.stop()
-
-    def _wait_state(self, org: Org, task_id: str, states: set[str], *, timeout: float = 10.0) -> None:
-        deadline = time.monotonic() + timeout
-        while time.monotonic() < deadline:
-            try:
-                task = org.task(task_id)
-            except Exception:
-                task = None
-            if task is not None and task["state"] in states:
-                return
-            time.sleep(0.005)
-        raise RuntimeError(f"回放等待任务 {task_id} 进入 {states} 超时")
-
     def _drive_to_end(self, org: Org, replay_model: ReplayModel, *, timeout: float = 10.0) -> None:
         deadline = time.monotonic() + timeout
         while time.monotonic() < deadline:
-            tasks = org.tasks_snapshot()
-            pending = any(
-                task["state"] not in TERMINAL_TASK_STATES and task["state"] != "awaiting_human"
-                for task in tasks.values()
-            )
-            if replay_model.remaining() == 0 and not pending and org.scheduler.is_idle():
-                return
+            error = org.scheduler.error
+            if error is not None:
+                if isinstance(error, PlatoonError):
+                    raise error
+                raise _diverged(f"回放执行失败：{error}") from error
+            if org.replay_actions_done() and org.scheduler.is_idle():
+                remaining = replay_model.remaining()
+                if remaining == 0:
+                    return
+                raise _diverged(f"录制中还有 {remaining} 次模型调用，但回放已无事件可处理")
             time.sleep(0.005)
-        raise RuntimeError("回放未在限定时间内到达录制终点")
+        raise _diverged("回放未在限定时间内到达录制终点")
+
+    def _verify(self, org: Org, replay_model: ReplayModel) -> None:
+        if replay_model.remaining():
+            raise _diverged(f"录制中还有 {replay_model.remaining()} 次模型调用没有被重放")
+        if replay_model.misses:
+            role = replay_model.first_miss_role
+            raise _diverged(f"回放产生了录制中不存在的 {replay_model.misses} 次模型调用（首个角色 {role}）")
+
+        actual = org.recorder.snapshot()
+        _compare("task_events", list(self.recording.get("task_events") or []), actual["task_events"])
+        expected_actions = [_action_key(action) for action in self.recording.get("human_actions") or []]
+        actual_actions = [_action_key(action) for action in actual["human_actions"]]
+        _compare("human_actions", expected_actions, actual_actions)
+
+
+def _action_key(action: dict[str, Any]) -> dict[str, Any]:
+    return {
+        "action": action.get("action"),
+        "payload": copy.deepcopy(action.get("payload")),
+        "after_seq": action.get("after_seq"),
+    }
+
+
+def _compare(kind: str, expected: list[Any], actual: list[Any]) -> None:
+    limit = min(len(expected), len(actual))
+    for index in range(limit):
+        if expected[index] != actual[index]:
+            raise _diverged(f"{kind} 在第 {index} 项分叉：录制 {expected[index]!r}，回放 {actual[index]!r}")
+    if len(expected) != len(actual):
+        raise _diverged(f"{kind} 长度不一致：录制 {len(expected)}，回放 {len(actual)}")
+
+
+def _invalid(reason: str) -> PlatoonError:
+    return PlatoonError(ERR_INVALID_RECORDING, reason=f"录制无法回放：{reason}")
+
+
+def _diverged(reason: str) -> PlatoonError:
+    return PlatoonError(ERR_REPLAY_DIVERGED, reason=f"回放与录制不一致：{reason}")
 
 
 def replay(recording: Path, *, model: Any) -> Org:

@@ -52,6 +52,7 @@ class Scheduler:
         self._wake_event = threading.Event()
         self._thread: threading.Thread | None = None
         self._error: BaseException | None = None
+        self._busy = False
         self.event_handler: Callable[[Any], None] | None = None
         self.tick_handler: Callable[[], None] | None = None
 
@@ -99,8 +100,8 @@ class Scheduler:
         return self._thread is not None and self._thread.is_alive()
 
     def is_idle(self) -> bool:
-        """入站命令与内部事件都已处理完（用于同步回放）。"""
-        return self._commands.empty() and self._events.empty()
+        """当前没有正在处理的命令/事件，且入站队列为空（用于同步回放）。"""
+        return not self._busy and self._commands.empty() and self._events.empty()
 
     def join(self, *, timeout: float = 1.0) -> None:
         thread = self._thread
@@ -114,11 +115,15 @@ class Scheduler:
     def _run(self) -> None:
         try:
             while not self._stop_event.is_set():
-                did_work = self._drain_commands()
-                did_work = self._drain_one_event() or did_work
-                did_work = self._run_due_timers() or did_work
-                if self.tick_handler is not None:
-                    self.tick_handler()
+                self._busy = True
+                try:
+                    did_work = self._drain_commands()
+                    did_work = self._drain_one_event() or did_work
+                    did_work = self._run_due_timers() or did_work
+                    if self.tick_handler is not None:
+                        self.tick_handler()
+                finally:
+                    self._busy = False
                 if not did_work:
                     self._wake_event.wait(self._idle_wait_s)
                     self._wake_event.clear()

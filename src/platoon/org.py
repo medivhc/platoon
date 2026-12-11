@@ -11,6 +11,7 @@ from .budget import BudgetBook
 from .bus import ChannelBus
 from .clock import Clock, LogicalClock, RealClock
 from .errors import (
+    ERR_INVALID_RECORDING,
     ERR_INVALID_STATE,
     ERR_KB_NOT_FOUND,
     ERR_TASK_ALREADY_ENDED,
@@ -99,6 +100,9 @@ class Org:
         self.agents_by_name = {}
         self._started = False
         self._stopped = False
+        # 回放时由 Replayer 预置录制中的人类操作；在录制记录的输入边界注入。
+        self._replay_actions: list[dict[str, Any]] = []
+        self._replay_action_index = 0
         # 每个任务只在其 revision 变化时重新生成快照；长会话/大量历史任务下，避免
         # 每条事件都深拷贝全部任务造成 O(任务数) 的重复开销。
         self._task_snapshots: dict[str, tuple[int, dict[str, Any]]] = {}
@@ -197,10 +201,19 @@ class Org:
             return self.scheduler.call(lambda: self.recorder.export(path))
         return self.recorder.export(path)
 
+    # ---- 回放 ----------------------------------------------------------
+    def set_replay_actions(self, actions: list[dict[str, Any]]) -> None:
+        """预置录制中的人类操作；只允许在 start() 前调用。"""
+        self._replay_actions = list(actions)
+        self._replay_action_index = 0
+
+    def replay_actions_done(self) -> bool:
+        return self._replay_action_index >= len(self._replay_actions)
+
     # ---- 调度线程内部 --------------------------------------------------
     def _handle_event(self, event: dict[str, Any]) -> None:
-        if not self.replay:
-            self.recorder.next_input_seq()
+        # 回放与真实运行使用同一套输入序号，才能按 after_seq 还原人类操作位置。
+        self.recorder.next_input_seq()
         target = event["target"]
         runner = self.agents_by_name.get(target)
         if runner is not None:
@@ -210,6 +223,9 @@ class Org:
 
     def _on_tick(self) -> None:
         if self._stopped or not self._started:
+            return
+        self._apply_replay_actions()
+        if self._stopped:
             return
         now = self.clock.now()
         for runner in self.agents_by_name.values():
@@ -229,6 +245,38 @@ class Org:
         if changed:
             self._recompute_agent_states()
             self._publish_snapshot()
+
+    def _apply_replay_actions(self) -> None:
+        """在录制的 ``after_seq`` 边界注入人类操作；每个 tick 最多推进到当前序号。"""
+        while self._replay_action_index < len(self._replay_actions):
+            action = self._replay_actions[self._replay_action_index]
+            after_seq = int(action.get("after_seq", 0))
+            if after_seq > self.recorder.current_seq():
+                return
+            self._replay_action_index += 1
+            self._apply_replay_action(action)
+
+    def _apply_replay_action(self, action: dict[str, Any]) -> None:
+        kind = action.get("action")
+        payload = action.get("payload") or {}
+        if not isinstance(payload, dict):
+            raise PlatoonError(ERR_INVALID_RECORDING, reason=f"回放操作 {kind} 的 payload 不是对象")
+        if kind == "submit":
+            self._submit(str(payload["goal"]), str(payload["acceptance"]), str(payload["to"]))
+        elif kind == "publish":
+            self._publish(str(payload["channel"]), payload.get("body"))
+        elif kind == "cancel":
+            self._cancel(str(payload["task"]))
+        elif kind == "takeover":
+            self._takeover(
+                str(payload["task"]),
+                str(payload["decision"]),
+                payload.get("payload"),
+            )
+        elif kind == "stop":
+            self._stop()
+        else:
+            raise PlatoonError(ERR_INVALID_RECORDING, reason=f"回放遇到未知人类操作：{kind!r}")
 
     def _notify(self, target: str, event: dict[str, Any]) -> None:
         if not self.replay:

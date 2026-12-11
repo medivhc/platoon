@@ -155,7 +155,8 @@ def test_run_rejects_non_scripted_roles_without_a_provider(tmp_path: Path) -> No
     assert "gpt-demo" in result.stderr
 
 
-def test_replay_command_reproduces_an_exported_run(tmp_path: Path) -> None:
+def _exported_run(tmp_path: Path) -> Path:
+    """跑一次最小组织闭环并导出录制，返回录制路径。"""
     spec = _write(tmp_path / "org.yaml", SPEC)
     script = _write(tmp_path / "script.yaml", SCRIPT)
     recording = tmp_path / "run.json"
@@ -181,6 +182,11 @@ def test_replay_command_reproduces_an_exported_run(tmp_path: Path) -> None:
         cwd=tmp_path,
     )
     assert run.returncode == 0, run.stderr
+    return recording
+
+
+def test_replay_command_reproduces_an_exported_run(tmp_path: Path) -> None:
+    recording = _exported_run(tmp_path)
 
     replay = _run(["replay", str(recording), "--json"], cwd=tmp_path)
     assert replay.returncode == 0, replay.stderr
@@ -189,6 +195,23 @@ def test_replay_command_reproduces_an_exported_run(tmp_path: Path) -> None:
     assert summary["org"] == "cli-demo"
     assert summary["tasks"]
     assert {task["state"] for task in summary["tasks"].values()} == {"succeeded"}
+
+    selected = _run(["replay", str(recording), "--task", "t1", "--json"], cwd=tmp_path)
+    assert selected.returncode == 0, selected.stderr
+    assert set(json.loads(selected.stdout)["tasks"]) == {"t1"}
+
+
+def test_replay_command_reports_a_diverged_recording(tmp_path: Path) -> None:
+    recording = _exported_run(tmp_path)
+    data = json.loads(recording.read_text(encoding="utf-8"))
+    data["task_events"].pop()
+    tampered = tmp_path / "tampered.json"
+    tampered.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+
+    result = _run(["replay", str(tampered)], cwd=tmp_path)
+    assert result.returncode == 2
+    assert "replay_diverged" in result.stderr
+    assert "task_events" in result.stderr
 
 
 def test_replay_command_reports_an_invalid_recording(tmp_path: Path) -> None:
@@ -199,6 +222,32 @@ def test_replay_command_reports_an_invalid_recording(tmp_path: Path) -> None:
     result = _run(["replay", str(recording)], cwd=tmp_path)
     assert result.returncode == 2
     assert "invalid_recording" in result.stderr
+
+
+def test_replay_command_reports_a_malformed_human_action(tmp_path: Path) -> None:
+    recording = _write(
+        tmp_path / "broken-action.json",
+        json.dumps(
+            {
+                "version": 1,
+                "org": {
+                    "org": "broken",
+                    "roles": {"pm": {"reports_to": None, "budget": 1000, "model": "scripted"}},
+                },
+                "messages": [],
+                "task_events": [],
+                "model_calls": [],
+                "human_actions": [
+                    {"action": "submit", "payload": {"to": "pm"}, "after_seq": 0},
+                ],
+            }
+        ),
+    )
+    result = _run(["replay", str(recording)], cwd=tmp_path)
+    assert result.returncode == 2
+    assert "invalid_recording" in result.stderr
+    assert "human_actions" in result.stderr
+    assert "Traceback" not in result.stderr
 
 
 def test_run_validates_submit_arguments_before_launch(tmp_path: Path) -> None:

@@ -21,6 +21,10 @@ _ALLOWED_TRANSITIONS = {
     ("running", "failed"),
     ("delivered", "running"),
     ("delivered", "succeeded"),
+    ("delivered", "degraded"),
+    ("degraded", "awaiting_human"),
+    ("awaiting_human", "running"),
+    ("awaiting_human", "succeeded"),
 }
 
 
@@ -111,7 +115,7 @@ class TaskTable:
         task = self.get(task_id)
         if (task.state, new_state) not in _ALLOWED_TRANSITIONS:
             raise InvalidTransition(f"非法任务状态转换 {task.state} -> {new_state}")
-        if task.state == "delivered" and new_state == "running":
+        if task.state in {"delivered", "awaiting_human"} and new_state == "running":
             task.result = None
         task.state = new_state
         self._record_state(task)
@@ -133,11 +137,14 @@ class TaskTable:
         task.rejections += 1
         task.rejection_reasons.append(reason)
         if task.rejections > max_rejections:
-            raise NotImplementedError("打回超限后的降级与人工接管尚未实现（W-24）")
+            task = self.transition(task_id, "degraded")
+            return self.transition(task_id, "awaiting_human")
         return self.transition(task_id, "running")
 
     def fail(self, task_id: str, reason: str) -> Task:
         task = self.get(task_id)
+        if task.state == "accepted":
+            task = self.transition(task_id, "running")
         task.failure_reason = reason
         task.result = None
         return self.transition(task_id, "failed")

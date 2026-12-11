@@ -2,8 +2,11 @@
 
 from __future__ import annotations
 
+import json
 from dataclasses import dataclass, field
 from typing import Any, Protocol
+
+from .errors import ACTION_NAMES
 
 
 class LLMProvider(Protocol):
@@ -25,6 +28,36 @@ class TurnResult:
     messages: tuple[dict[str, str], ...] = field(default_factory=tuple)
 
 
+_PROTOCOL = (
+    "你是 Platoon 组织中的一个 agent。每次只输出一个 JSON 对象，不要输出其它文字。\n"
+    "可用动作及参数：\n"
+    "  delegate  {to, goal, acceptance}  向下级委派\n"
+    "  report    {progress}              汇报进度\n"
+    "  deliver   {status: success, ...} 或 {status: failure, reason}\n"
+    "  reject    {reason}                打回下级交付\n"
+    "  accept    {}                      验收下级交付\n"
+    "  call_tool {tool, args}            调用被授权的工具\n"
+    "  read_kb   {key}                   读取共享知识\n"
+    "  write_kb  {key, value}            写入共享知识（必须是 owner）\n"
+    "  publish   {channel, body}         向频道发布\n"
+    "  hang      {}                      停止存活信号\n"
+    "  spend     {amount}                消耗预算\n"
+    "  wait      {}                      结束本轮"
+)
+
+_REQUIRED: dict[str, tuple[str, ...]] = {
+    "delegate": ("to", "goal", "acceptance"),
+    "report": ("progress",),
+    "deliver": ("status",),
+    "reject": ("reason",),
+    "call_tool": ("tool",),
+    "read_kb": ("key",),
+    "write_kb": ("key",),
+    "publish": ("channel",),
+    "spend": ("amount",),
+}
+
+
 class DecisionLoop:
     """把模型文本转成合法回合，并把 cost 交给调用方计费。"""
 
@@ -37,10 +70,14 @@ class DecisionLoop:
         tools: tuple[str, ...] = (),
         max_invalid_outputs: int = 2,
     ) -> None:
-        raise NotImplementedError("DecisionLoop 尚未实现")
+        self._provider = provider
+        self._model = model
+        self._duty = duty
+        self._tools = tools
+        self.max_invalid_outputs = max_invalid_outputs
 
     def check(self) -> None:
-        raise NotImplementedError("DecisionLoop.check 尚未实现")
+        self._provider.check(self._model)
 
     def build_messages(
         self,
@@ -53,10 +90,82 @@ class DecisionLoop:
         last_action_result: dict[str, Any] | None = None,
         instruction: str | None = None,
     ) -> list[dict[str, str]]:
-        raise NotImplementedError("DecisionLoop.build_messages 尚未实现")
+        system = [
+            "你在 Platoon 组织中工作。",
+            f"岗位职责：{self._duty or '（未声明）'}",
+            f"已授权工具：{', '.join(self._tools) if self._tools else '（无）'}",
+            _PROTOCOL,
+        ]
+
+        lines: list[str] = []
+        snapshot = task.snapshot() if hasattr(task, "snapshot") else task
+        if isinstance(snapshot, dict):
+            lines.append(f"任务目标：{snapshot.get('goal', '')}")
+            lines.append(f"验收标准：{snapshot.get('acceptance', '')}")
+            task_progress = progress if progress is not None else snapshot.get("progress") or []
+            if task_progress:
+                lines.append("已汇报进度：")
+                lines.extend(f"- {item}" for item in task_progress)
+        elif progress:
+            lines.append("已汇报进度：")
+            lines.extend(f"- {item}" for item in progress)
+
+        reasons = rejection_reasons or []
+        if reasons:
+            lines.append("历史打回原因：")
+            lines.extend(f"- {reason}" for reason in reasons)
+
+        if knowledge:
+            lines.append("已读取共享知识：")
+            lines.extend(
+                f"- {item['key']} = {item['value']} (version {item['version']})" for item in knowledge
+            )
+
+        if last_action_result is not None:
+            lines.append(f"上一个动作结果：{_dump(last_action_result)}")
+        if instruction is not None:
+            lines.append(f"人工指示：{instruction}")
+        if observation is not None:
+            lines.append(f"当前观察：{_dump(observation)}")
+
+        return [
+            {"role": "system", "content": "\n".join(system)},
+            {"role": "user", "content": "\n".join(lines)},
+        ]
 
     def decide(self, messages: list[dict[str, str]]) -> TurnResult:
-        raise NotImplementedError("DecisionLoop.decide 尚未实现")
+        response = self._provider.complete(self._model, messages)
+        text = str(response.get("text", ""))
+        cost = int(response.get("cost", 0) or 0)
+        turn = self.parse(text)
+        return TurnResult(
+            turn=turn,
+            cost=cost,
+            invalid=turn is None,
+            text=text,
+            messages=tuple(messages),
+        )
 
     def parse(self, text: str) -> dict[str, Any] | None:
-        raise NotImplementedError("DecisionLoop.parse 尚未实现")
+        try:
+            payload = json.loads(text)
+        except (TypeError, ValueError):
+            return None
+        if not isinstance(payload, dict):
+            return None
+        action = payload.get("action")
+        if not isinstance(action, str) or action not in ACTION_NAMES:
+            return None
+        if action == "deliver" and payload.get("status") not in {"success", "failure"}:
+            return None
+        for field_name in _REQUIRED.get(action, ()):
+            if field_name not in payload:
+                return None
+        return payload
+
+
+def _dump(value: Any) -> str:
+    try:
+        return json.dumps(value, ensure_ascii=False, default=str)
+    except (TypeError, ValueError):
+        return str(value)

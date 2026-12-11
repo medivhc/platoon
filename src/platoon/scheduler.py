@@ -50,6 +50,7 @@ class Scheduler:
         self._thread: threading.Thread | None = None
         self._error: BaseException | None = None
         self.event_handler: Callable[[Any], None] | None = None
+        self.tick_handler: Callable[[], None] | None = None
 
     def start(self) -> None:
         if self._thread is not None:
@@ -89,6 +90,10 @@ class Scheduler:
     def is_running(self) -> bool:
         return self._thread is not None and self._thread.is_alive()
 
+    def is_idle(self) -> bool:
+        """入站命令与内部事件都已处理完（用于同步回放）。"""
+        return self._commands.empty() and self._events.empty()
+
     def join(self, *, timeout: float = 1.0) -> None:
         thread = self._thread
         if thread is not None and thread is not threading.current_thread():
@@ -104,6 +109,8 @@ class Scheduler:
                 did_work = self._drain_commands()
                 did_work = self._drain_one_event() or did_work
                 did_work = self._run_due_timers() or did_work
+                if self.tick_handler is not None:
+                    self.tick_handler()
                 if not did_work:
                     self._stop_event.wait(self._idle_wait_s)
         except BaseException as exc:  # pragma: no cover - 防御性兜底

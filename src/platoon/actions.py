@@ -11,10 +11,18 @@ from typing import Any
 
 from .budget import BudgetBook
 from .bus import ChannelBus
-from .errors import ERR_NOT_DIRECT_SUBORDINATE, InternalError, PlatoonError
+from .errors import (
+    ERR_NOT_DIRECT_SUBORDINATE,
+    ERR_OUTSIDE_WORKSPACE,
+    ERR_TOOL_NOT_ALLOWED,
+    ERR_WORKSPACE_NOT_CONFIGURED,
+    InternalError,
+    PlatoonError,
+)
 from .ids import Ids
 from .kb import KnowledgeBase
 from .task import Task, TaskTable
+from .tools import call_tool
 from .workspace import Workspace
 
 Notify = Callable[[str, dict[str, Any]], None]
@@ -37,6 +45,9 @@ class ActionContext:
     notify: Notify
     subordinates: frozenset[str] = frozenset()
     max_rejections: int = 2
+    workspace: Workspace | None = None
+    violate: Callable[[], bool] | None = None
+    on_task_state: Callable[[Task], None] | None = None
 
 
 class ActionExecutor:
@@ -58,9 +69,15 @@ class ActionExecutor:
             return self._read_kb(turn, context)
         if action == "write_kb":
             return self._write_kb(turn, context)
+        if action == "call_tool":
+            return self._call_tool(turn, context)
+        if action == "publish":
+            return self._publish(turn, context)
+        if action == "hang":
+            return self._hang(turn, context)
         if action == "spend":
             return self._spend(turn, context)
-        raise NotImplementedError(f"动作 {action!r} 尚未实现")
+        raise InternalError(f"未知动作 {action!r}")
 
     def _delegate(self, turn: Mapping[str, Any], context: ActionContext) -> ActionResult:
         parent = context.task
@@ -97,6 +114,8 @@ class ActionExecutor:
 
         if turn.get("status") == "success":
             payload = {key: value for key, value in turn.items() if key not in {"action", "status"}}
+            if context.workspace is not None:
+                payload["change"] = context.workspace.diff()
             context.tasks.set_result(task.id, payload)
             if task.issuer == HUMAN:
                 context.tasks.transition(task.id, "succeeded")
@@ -116,9 +135,13 @@ class ActionExecutor:
         if task.state != "delivered" or task.issuer != context.actor:
             raise InternalError(f"{context.actor} 不能打回任务 {task.id}")
         reason = str(turn.get("reason", ""))
-        context.tasks.reject(task.id, reason, max_rejections=context.max_rejections)
-        context.notify(task.assignee, task.observation("task_rejected", reason=reason))
-        return _result("reject", result={"task": task.snapshot()})
+        rejected = context.tasks.reject(task.id, reason, max_rejections=context.max_rejections)
+        if rejected.state == "awaiting_human":
+            if context.on_task_state is not None:
+                context.on_task_state(rejected)
+        else:
+            context.notify(rejected.assignee, rejected.observation("task_rejected", reason=reason))
+        return _result("reject", result={"task": rejected.snapshot()})
 
     def _accept(self, turn: Mapping[str, Any], context: ActionContext) -> ActionResult:
         task = _require_task(context)
@@ -128,7 +151,22 @@ class ActionExecutor:
         return _result("accept", result={"task": task.snapshot()})
 
     def _call_tool(self, turn: Mapping[str, Any], context: ActionContext) -> ActionResult:
-        raise NotImplementedError("ActionExecutor._call_tool 尚未实现")
+        name = str(turn.get("tool", ""))
+        if name not in context.tool_names:
+            _violate(context)
+            return _result("call_tool", ok=False, error=ERR_TOOL_NOT_ALLOWED)
+        if context.workspace is None:
+            return _result("call_tool", ok=False, error=ERR_WORKSPACE_NOT_CONFIGURED)
+        args = turn.get("args")
+        if not isinstance(args, Mapping):
+            args = {}
+        try:
+            result = call_tool(name, context.workspace, args)
+        except PlatoonError as exc:
+            if exc.code == ERR_OUTSIDE_WORKSPACE:
+                _violate(context)
+            return _result("call_tool", ok=False, error=exc.code)
+        return _result("call_tool", result=result)
 
     def _read_kb(self, turn: Mapping[str, Any], context: ActionContext) -> ActionResult:
         key = str(turn.get("key"))
@@ -148,10 +186,12 @@ class ActionExecutor:
         return _result("write_kb", result=context.kb.read(key))
 
     def _publish(self, turn: Mapping[str, Any], context: ActionContext) -> ActionResult:
-        raise NotImplementedError("ActionExecutor._publish 尚未实现")
+        channel = str(turn.get("channel", ""))
+        context.bus.publish(channel, turn.get("body"))
+        return _result("publish", result={"channel": channel})
 
     def _hang(self, turn: Mapping[str, Any], context: ActionContext) -> ActionResult:
-        raise NotImplementedError("ActionExecutor._hang 尚未实现")
+        return _result("hang", result={})
 
     def _spend(self, turn: Mapping[str, Any], context: ActionContext) -> ActionResult:
         amount = int(turn.get("amount", 0))
@@ -161,6 +201,12 @@ class ActionExecutor:
 
 def execute_action(turn: Mapping[str, Any], context: ActionContext) -> ActionResult:
     return ActionExecutor().execute(turn, context)
+
+
+def _violate(context: ActionContext) -> bool:
+    if context.violate is None:
+        return False
+    return context.violate()
 
 
 def _require_task(context: ActionContext) -> Task:

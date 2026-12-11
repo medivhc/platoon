@@ -2,7 +2,7 @@
 
 本指南面向第一次使用 Platoon 的开发者，说明如何安装、启动、下发任务、定义组织，以及当前版本实际能做什么、还不能做什么。
 
-> 重要：本文只描述**当前代码的真实行为**。Platoon 仍处于 MVP 骨架阶段，部分能力尚未实现，遇到底层 `NotImplementedError` 属于正常现象。能力边界见[第 10 节](#10-当前能力边界)。
+> 重要：本文只描述**当前代码的真实行为**。MVP 的 32 个功能点已全部实现并有测试覆盖；真实模型适配器、Zenoh 通信层等面向完整产品的能力列在[第 10 节](#10-当前能力边界)。
 
 ---
 
@@ -15,7 +15,7 @@ Platoon 把 L4 智驾中间件的工程方法（发布订阅、任务状态机�
 - 内部设计：[`docs/DESIGN.md`](DESIGN.md)
 - 开发方法论：[`AGENTS.md`](../AGENTS.md)
 
-**当前没有命令行入口。** `pyproject.toml` 未定义 `[project.scripts]`，一切都通过 Python API（`platoon.api`）或测试夹具驱动。VISION 里设想的"一条命令启动组织"尚未实现。
+**当前提供命令行入口 `platoon`。** `pyproject.toml` 定义了 `[project.scripts]`，`platoon run <org.yaml>` 会启动组织并进入交互式 shell，也可以直接用 `--submit` 下发任务、查询状态。Python API（`platoon.api`）仍然可用，e2e 测试也继续通过它驱动。
 
 ---
 
@@ -26,7 +26,7 @@ Platoon 把 L4 智驾中间件的工程方法（发布订阅、任务状态机�
 | Python | `>= 3.11`（`pyproject.toml` 的 `requires-python`） |
 | 运行时依赖 | `pyyaml>=6` |
 | 开发依赖 | `pytest>=8`、`ruff>=0.6`、`mypy>=1.10`、`types-PyYAML`、`pre-commit>=3` |
-| 操作系统 | 任意装有 Python 的环境；工作区相关能力（尚未实现）需要 `git` |
+| 操作系统 | 任意装有 Python 的环境；使用工作区能力时需要 `git` |
 
 如果系统里 `python` 命令不存在，改用 `python3`，或先建虚拟环境：
 
@@ -62,19 +62,20 @@ python -c "import platoon; print(platoon.__version__)"
 跑测试是当前最直接确认环境是否正常的方式：
 
 ```bash
-pytest                                   # 本地：未实现的用例会显示为失败（红灯）
-PLATOON_PENDING=xfail pytest             # 与 CI 一致：把“未实现”记为 xfail，其它失败照常失败
+pytest                                   # 本地：绿灯代表当前实现满足全部契约
+PLATOON_PENDING=xfail pytest             # 与 CI 一致：将来新增的未实现用例记为 xfail
 python tools/check_trace.py              # 可追溯性：每个 [MVP] 功能点是否都有测试引用
 ```
 
-在当前 `main` 上的预期结果（与本指南编写时一致）：
+在当前分支上的预期结果（与本指南编写时一致）：
 
 ```text
-43 passed, 1 skipped, 30 xfailed        # PLATOON_PENDING=xfail
+80 passed, 1 skipped                    # 不设置 PLATOON_PENDING
+80 passed, 1 skipped                    # PLATOON_PENDING=xfail
 功能点 64 个，其中 MVP 32 个；已有测试覆盖的 MVP：32/32
 ```
 
-> 区分"未实现"和"失败"：设置 `PLATOON_PENDING=xfail` 时，只有 `NotImplementedError`（以及 `platoon.api` 缺失）会被记为 xfail；其它任何失败仍然让流水线变红。本地做 TDD 时不要设置该变量，红灯会照常显示。
+> 所有 MVP 功能点均已实现，当前没有 xfailed 用例。`PLATOON_PENDING=xfail` 仍保留：将来新增功能、先写失败用例时，它会把 `NotImplementedError` 记为 xfail，其它失败照常让流水线变红。
 
 ---
 
@@ -128,7 +129,7 @@ supervision:
 | `roles` | 是 | 角色映射，不能为空 |
 | `roles.<name>.reports_to` | 是 | 上级角色名，或 `null`（直接向人类汇报）；必须指向已定义角色 |
 | `roles.<name>.budget` | 是 | 非负整数 |
-| `roles.<name>.model` | 是 | 非空字符串。**当前只支持 `scripted`**，其它值会让 `launch()` 抛 `NotImplementedError` |
+| `roles.<name>.model` | 是 | 非空字符串。`scripted` 由传入的脚本模型驱动；其它值需要向 `launch()` 传入实现 `LLMProvider` 的 `llm`，否则抛 `model_unavailable` |
 | `roles.<name>.subscribe` | 否 | 频道 key 表达式列表，默认 `[]` |
 | `roles.<name>.tools` | 否 | 工具名列表，默认 `[]`；只接受 `read_file` / `write_file` / `run_tests` |
 | `roles.<name>.duty` | 否 | 职责描述，字符串或 `null` |
@@ -161,7 +162,7 @@ supervision:
 
 ## 6. 用 Python API 启动组织
 
-公开入口在 [`src/platoon/api.py`](../src/platoon/api.py)。当前可用的是 `launch()`；`replay()` 与 `load_recording()` 仍是未实现的占位。
+公开入口在 [`src/platoon/api.py`](../src/platoon/api.py)。`launch()`、`replay()`、`load_recording()` 均已实现。
 
 ```python
 from pathlib import Path
@@ -169,8 +170,8 @@ from platoon.api import launch
 
 org = launch(
     Path("tests/e2e/fixtures/orgs/mvp.yaml"),
-    model=my_scripted_model,     # 必填；scripted 角色从这里取回合
-    llm=None,                    # 非 scripted 角色用，当前路径尚未实现
+    model=my_scripted_model,  # 必填；scripted 角色从这里取回合
+    llm=my_llm_provider,  # 非 scripted 角色用；没有非 scripted 角色时可省略
     record_dir=Path("recordings"),
 )
 
@@ -184,9 +185,11 @@ finally:
 ### 6.1 `launch()` 的真实行为
 
 - 读取并校验组织声明；失败抛 `invalid_org_spec`。
-- 若存在 `model` 不是 `scripted` 的角色，**直接抛 `NotImplementedError`**（`非 scripted 模型尚未实现：<模型名>`）。因此当前 `model_unavailable` 错误码尚未真正产生。
-- 为每个角色创建运行时（`AgentRunner`），订阅各自频道，启动后台调度线程，所有 agent 初始为 `standby`。
-- `record_dir` 为必填关键字参数；目前只保存路径，录制导出尚未实现。
+- 对每个非 `scripted` 的模型名调用一次 `llm.check(model)`；不可用或没有提供 `llm` 时抛
+  `PlatoonError(code="model_unavailable")`，`reason` 里带模型名，且不会启动任何 agent。
+- 为每个角色创建运行时（`AgentRunner`），订阅各自频道；声明了 `workspace` 时为每个 agent
+  创建独立 git worktree；启动后台调度线程，所有 agent 初始为 `standby`。
+- `record_dir` 必填：录制文件与工作副本放在该目录下；`org.export_recording(path)` 导出录制。
 
 ### 6.2 `OrgHandle` 方法可用性
 
@@ -204,12 +207,40 @@ finally:
 | `kb_get(key)` | 可用 | 返回 `{value, version, owner}`；不存在抛 `kb_not_found` |
 | `budget(agent=None)` | 可用 | 返回 `{used, limit}`；不传 agent 返回全组织合计；未知 agent 抛 `unknown_agent` |
 | `stop()` | 可用 | 幂等；取消所有未结束任务并把 agent 置为 `exited` |
-| `supervisor()` | 未实现 | 抛 `NotImplementedError` |
-| `takeover(...)` | 未实现 | 抛 `NotImplementedError` |
-| `violations(agent)` | 未实现 | 抛 `NotImplementedError` |
-| `export_recording(path)` | 未实现 | 抛 `NotImplementedError` |
+| `supervisor()` | 可用 | 返回 `{state, reason, task, events}` |
+| `takeover(task_id, decision, payload)` | 可用 | 对 `awaiting_human` 任务执行 `continue` / `deliver` / `cancel` |
+| `violations(agent)` | 可用 | 返回违规次数 |
+| `export_recording(path)` | 可用 | 在调度线程上取一致视图并导出 JSON 录制 |
+| `tasks_snapshot()` | 额外 | 返回全部任务快照，CLI 的 `tasks` 命令使用 |
 
-> 任务快照里的 `result` 在"带工作区"场景应包含可 `git apply` 的统一 diff，但这依赖尚未实现的工作区能力，当前不会出现 `change` 字段。
+> 任务快照里的 `result` 在"带工作区"场景会包含可 `git apply` 的统一 diff（`change` 字段）。
+
+### 6.3 命令行（CLI）
+
+安装后（`pip install -e .`）可以直接使用 `platoon`；未安装时也可以用 `python -m platoon`。
+
+```bash
+# 校验组织声明
+platoon validate org.yaml
+
+# 启动组织并进入交互式 shell
+platoon run org.yaml --script demo-turns.yaml --record-dir recordings
+
+# 一条命令下发任务、等待结果并导出录制
+platoon run org.yaml --script demo-turns.yaml \
+  --submit "交付登录功能" --acceptance "可以登录" --to pm \
+  --wait 5 --export run.json --json
+```
+
+- `--script`：给 `scripted` 角色预排回合的 YAML/JSON，格式是 `角色名: [回合, ...]`；不提供时所有角色保持 `wait`。
+- `--submit` 需要配合 `--to`；`--wait` 是等待秒数（默认 5 秒），`--wait-state` 可重复指定要等待的状态。
+- `--json` 让结果以 JSON 输出，便于脚本消费；`--export` 在退出前导出录制。
+- 交互式 shell 提供 `agents`、`tree`、`tasks`、`task <id>`、`submit`、`cancel`、`takeover`、
+  `publish`、`received`、`kb`、`budget`、`supervisor`、`violations`、`export`、`recording`、`stop`。
+  输入 `help` 查看完整列表；从管道读取命令时同样可用。
+
+非 `scripted` 角色需要模型服务：CLI 目前只内置脚本模型，接入真实模型请用 Python API 传入实现
+`LLMProvider` 的对象。
 
 ---
 
@@ -245,7 +276,7 @@ finally:
 | `succeeded` | 验收通过 / 人类任务直接成功 |
 | `failed` | 失败（`failure_reason` 说明原因） |
 | `cancelled` | 已取消 |
-| `degraded` / `awaiting_human` | 降级 / 等待人工接管（监督能力，尚未实现） |
+| `degraded` / `awaiting_human` | 打回超限后的瞬时状态 / 等待人工接管 |
 
 终态为 `succeeded` / `failed` / `cancelled`。
 
@@ -254,27 +285,33 @@ finally:
 ```text
 accepted  -> running
 running   -> delivered / succeeded / failed
-delivered -> running / succeeded
+delivered -> running / succeeded / degraded
+degraded  -> awaiting_human
+awaiting_human -> running / succeeded
 ```
 
+`degraded` 与 `awaiting_human` 在同一个处理步骤内完成，外部查询只会看到 `awaiting_human`。
 `cancelled` 由取消逻辑直接设置。其它转换会触发内部错误 `InvalidTransition`。
 
 ### 7.3 Agent 可执行的动作
 
-Agent 的回合来自模型。当前 **scripted 模型**可执行的动作里，真正被实现的是：
+Agent 的回合来自模型。当前可执行的动作：
 
 | 动作 | 参数 | 效果 |
 | --- | --- | --- |
 | `delegate` | `to, goal, acceptance` | 向**直接下级**创建子任务；越级返回 `not_direct_subordinate` |
 | `report` | `progress` | 追加一条进度 |
-| `deliver` | `status=success` + `artifact` 等，或 `status=failure` + `reason` | 成功则置 `delivered`（发起方是 human 时直接 `succeeded`）；失败置 `failed` |
-| `reject` | `reason` | 发起方打回已交付的任务，任务回到 `running` |
+| `deliver` | `status=success` + `artifact` 等，或 `status=failure` + `reason` | 成功则置 `delivered`（发起方是 human 时直接 `succeeded`）；失败置 `failed`；有工作区时结果带 `change` |
+| `reject` | `reason` | 发起方打回已交付的任务，任务回到 `running`；超过上限转 `awaiting_human` |
 | `accept` | 无 | 发起方验收，置 `succeeded` |
 | `read_kb` | `key` | 读取共享知识并记录读取历史 |
 | `write_kb` | `key, value` | owner 写入，版本号 +1；非 owner 返回 `kb_not_owner` |
+| `call_tool` | `tool, args` | 调用被授权的 `read_file` / `write_file` / `run_tests` |
+| `publish` | `channel, body` | 发布频道消息，不触发其他 agent 轮次 |
+| `hang` | 无 | 停止存活信号，心跳超时后任务以 `assignee_lost` 失败 |
 | `spend` | `amount` | 从本 agent 预算扣费；扣完即判定耗尽 |
 
-尚未实现、调用会抛 `NotImplementedError` 的动作：`call_tool`、`publish`、`hang`。`wait` 只是结束本轮，不产生 `action_result`。
+`wait` 只是结束本轮，不产生 `action_result`。
 
 > 人类侧不受此限制：`org.publish()` 可以直接发布消息，`org.cancel()` 可以直接取消任务。上面说的是 **agent 回合里的动作**。
 
@@ -291,18 +328,19 @@ Agent 的回合来自模型。当前 **scripted 模型**可执行的动作里，
 | `task_already_ended` | 取消已进入终态的任务 |
 | `unknown_agent` | 向未声明角色下发任务 |
 | `unknown_task` | 查询/操作不存在的任务 |
-| `model_unavailable` | 契约已定义，但当前非 scripted 路径先抛 `NotImplementedError` |
-| `tool_not_allowed` | 契约已定义，工具调用尚未实现 |
-| `outside_workspace` | 契约已定义，工作区尚未实现 |
+| `model_unavailable` | 非 scripted 模型不可用，或没有提供 `llm` |
+| `tool_not_allowed` | agent 调用了未授权的工具 |
+| `outside_workspace` | 工具路径越出该 agent 的工作副本 |
 
 ### 7.5 失败原因常量
 
-契约里定义了 `budget_exhausted`、`assignee_lost`、`agent_suspended`、`org_stopped`、`invalid_output`。当前会真正写入了两个：
+契约里定义的五种失败原因都会真正写入：
 
-- `budget_exhausted`：`spend` 把某 agent 的预算扣到 `used >= limit` 后，该 agent 名下处于 `accepted` / `running` 的任务失败；若发起方不是人类，会收到 `task_failed` 通知。此后不再为它取回合。
+- `budget_exhausted`：`spend` 或模型调用把某 agent 的预算扣到 `used >= limit` 后，该 agent 名下处于 `accepted` / `running` 的任务失败；若发起方不是人类，会收到 `task_failed` 通知。此后不再为它取回合。
+- `assignee_lost`：agent 执行 `hang` 后不再刷新存活信号，超过 `heartbeat_timeout_s` 判定失联。
+- `agent_suspended`：违规次数超过 `max_violations` 后 agent 被暂停，进行中的任务失败。
+- `invalid_output`：非 scripted 模型连续给出无效输出，超过 `max_invalid_outputs`。
 - `org_stopped`：`stop()` 取消未结束任务时带上它。
-
-其余原因依赖尚未实现的监督与真实模型循环。
 
 ---
 
@@ -319,7 +357,7 @@ Agent 的回合来自模型。当前 **scripted 模型**可执行的动作里，
 
 ```python
 org.publish("org/eng/dev/login", {"msg": "开始实现登录"})
-print(org.received("dev"))   # [{"channel": "org/eng/dev/login", "body": {"msg": "..."}}]
+print(org.received("dev"))  # [{"channel": "org/eng/dev/login", "body": {"msg": "..."}}]
 ```
 
 - 同一 agent 对同一频道重复订阅只投递一次。
@@ -337,7 +375,7 @@ print(org.received("dev"))   # [{"channel": "org/eng/dev/login", "body": {"msg":
 
 ## 9. 编写一条 scripted e2e 用例（当前推荐的试用方式）
 
-当前没有 CLI，也没有打包好的模型实现。最贴近真实用法的路径是：用测试夹具启动组织，用 `ScriptedModel` 指定每个角色的回合。
+日常试用推荐用 CLI（见 6.3）；需要断言内部行为、验证功能点时，用 e2e 夹具启动组织，用 `ScriptedModel` 指定每个角色的回合。
 
 `pytest` 夹具（`tests/e2e/conftest.py`）已经提供 `launch`、`model`、`spec`、`llm`、`workspace`、`record_dir`。
 
@@ -388,28 +426,37 @@ python tools/check_trace.py      # 确认你引用的功能点 ID 真实存在
 
 ## 10. 当前能力边界
 
-下表是本指南编写时（分支基于 `origin/main`，最近提交 `7b560b7`）的真实状态。以 `PLATOON_PENDING=xfail pytest` 的结果为准：**43 passed / 1 skipped / 30 xfailed**。
+下表是本指南编写时（分支 `p2-cli`，基于 `origin/main`）的真实状态。完整测试全绿：
+**80 passed / 1 skipped**（不设置 `PLATOON_PENDING` 也全绿，没有 xfailed）。
 
 ### 已实现
 
 - 组织声明加载与校验（含汇报环检测、工具白名单、工作区仓库检查）
 - 启动组织、查询 agent 列表与汇报树、优雅停止（幂等）
 - 人类下发任务、查询任务、递归取消任务
-- scripted agent 的 `delegate` / `report` / `deliver` / `reject` / `accept`
-- 任务状态机与快照
+- 任务状态机与快照：委派、进度、交付、验收、打回、降级、等待人工接管
+- scripted 模型与真实 LLM 决策循环：岗位职责、上下文构建、JSON 解析、无效输出重试、
+  按调用计费、预算压线时丢弃本次输出
+- 工作区：每个 agent 独立 git worktree、路径越界拦截、读写文件、跑测试、交付时导出可
+  `git apply` 的统一 diff
+- 内置工具：`read_file` / `write_file` / `run_tests`，未授权调用会被拦截并计违规
 - 共享知识读写（单一写入者、版本号）
 - 频道发布订阅与 `*` / `**` 通配匹配
-- 预算：`spend` 扣费、耗尽即失败任务并通知、`org.budget()` 按 agent / 全组织查询
-- agent 生命周期：`standby` ↔ `active`，停止后 `exited`
+- 预算：`spend` 与模型调用扣费、耗尽即失败任务并通知、`org.budget()` 按 agent / 全组织查询
+- 监督者：心跳失联、违规计数与暂停、打回超限降级、人工接管、监督状态与事件
+- 录制：消息、任务状态、模型调用、人类操作位置；导出 JSON、`load_recording()`
+- 确定性回放：不调用模型，按录制回合重建同一结果
+- agent 生命周期：`standby` ↔ `active`，暂停 `suspended`，停止后 `exited`
+- CLI：`platoon validate`、`platoon run`、交互式 shell、`--submit` / `--wait` / `--export` / `--json`
 
-### 尚未实现（调用会抛 `NotImplementedError`）
+### 尚未实现（面向完整产品的后续工作）
 
-- 非 `scripted` 模型（真实 LLM 决策循环、上下文构建、输出解析、重试、按调用计费）
-- `call_tool` / `publish` / `hang` 三个 agent 动作
-- 工作区：git worktree、路径越界约束、读写文件、跑测试、导出 diff
-- 监督者：心跳失联、违规计数、打回超限降级、人工接管、监督状态
-- 录制、导出、确定性回放、`load_recording`
-- CLI、模板生成、对话生成组织等 V2/后续能力
+- 具体真实模型服务的适配器：`LLMProvider` 接口与决策循环已就绪，但仓库内不绑定某家云服务；
+  需要按负责人选定的模型服务实现 `check()` / `complete()`（含密钥管理），见阶段 5 的 W-50。
+- Zenoh 通信层替换：当前仍是进程内实现，替换前后 e2e 必须全绿（W-52）。
+- CLI 的模板生成、对话式建组织等更高级交互；新增 CLI 功能点仍需先改 `FEATURES.md` 确认（W-53）。
+- V2 / 后续功能点：部门广播与摘要汇总（F-COMM-002/003）、模型档位（F-AGENT-002）、
+  回放对比（F-REC-003）、组织进化等。
 
 ---
 
@@ -421,8 +468,8 @@ pip install -e ".[dev]"
 pre-commit install
 
 # 测试
-pytest                              # 全部；本地未实现项显示为失败
-PLATOON_PENDING=xfail pytest        # 与 CI 一致；未实现记为 xfail
+pytest                              # 全部；当前应全绿
+PLATOON_PENDING=xfail pytest        # 与 CI 一致；将来新增的未实现用例记为 xfail
 pytest -m mvp                       # 只跑 MVP
 pytest -k F_TASK_005                # 只跑某个功能点
 pytest tests/harness_selftest       # 只验证测试基础设施
@@ -444,11 +491,11 @@ mypy
 
 ## 12. FAQ
 
-**Q：启动时报 `NotImplementedError: 非 scripted 模型尚未实现：xxx`？**
-A：当前只支持 `model: scripted`。请把组织声明里各角色的 `model` 设为 `scripted`，或等待真实模型接入。
+**Q：启动时报 `model_unavailable: 模型不可用：xxx`？**
+A：组织声明里出现了非 `scripted` 的模型名。请向 `launch()` 传入实现了 `LLMProvider`（`check()` / `complete()`）的 `llm`，或把该角色改成 `model: scripted`。CLI 目前只内置脚本模型。
 
 **Q：为什么本地 `pytest` 有一堆失败，CI 却是绿的？**
-A：CI 设置了 `PLATOON_PENDING=xfail`，只把"因未实现而失败"的用例记为 xfail。本地不设该变量，红灯照常显示，方便 TDD。想复现 CI：`PLATOON_PENDING=xfail pytest`。
+A：旧流程里 CI 设置了 `PLATOON_PENDING=xfail`，只把"因未实现而失败"的用例记为 xfail。现在 MVP 已全部实现，本地和 CI 都应当全绿；`PLATOON_PENDING=xfail` 保留给将来先写失败用例的 TDD 流程。
 
 **Q：`invalid_org_spec` 怎么定位是哪一行错了？**
 A：捕获 `PlatoonError`，读 `.location`（字段路径）和 `.reason`（原因），例如 `roles.dev.reports_to` / `引用了未定义的角色 qa`。
@@ -456,8 +503,8 @@ A：捕获 `PlatoonError`，读 `.location`（字段路径）和 `.reason`（原
 **Q：预算怎么配置、怎么查、耗尽会怎样？**
 A：角色的 `budget` 字段是上限。agent 回合里的 `spend` 动作扣费；`used >= limit` 即判定耗尽，该 agent 名下 `accepted` / `running` 的任务会以 `budget_exhausted` 失败并通知发起方，之后不再为它取回合。用 `org.budget("dev")` 查单个 agent、`org.budget()` 查全组织。
 
-**Q：为什么 `org.supervisor()` / `org.violations()` 也抛 `NotImplementedError`？**
-A：监督（心跳失联、违规计数、降级、人工接管）是 MVP 里尚未落地的模块，契约已定义、实现未完成。它们对应的用例目前是 xfail。
+**Q：`org.supervisor()` 返回什么？**
+A：返回 `{state, reason, task, events}`。有任务打回超限时 `state` 为 `awaiting_human`，`task` 指出任务，`reason` 说明原因；`events` 记录 `agent_lost`、`agent_suspended`、`task_degraded` 等监督事件。`org.violations(agent)` 返回该 agent 的累计违规次数。
 
 **Q：人类下发的任务交付后，为什么不用 `accept` 就变成 `succeeded`？**
 A：`deliver` 成功时，如果发起方是 `human`，系统直接把任务置为 `succeeded`，因为没有"人类 agent"来发 `accept`。由 agent 发起的子任务则先进入 `delivered`，等待发起方 `accept` 或 `reject`。
@@ -469,10 +516,10 @@ A：不能。只能委派给**直接下级**，否则 `action_result` 返回 `no
 A：只有订阅了匹配频道的 agent 才会收到消息。检查角色的 `subscribe` 表达式与发布用的 channel 是否匹配（`*` 一段、`**` 零到多段）。
 
 **Q：有没有 CLI 或 `python -m platoon`？**
-A：目前没有。`pyproject.toml` 未定义命令行入口，也没有 `__main__`。请通过 Python API 或 e2e 测试夹具驱动。
+A：有。安装后使用 `platoon`，未安装时用 `python -m platoon`；`platoon validate` 校验声明，`platoon run` 启动组织，详见 6.3。
 
 **Q：`replay()` / `load_recording()` 能用吗？**
-A：不能，当前抛 `NotImplementedError`。录制与回放整条链路尚未实现。
+A：能。`org.export_recording(path)` 导出 JSON 录制，`platoon.api.load_recording(path)` 读取，`platoon.api.replay(path, model=...)` 同步重放到录制终点；回放不会调用传入的模型。
 
 ---
 

@@ -9,7 +9,15 @@ from .actions import ActionContext, execute_action
 from .budget import BudgetBook
 from .bus import ChannelBus
 from .clock import Clock
-from .errors import REASON_BUDGET_EXHAUSTED, TERMINAL_TASK_STATES
+from .errors import (
+    ERR_MODEL_UNAVAILABLE,
+    REASON_AGENT_SUSPENDED,
+    REASON_BUDGET_EXHAUSTED,
+    REASON_INVALID_OUTPUT,
+    TERMINAL_TASK_STATES,
+    InternalError,
+    PlatoonError,
+)
 from .ids import Ids
 from .kb import KnowledgeBase
 from .llm import DecisionLoop, LLMProvider
@@ -40,6 +48,8 @@ class AgentRunner:
         subordinates: frozenset[str] = frozenset(),
         notify: Callable[[str, dict[str, Any]], None] | None = None,
         max_rejections: int = 2,
+        max_invalid_outputs: int = 2,
+        replay: bool = False,
     ) -> None:
         self._name = name
         self._role = role
@@ -57,9 +67,13 @@ class AgentRunner:
         self._subordinates = subordinates
         self._notify = notify
         self._max_rejections = max_rejections
+        self._max_invalid_outputs = max_invalid_outputs
+        self._replay = replay
         self._state = "standby"
         self._last_seen = clock.now()
         self._hung = False
+        self._invalid_count = 0
+        self._decision_loop_impl: DecisionLoop | None = None
 
     @property
     def name(self) -> str:
@@ -78,43 +92,126 @@ class AgentRunner:
         if self._state in {"suspended", "exited"} or self._hung:
             return
         if self._tasks is None or self._ids is None or self._notify is None:
-            raise NotImplementedError("AgentRunner 尚未接入任务运行时")
+            raise InternalError("AgentRunner 未接入任务运行时")
 
         event_task, current_task = self._tasks_for_event(event)
+        target_task = current_task or event_task
         if self._budget.is_exhausted(self._name):
-            self._fail_for_budget()
+            self._fail_tasks(REASON_BUDGET_EXHAUSTED)
             return
         self._state = "active"
         observation = event
         while True:
-            if self._role.model != "scripted":
-                raise NotImplementedError("非 scripted 模型的决策循环尚未实现")
-            turn = self._model.next_turn(self._name, observation)
+            turn: dict[str, Any] | None
+            if self._replay:
+                turn = self._model.next_turn(self._name, observation)
+                if isinstance(turn, dict) and turn.get("action") == "__invalid__":
+                    if not self._count_invalid(target_task):
+                        break
+                    continue
+                self._invalid_count = 0
+            elif self._role.model == "scripted":
+                turn = self._model.next_turn(self._name, observation)
+                self._record_model_call(observation, turn)
+            else:
+                outcome, turn = self._llm_turn(target_task, observation)
+                if outcome == "stop":
+                    break
+                if outcome == "retry":
+                    continue
+
             if turn is None:
                 break
             action = turn.get("action")
             if action == "wait":
                 break
-            target = event_task if action in {"accept", "reject"} else current_task
-            result = execute_action(turn, self._action_context(target, observation))
+
+            action_task = event_task if action in {"accept", "reject"} else current_task
+            result = execute_action(turn, self._action_context(action_task, observation))
             observation = result
-            if self._budget.is_exhausted(self._name):
-                self._fail_for_budget()
+            if action == "hang":
+                self.hang()
                 break
-            if action in {"deliver", "hang"}:
+            if self._state == "suspended":
+                break
+            if self._budget.is_exhausted(self._name):
+                self._fail_tasks(REASON_BUDGET_EXHAUSTED)
+                break
+            if action == "deliver":
                 break
 
-    def _fail_for_budget(self) -> None:
+    def _llm_turn(self, task: Task | None, observation: dict[str, Any]) -> tuple[str, dict[str, Any] | None]:
+        """走一次 LLM 决策；返回（状态，回合），状态为 ``turn`` / ``retry`` / ``stop``。"""
+        loop = self._decision_loop()
+        messages = loop.build_messages(
+            task=task,
+            observation=observation,
+            progress=list(task.progress) if task is not None else None,
+            rejection_reasons=list(task.rejection_reasons) if task is not None else None,
+            knowledge=self._kb.read_history(self._name) if self._kb is not None else None,
+            last_action_result=observation if observation.get("event") == "action_result" else None,
+            instruction=observation.get("text") if observation.get("event") == "instruction" else None,
+        )
+        attempt = loop.decide(messages)
+        self._budget.charge(self._name, attempt.cost)
+        if self._recorder is not None:
+            self._recorder.record_model_call(
+                role=self._name,
+                observation=observation,
+                turn=attempt.turn,
+                invalid=attempt.invalid,
+                text=attempt.text,
+                cost=attempt.cost,
+                messages=messages,
+            )
+        if self._budget.is_exhausted(self._name):
+            self._fail_tasks(REASON_BUDGET_EXHAUSTED)
+            return "stop", None
+        if attempt.invalid:
+            if not self._count_invalid(task):
+                return "stop", None
+            return "retry", None
+        self._invalid_count = 0
+        return "turn", attempt.turn
+
+    def _count_invalid(self, task: Task | None) -> bool:
+        """累计连续无效输出；超限时失败任务并返回 False（结束本轮）。"""
+        self._invalid_count += 1
+        if self._invalid_count > self._max_invalid_outputs:
+            self._fail_task(task, REASON_INVALID_OUTPUT)
+            return False
+        return True
+
+    def _record_model_call(self, observation: dict[str, Any], turn: dict[str, Any] | None) -> None:
+        if self._recorder is None:
+            return
+        self._recorder.record_model_call(role=self._name, observation=observation, turn=turn)
+
+    def _fail_task(self, task: Task | None, reason: str) -> None:
+        if task is None or task.state in TERMINAL_TASK_STATES:
+            return
+        failed = self._tasks.fail(task.id, reason) if self._tasks is not None else task
+        if failed.issuer not in {None, "human"} and self._notify is not None:
+            self._notify(str(failed.issuer), failed.observation("task_failed"))
+
+    def _fail_tasks(self, reason: str) -> None:
         if self._tasks is None or self._notify is None:
             return
-        for task in self._tasks.all_tasks():
+        for task in list(self._tasks.all_tasks()):
             if task.assignee != self._name or task.state not in {"accepted", "running"}:
                 continue
-            if task.state == "accepted":
-                task = self._tasks.transition(task.id, "running")
-            self._tasks.fail(task.id, REASON_BUDGET_EXHAUSTED)
-            if task.issuer not in {None, "human"}:
-                self._notify(str(task.issuer), task.observation("task_failed"))
+            self._fail_task(task, reason)
+
+    def _on_violation(self) -> bool:
+        """记录一次违规；超过上限时暂停 agent。返回是否已暂停。"""
+        count = self._supervisor.record_violation(self._name)
+        if count <= self._supervisor.max_violations:
+            return False
+        if self._state != "suspended":
+            self._state = "suspended"
+            self._supervisor.add_event("agent_suspended", agent=self._name)
+            self._fail_tasks(REASON_AGENT_SUSPENDED)
+        return True
 
     def _tasks_for_event(self, event: dict[str, Any]) -> tuple[Task | None, Task | None]:
         """由事件推导（事件任务，当前任务）；accept/reject 作用于事件任务，其余作用于当前任务。"""
@@ -151,22 +248,28 @@ class AgentRunner:
             notify=self._notify,  # type: ignore[arg-type]
             subordinates=self._subordinates,
             max_rejections=self._max_rejections,
+            workspace=self._workspace,
+            violate=self._on_violation,
+            on_task_state=self._supervisor.on_task_state,
         )
 
     def refresh_liveness(self, now: float) -> None:
-        raise NotImplementedError("AgentRunner.refresh_liveness 尚未实现")
+        if self._hung or self._state == "exited":
+            return
+        self._last_seen = now
 
     def set_state(self, state: str) -> None:
         self._state = state
 
     def hang(self) -> None:
-        raise NotImplementedError("AgentRunner.hang 尚未实现")
+        self._hung = True
+        self._last_seen = self._clock.now()
 
     def is_hung(self) -> bool:
-        raise NotImplementedError("AgentRunner.is_hung 尚未实现")
+        return self._hung
 
     def is_active(self) -> bool:
-        raise NotImplementedError("AgentRunner.is_active 尚未实现")
+        return self._state == "active"
 
     def snapshot(self) -> dict[str, Any]:
         return {
@@ -178,7 +281,20 @@ class AgentRunner:
         }
 
     def close(self) -> None:
-        raise NotImplementedError("AgentRunner.close 尚未实现")
+        self._state = "exited"
 
     def _decision_loop(self) -> DecisionLoop:
-        raise NotImplementedError("AgentRunner._decision_loop 尚未实现")
+        if self._decision_loop_impl is None:
+            if self._llm is None:
+                raise PlatoonError(
+                    ERR_MODEL_UNAVAILABLE,
+                    reason=f"未提供模型服务：{self._role.model}",
+                )
+            self._decision_loop_impl = DecisionLoop(
+                self._llm,
+                self._role.model,
+                duty=self._role.duty,
+                tools=tuple(self._role.tools),
+                max_invalid_outputs=self._max_invalid_outputs,
+            )
+        return self._decision_loop_impl

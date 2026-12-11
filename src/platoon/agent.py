@@ -38,6 +38,7 @@ class AgentRunner:
         kb: KnowledgeBase | None = None,
         subordinates: frozenset[str] = frozenset(),
         notify: Callable[[str, dict[str, Any]], None] | None = None,
+        max_rejections: int = 2,
     ) -> None:
         self._name = name
         self._role = role
@@ -54,6 +55,7 @@ class AgentRunner:
         self._kb = kb
         self._subordinates = subordinates
         self._notify = notify
+        self._max_rejections = max_rejections
         self._state = "standby"
         self._last_seen = clock.now()
         self._hung = False
@@ -119,6 +121,7 @@ class AgentRunner:
             tool_names=frozenset(self._role.tools),
             notify=self._notify,  # type: ignore[arg-type]
             subordinates=self._subordinates,
+            max_rejections=self._max_rejections,
         )
 
     def refresh_liveness(self, now: float) -> None:

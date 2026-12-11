@@ -27,19 +27,30 @@ class AgentRunner:
         supervisor: Supervisor,
         recorder: Recorder,
     ) -> None:
-        raise NotImplementedError("AgentRunner 尚未实现")
+        self._name = name
+        self._role = role
+        self._model = model
+        self._llm = llm
+        self._budget = budget
+        self._workspace = workspace
+        self._clock = clock
+        self._supervisor = supervisor
+        self._recorder = recorder
+        self._state = "standby"
+        self._last_seen = clock.now()
+        self._hung = False
 
     @property
     def name(self) -> str:
-        raise NotImplementedError("AgentRunner.name 尚未实现")
+        return self._name
 
     @property
     def state(self) -> str:
-        raise NotImplementedError("AgentRunner.state 尚未实现")
+        return self._state
 
     @property
     def last_seen(self) -> float:
-        raise NotImplementedError("AgentRunner.last_seen 尚未实现")
+        return self._last_seen
 
     def run_turn(self, event: dict[str, Any]) -> None:
         """同步跑完由 ``event`` 触发的一轮。"""
@@ -49,7 +60,7 @@ class AgentRunner:
         raise NotImplementedError("AgentRunner.refresh_liveness 尚未实现")
 
     def set_state(self, state: str) -> None:
-        raise NotImplementedError("AgentRunner.set_state 尚未实现")
+        self._state = state
 
     def hang(self) -> None:
         raise NotImplementedError("AgentRunner.hang 尚未实现")
@@ -61,7 +72,13 @@ class AgentRunner:
         raise NotImplementedError("AgentRunner.is_active 尚未实现")
 
     def snapshot(self) -> dict[str, Any]:
-        raise NotImplementedError("AgentRunner.snapshot 尚未实现")
+        return {
+            "role": self._role.name,
+            "reports_to": self._role.reports_to,
+            "state": self._state,
+            "model": self._role.model,
+            "duty": self._role.duty,
+        }
 
     def close(self) -> None:
         raise NotImplementedError("AgentRunner.close 尚未实现")

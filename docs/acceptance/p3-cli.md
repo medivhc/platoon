@@ -12,11 +12,11 @@
 | 门槛 | 命令 | 结果 |
 | --- | --- | --- |
 | 构建 | `python -m build --wheel` | 生成 `dist/platoon-0.0.1-py3-none-any.whl` |
-| 测试 | `pytest -q` | P3 基线 `80 passed, 1 skipped`；P4 增加 CLI 版本用例后 `81 passed, 1 skipped` |
+| 测试 | `pytest -q` | P3 基线 `80 passed, 1 skipped`；当前 P4 分支 `84 passed, 1 skipped` |
 | 测试（CI 模式） | `PLATOON_PENDING=xfail pytest -q` | 同上，全部通过，无 xfailed |
 | Lint | `ruff check .` | `All checks passed!` |
 | 格式 | `ruff format --check .` | 全部文件已格式化 |
-| 类型 | `mypy` | P3 基线 `29 source files`；P4 含基准工具后 `30 source files`，均无问题 |
+| 类型 | `mypy` | P3 基线 `29 source files`；P4 含基准与新增测试后 `31 source files`，均无问题 |
 | 可追溯性 | `python tools/check_trace.py` | MVP 覆盖 `32/32` |
 | 安装冒烟 | 独立 venv 安装 wheel 后 `platoon --version` | `platoon 0.0.1`（退出码 0） |
 

@@ -99,6 +99,9 @@ class Org:
         self.agents_by_name = {}
         self._started = False
         self._stopped = False
+        # 每个任务只在其 revision 变化时重新生成快照；长会话/大量历史任务下，避免
+        # 每条事件都深拷贝全部任务造成 O(任务数) 的重复开销。
+        self._task_snapshots: dict[str, tuple[int, dict[str, Any]]] = {}
         self._snapshot: dict[str, Any] = {
             "agents": {},
             "tree": {"name": HUMAN, "children": []},
@@ -249,7 +252,7 @@ class Org:
                 "name": HUMAN,
                 "children": [self._tree_node(name) for name in self.spec.top_level_roles()],
             },
-            "tasks": {task.id: task.snapshot() for task in all_tasks},
+            "tasks": {task.id: self._task_snapshot(task) for task in all_tasks},
             "knowledge": self.kb.snapshot(),
             "received": self.bus.received_all(),
             "budget": {
@@ -259,6 +262,14 @@ class Org:
             "supervisor": self.supervisor_impl.snapshot(all_tasks),
             "violations": {name: self.supervisor_impl.violations(name) for name in self.spec.roles},
         }
+
+    def _task_snapshot(self, task: Any) -> dict[str, Any]:
+        cached = self._task_snapshots.get(task.id)
+        if cached is not None and cached[0] == task.revision:
+            return cached[1]
+        snapshot = task.snapshot()
+        self._task_snapshots[task.id] = (task.revision, snapshot)
+        return snapshot
 
     def _recompute_agent_states(self) -> None:
         tasks = self.tasks.all_tasks()

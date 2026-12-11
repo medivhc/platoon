@@ -24,8 +24,10 @@ import statistics
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 from collections import deque
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
 
@@ -94,6 +96,20 @@ def _stats(samples_ms: list[float]) -> dict[str, float]:
     }
 
 
+def _run_session(org: Any) -> None:
+    """在独立线程里给一个组织下发一条任务并等待终态。"""
+    task_id = org.submit("实现登录接口", "单测通过", to="w1")
+    _wait_terminal(org, task_id, timeout=30.0)
+    state = org.task(task_id)["state"]
+    if state != "succeeded":
+        raise RuntimeError(f"并发会话任务未成功：{state}")
+
+
+def _warm_worker(barrier: Any) -> None:
+    """占住一个线程池 worker，确保并发测量时 N 个会话线程已经就绪。"""
+    barrier.wait()
+
+
 def bench_launch(*, agents: int, repeat: int, workspace_repo: Path | None) -> dict[str, Any]:
     samples: list[float] = []
     for _ in range(repeat):
@@ -126,11 +142,13 @@ def _wait_terminal(org: Any, task_id: str, timeout: float = 5.0) -> None:
     raise TimeoutError(f"任务 {task_id} 未在 {timeout}s 内结束：{org.task(task_id)}")
 
 
-def _task_org(tmp: Path) -> tuple[Any, Scripted]:
-    spec_path = tmp / "org.yaml"
-    spec_path.write_text(yaml.safe_dump(_spec_dict(2, None), allow_unicode=True), encoding="utf-8")
+def _task_org(tmp: Path, *, name: str = "bench-task") -> tuple[Any, Scripted]:
+    spec_path = tmp / f"{name}.yaml"
+    spec = _spec_dict(2, None)
+    spec["org"] = name
+    spec_path.write_text(yaml.safe_dump(spec, allow_unicode=True), encoding="utf-8")
     model = Scripted()
-    return launch(spec_path, model=model, record_dir=tmp / "rec"), model
+    return launch(spec_path, model=model, record_dir=tmp / f"{name}-rec"), model
 
 
 def bench_direct_task(*, repeat: int) -> dict[str, Any]:
@@ -174,6 +192,64 @@ def bench_pm_task(*, repeat: int) -> dict[str, Any]:
     return {"scenario": "task-pm-acceptance", **_stats(samples), "samples_ms": samples}
 
 
+def bench_concurrent_sessions(*, sessions: int, rounds: int) -> dict[str, Any]:
+    """并发 N 个独立组织，每个组织每轮完成一条单轮任务，统计吞吐与轮次延迟。
+
+    每个会话有自己的调度线程与事件队列，符合 DESIGN“状态只在自己的调度线程修改”的约束；
+    并发发生在组织之间，用来观察多会话同时运行时的线程、GIL 与快照开销。
+    """
+    if sessions <= 0 or rounds <= 0:
+        raise ValueError("sessions 与 rounds 必须为正整数")
+
+    with tempfile.TemporaryDirectory(prefix="platoon-bench-sessions-") as tmp:
+        base = Path(tmp)
+        orgs: list[tuple[Any, Scripted]] = []
+        try:
+            for index in range(sessions):
+                org, model = _task_org(base, name=f"bench-session-{index}")
+                orgs.append((org, model))
+
+            round_samples: list[float] = []
+            completed = 0
+            # 会话在工作线程池里长期存在，类似真实产品的长连接；不把线程创建成本算进
+            # 每轮吞吐，否则测到的是 ThreadPoolExecutor 的启动开销。
+            with ThreadPoolExecutor(max_workers=sessions, thread_name_prefix="platoon-bench-session") as pool:
+                # 先把 N 个 worker 全部拉起并卡在 barrier 上，避免把线程池逐步扩容的
+                # 时间当成会话延迟，也确保每一轮都是真正的 N 路并发。
+                barrier = threading.Barrier(sessions)
+                warmups = [pool.submit(_warm_worker, barrier) for _ in range(sessions)]
+                for warmup in warmups:
+                    warmup.result()
+                for round_index in range(rounds):
+                    for _, model in orgs:
+                        model.script(
+                            "w1",
+                            {"action": "deliver", "status": "success", "artifact": f"r{round_index}"},
+                        )
+                    started = time.perf_counter()
+                    futures = [pool.submit(_run_session, org) for org, _ in orgs]
+                    for future in futures:
+                        future.result()
+                    round_samples.append((time.perf_counter() - started) * 1000)
+                    completed += sessions
+        finally:
+            for org, _ in orgs:
+                org.stop()
+
+    total_ms = sum(round_samples)
+    throughput = completed / (total_ms / 1000) if total_ms > 0 else float("inf")
+    return {
+        "scenario": "session-concurrent",
+        "agents": 2,
+        "sessions": sessions,
+        "rounds": rounds,
+        "tasks": completed,
+        "tasks_per_s": round(throughput, 2),
+        **_stats(round_samples),
+        "samples_ms": [round(value, 3) for value in round_samples],
+    }
+
+
 def bench_cli(*, repeat: int) -> dict[str, Any]:
     env = {"PYTHONPATH": str(REPO / "src")}
     samples: list[float] = []
@@ -192,12 +268,22 @@ def bench_cli(*, repeat: int) -> dict[str, Any]:
 
 
 def _print_table(rows: list[dict[str, Any]]) -> None:
-    headers = ["scenario", "agents", "median ms", "p95 ms", "min ms", "max ms"]
-    keys = ["scenario", "agents", "median", "p95", "min", "max"]
+    headers = [
+        "scenario",
+        "agents",
+        "sessions",
+        "tasks",
+        "median ms",
+        "p95 ms",
+        "min ms",
+        "max ms",
+        "tasks/s",
+    ]
+    keys = ["scenario", "agents", "sessions", "tasks", "median", "p95", "min", "max", "tasks_per_s"]
     print("| " + " | ".join(headers) + " |")
     print("| " + " | ".join("---" for _ in headers) + " |")
     for row in rows:
-        print("| " + " | ".join(str(row[key]) for key in keys) + " |")
+        print("| " + " | ".join(str(row.get(key, "—")) for key in keys) + " |")
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -205,10 +291,20 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--repeat", type=int, default=20, help="每个场景的测量次数")
     parser.add_argument("--agents", type=int, nargs="+", default=[3, 8], help="启动场景的角色数")
     parser.add_argument("--workspace", action="store_true", help="额外测带 git worktree 的启动")
-    parser.add_argument("--tasks", action="store_true", help="测任务端到端延迟")
+    parser.add_argument("--tasks", action="store_true", help="测任务端到端延迟（含单轮路径）")
     parser.add_argument("--cli", action="store_true", help="测 CLI 冷启动")
+    parser.add_argument("--throughput", action="store_true", help="测并发会话吞吐")
+    parser.add_argument("--sessions", type=int, default=50, help="并发会话数，默认 50")
+    parser.add_argument("--rounds", type=int, default=5, help="并发吞吐测量轮数，默认 5")
+    parser.add_argument("--all", action="store_true", help="运行全部场景")
     parser.add_argument("--json", action="store_true", help="输出 JSON 而不是 Markdown 表")
     args = parser.parse_args(argv)
+
+    if args.all:
+        args.workspace = True
+        args.tasks = True
+        args.cli = True
+        args.throughput = True
 
     rows: list[dict[str, Any]] = []
     with tempfile.TemporaryDirectory(prefix="platoon-bench-repo-") as tmp:
@@ -222,6 +318,8 @@ def main(argv: list[str] | None = None) -> int:
         rows.append(bench_pm_task(repeat=args.repeat))
     if args.cli:
         rows.append(bench_cli(repeat=max(3, args.repeat // 2)))
+    if args.throughput:
+        rows.append(bench_concurrent_sessions(sessions=args.sessions, rounds=args.rounds))
 
     metadata = {
         "python": platform.python_version(),

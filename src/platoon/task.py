@@ -43,6 +43,8 @@ class Task:
     failure_reason: str | None = None
     rejections: int = 0
     children: list[str] = field(default_factory=list)
+    # 快照缓存版本号：只在任务内容变化时递增，避免每次发布快照都深拷贝全部历史任务。
+    revision: int = 0
 
     def snapshot(self) -> dict[str, Any]:
         """返回对调用方可见的深拷贝。"""
@@ -118,17 +120,24 @@ class TaskTable:
         if task.state in {"delivered", "awaiting_human"} and new_state == "running":
             task.result = None
         task.state = new_state
+        task.revision += 1
         self._record_state(task)
         return task
 
     def add_progress(self, task_id: str, text: str) -> None:
-        self.get(task_id).progress.append(text)
+        task = self.get(task_id)
+        task.progress.append(text)
+        task.revision += 1
 
     def add_rejection_reason(self, task_id: str, reason: str) -> None:
-        self.get(task_id).rejection_reasons.append(reason)
+        task = self.get(task_id)
+        task.rejection_reasons.append(reason)
+        task.revision += 1
 
     def set_result(self, task_id: str, result: dict[str, Any] | None) -> None:
-        self.get(task_id).result = copy.deepcopy(result)
+        task = self.get(task_id)
+        task.result = copy.deepcopy(result)
+        task.revision += 1
 
     def reject(self, task_id: str, reason: str, *, max_rejections: int) -> Task:
         task = self.get(task_id)
@@ -162,12 +171,15 @@ class TaskTable:
                 cancelled.extend(self.cancel(child_id, reason=reason))
         task.state = "cancelled"
         task.failure_reason = reason
+        task.revision += 1
         self._record_state(task)
         cancelled.append(task)
         return cancelled
 
     def add_child(self, parent_id: str, child_id: str) -> None:
-        self.get(parent_id).children.append(child_id)
+        task = self.get(parent_id)
+        task.children.append(child_id)
+        task.revision += 1
 
     def children(self, task_id: str) -> list[str]:
         return list(self.get(task_id).children)

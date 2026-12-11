@@ -78,6 +78,7 @@ class Org:
                 for entry in spec.knowledge.values()
             }
         )
+        self.bus = ChannelBus()
         self.agents_by_name = {}
         self._started = False
         self._stopped = False
@@ -86,6 +87,7 @@ class Org:
             "tree": {"name": HUMAN, "children": []},
             "tasks": {},
             "knowledge": {},
+            "received": {},
         }
         self.scheduler.event_handler = self._handle_event
         self._build_runtime()
@@ -137,10 +139,10 @@ class Org:
 
     # ---- 频道、知识、预算 ----------------------------------------------
     def publish(self, channel: str, body: Any) -> None:
-        raise NotImplementedError("Org.publish 尚未实现")
+        self.scheduler.call(lambda: self._publish(channel, body))
 
     def received(self, agent: str) -> list[dict[str, Any]]:
-        raise NotImplementedError("Org.received 尚未实现")
+        return copy.deepcopy(self._snapshot["received"].get(agent, []))
 
     def kb_get(self, key: str) -> dict[str, Any]:
         try:
@@ -183,6 +185,7 @@ class Org:
             },
             "tasks": {task.id: task.snapshot() for task in self.tasks.all_tasks()},
             "knowledge": self.kb.snapshot(),
+            "received": self.bus.received_all(),
         }
 
     def _recompute_agent_states(self) -> None:
@@ -194,6 +197,10 @@ class Org:
             runner.set_state("active" if active else "standby")
 
     def _build_runtime(self) -> None:
+        for name, role in self.spec.roles.items():
+            for pattern in role.subscribe:
+                self.bus.subscribe(name, pattern)
+
         for name, role in self.spec.roles.items():
             self.agents_by_name[name] = AgentRunner(
                 name=name,
@@ -228,6 +235,10 @@ class Org:
     def _cancel(self, task_id: str) -> None:
         for task in self.tasks.cancel(task_id):
             self._notify(task.assignee, task.observation("task_cancelled"))
+        self._publish_snapshot()
+
+    def _publish(self, channel: str, body: Any) -> None:
+        self.bus.publish(channel, body)
         self._publish_snapshot()
 
     def _stop(self) -> None:

@@ -6,7 +6,16 @@ import copy
 from dataclasses import dataclass, field
 from typing import Any
 
-from .errors import ERR_UNKNOWN_TASK, PlatoonError
+from .errors import ERR_UNKNOWN_TASK, InvalidTransition, PlatoonError
+
+_ALLOWED_TRANSITIONS = {
+    ("accepted", "running"),
+    ("running", "delivered"),
+    ("running", "succeeded"),
+    ("running", "failed"),
+    ("delivered", "running"),
+    ("delivered", "succeeded"),
+}
 
 
 @dataclass
@@ -94,20 +103,38 @@ class TaskTable:
 
     def transition(self, task_id: str, new_state: str) -> Task:
         task = self.get(task_id)
-        if task.state == "accepted" and new_state == "running":
-            task.state = new_state
-            self._record_state(task)
-            return task
-        raise NotImplementedError(f"任务状态转换 {task.state} -> {new_state} 尚未实现")
+        if (task.state, new_state) not in _ALLOWED_TRANSITIONS:
+            raise InvalidTransition(f"非法任务状态转换 {task.state} -> {new_state}")
+        if task.state == "delivered" and new_state == "running":
+            task.result = None
+        task.state = new_state
+        self._record_state(task)
+        return task
 
     def add_progress(self, task_id: str, text: str) -> None:
-        raise NotImplementedError("TaskTable.add_progress 尚未实现")
+        self.get(task_id).progress.append(text)
 
     def add_rejection_reason(self, task_id: str, reason: str) -> None:
-        raise NotImplementedError("TaskTable.add_rejection_reason 尚未实现")
+        self.get(task_id).rejection_reasons.append(reason)
 
     def set_result(self, task_id: str, result: dict[str, Any] | None) -> None:
-        raise NotImplementedError("TaskTable.set_result 尚未实现")
+        self.get(task_id).result = copy.deepcopy(result)
+
+    def reject(self, task_id: str, reason: str, *, max_rejections: int) -> Task:
+        task = self.get(task_id)
+        if task.state != "delivered":
+            raise InvalidTransition(f"任务 {task_id} 不在 delivered 状态，不能打回")
+        task.rejections += 1
+        task.rejection_reasons.append(reason)
+        if task.rejections > max_rejections:
+            raise NotImplementedError("打回超限后的降级与人工接管尚未实现（W-24）")
+        return self.transition(task_id, "running")
+
+    def fail(self, task_id: str, reason: str) -> Task:
+        task = self.get(task_id)
+        task.failure_reason = reason
+        task.result = None
+        return self.transition(task_id, "failed")
 
     def add_child(self, parent_id: str, child_id: str) -> None:
         self.get(parent_id).children.append(child_id)

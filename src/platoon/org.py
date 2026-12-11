@@ -184,6 +184,7 @@ class Org:
                 ids=self.ids,
                 subordinates=frozenset(self.spec.subordinates(name)),
                 notify=self._notify,
+                max_rejections=self.spec.supervision.max_rejections,
             )
 
     def _submit(self, goal: str, acceptance: str, to: str) -> str:

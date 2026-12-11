@@ -8,9 +8,11 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
+from .errors import ERR_MODEL_UNAVAILABLE, PlatoonError
 from .llm import LLMProvider
 from .org import Org
 from .recorder import Recording
+from .recorder import load_recording as _load_recording
 from .spec import load_spec
 
 
@@ -23,10 +25,20 @@ def launch(
 ) -> Org:
     """读取声明、校验、检查模型，然后启动组织。"""
     spec = load_spec(spec_path)
-    # 非 scripted 模型的路由与启动检查属于 W-40；此前的路径继续显式抛未实现。
     unsupported = sorted({role.model for role in spec.roles.values() if role.model != "scripted"})
-    if unsupported:
-        raise NotImplementedError(f"非 scripted 模型尚未实现：{', '.join(unsupported)}")
+    for model_name in unsupported:
+        if llm is None:
+            raise PlatoonError(
+                ERR_MODEL_UNAVAILABLE,
+                reason=f"模型不可用：{model_name}（未提供 llm）",
+            )
+        try:
+            llm.check(model_name)
+        except Exception as exc:
+            raise PlatoonError(
+                ERR_MODEL_UNAVAILABLE,
+                reason=f"模型不可用：{model_name}（{exc}）",
+            ) from exc
     org = Org(spec, model=model, llm=llm, record_dir=record_dir)
     org.start()
     return org
@@ -34,9 +46,11 @@ def launch(
 
 def replay(recording: Path, *, model: Any) -> Org:
     """同步重放一份录制，返回时已到达录制终点。"""
-    raise NotImplementedError("platoon.api.replay 尚未实现")
+    from .replay import Replayer
+
+    return Replayer(_load_recording(recording), model=model).run()
 
 
 def load_recording(recording: Path) -> Recording:
     """返回录制中的 messages / task_events / model_calls。"""
-    raise NotImplementedError("platoon.api.load_recording 尚未实现")
+    return _load_recording(recording)

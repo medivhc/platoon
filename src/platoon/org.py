@@ -9,11 +9,14 @@ from typing import Any
 from .agent import AgentRunner
 from .budget import BudgetBook
 from .bus import ChannelBus
-from .clock import Clock, RealClock
+from .clock import Clock, LogicalClock, RealClock
 from .errors import (
+    ERR_INVALID_STATE,
     ERR_KB_NOT_FOUND,
+    ERR_TASK_ALREADY_ENDED,
     ERR_UNKNOWN_AGENT,
     ERR_UNKNOWN_TASK,
+    REASON_ASSIGNEE_LOST,
     REASON_ORG_STOPPED,
     TERMINAL_TASK_STATES,
     PlatoonError,
@@ -64,10 +67,11 @@ class Org:
         self.llm = llm
         self.record_dir = Path(record_dir)
         self.replay = replay
-        self.clock = RealClock()
+        self.clock = LogicalClock() if replay else RealClock()
         self.ids = Ids()
+        self.recorder = Recorder(spec.to_dict())
         self.scheduler = Scheduler(self.clock)
-        self.tasks = TaskTable()
+        self.tasks = TaskTable(self.recorder)
         self.kb = KnowledgeBase(
             {
                 entry.key: KnowledgeEntry(
@@ -80,6 +84,18 @@ class Org:
         )
         self.bus = ChannelBus()
         self.budgets = BudgetBook({name: role.budget for name, role in spec.roles.items()})
+        self.supervisor_impl = Supervisor(
+            heartbeat_timeout_s=spec.supervision.heartbeat_timeout_s,
+            max_rejections=spec.supervision.max_rejections,
+            max_violations=spec.supervision.max_violations,
+            max_invalid_outputs=spec.supervision.max_invalid_outputs,
+        )
+        self.workspaces = None
+        if spec.workspace is not None and not replay:
+            self.workspaces = WorkspaceManager(
+                repo=spec.workspace.repo,
+                root=self.record_dir / "workspaces" / _safe_name(spec.name),
+            )
         self.agents_by_name = {}
         self._started = False
         self._stopped = False
@@ -90,8 +106,11 @@ class Org:
             "knowledge": {},
             "received": {},
             "budget": {"agents": {}, "total": {"used": 0, "limit": 0}},
+            "supervisor": {"state": "normal", "reason": None, "task": None, "events": []},
+            "violations": {},
         }
         self.scheduler.event_handler = self._handle_event
+        self.scheduler.tick_handler = self._on_tick
         self._build_runtime()
 
     # ---- 组织与生命周期 ------------------------------------------------
@@ -108,10 +127,16 @@ class Org:
     def tree(self) -> dict[str, Any]:
         return copy.deepcopy(self._snapshot["tree"])
 
+    def tasks_snapshot(self) -> dict[str, dict[str, Any]]:
+        return copy.deepcopy(self._snapshot["tasks"])
+
     def stop(self) -> None:
         if self._stopped:
             return
-        self.scheduler.call(self._stop)
+        if self.scheduler.is_running():
+            self.scheduler.call(self._stop)
+        else:
+            self._stop()
         self.scheduler.stop()
 
     # ---- 任务 ----------------------------------------------------------
@@ -131,13 +156,15 @@ class Org:
 
     # ---- 监督与人工接管 ------------------------------------------------
     def supervisor(self) -> dict[str, Any]:
-        raise NotImplementedError("Org.supervisor 尚未实现")
+        return copy.deepcopy(self._snapshot["supervisor"])
 
     def takeover(self, task_id: str, decision: str, payload: Any = None) -> None:
-        raise NotImplementedError("Org.takeover 尚未实现")
+        if decision not in {"continue", "deliver", "cancel"}:
+            raise PlatoonError(ERR_INVALID_STATE, reason=f"未知接管决策 {decision}")
+        self.scheduler.call(lambda: self._takeover(task_id, decision, payload))
 
     def violations(self, agent: str) -> int:
-        raise NotImplementedError("Org.violations 尚未实现")
+        return int(self._snapshot["violations"].get(agent, 0))
 
     # ---- 频道、知识、预算 ----------------------------------------------
     def publish(self, channel: str, body: Any) -> None:
@@ -163,13 +190,14 @@ class Org:
 
     # ---- 录制 ----------------------------------------------------------
     def export_recording(self, path: Path) -> Path:
-        raise NotImplementedError("Org.export_recording 尚未实现")
+        if self.scheduler.is_running():
+            return self.scheduler.call(lambda: self.recorder.export(path))
+        return self.recorder.export(path)
 
     # ---- 调度线程内部 --------------------------------------------------
-    def _run_loop(self) -> None:
-        raise NotImplementedError("Org._run_loop 尚未实现")
-
     def _handle_event(self, event: dict[str, Any]) -> None:
+        if not self.replay:
+            self.recorder.next_input_seq()
         target = event["target"]
         runner = self.agents_by_name.get(target)
         if runner is not None:
@@ -177,27 +205,59 @@ class Org:
         self._recompute_agent_states()
         self._publish_snapshot()
 
-    def _handle_command(self, command: Any) -> Any:
-        raise NotImplementedError("Org._handle_command 尚未实现")
+    def _on_tick(self) -> None:
+        if self._stopped or not self._started:
+            return
+        now = self.clock.now()
+        for runner in self.agents_by_name.values():
+            runner.refresh_liveness(now)
+        lost = self.supervisor_impl.check_heartbeats(self.agents_by_name, now)
+        if not lost:
+            return
+        changed = False
+        for name in lost:
+            for task in list(self.tasks.all_tasks()):
+                if task.assignee != name or task.state not in {"accepted", "running"}:
+                    continue
+                failed = self.tasks.fail(task.id, REASON_ASSIGNEE_LOST)
+                if failed.issuer not in {None, HUMAN}:
+                    self._notify(str(failed.issuer), failed.observation("task_failed"))
+                changed = True
+        if changed:
+            self._recompute_agent_states()
+            self._publish_snapshot()
 
     def _notify(self, target: str, event: dict[str, Any]) -> None:
+        if not self.replay:
+            task = event.get("task")
+            task_id = task.get("id") if isinstance(task, dict) else None
+            self.recorder.record_message(
+                source=_event_source(event),
+                target=target,
+                event=str(event.get("event", "")),
+                task=task_id,
+                payload=event,
+            )
         self.scheduler.post_event({"target": target, "payload": event})
 
     def _publish_snapshot(self) -> None:
         agents = {name: runner.snapshot() for name, runner in self.agents_by_name.items()}
+        all_tasks = self.tasks.all_tasks()
         self._snapshot = {
             "agents": agents,
             "tree": {
                 "name": HUMAN,
                 "children": [self._tree_node(name) for name in self.spec.top_level_roles()],
             },
-            "tasks": {task.id: task.snapshot() for task in self.tasks.all_tasks()},
+            "tasks": {task.id: task.snapshot() for task in all_tasks},
             "knowledge": self.kb.snapshot(),
             "received": self.bus.received_all(),
             "budget": {
                 "agents": {name: self.budgets.for_agent(name) for name in self.spec.roles},
                 "total": self.budgets.total(),
             },
+            "supervisor": self.supervisor_impl.snapshot(all_tasks),
+            "violations": {name: self.supervisor_impl.violations(name) for name in self.spec.roles},
         }
 
     def _recompute_agent_states(self) -> None:
@@ -214,25 +274,42 @@ class Org:
                 self.bus.subscribe(name, pattern)
 
         for name, role in self.spec.roles.items():
+            workspace = None
+            if self.workspaces is not None and self.spec.workspace is not None:
+                try:
+                    workspace = self.workspaces.create(self.spec.name, name)
+                except BaseException:
+                    self.workspaces.cleanup()
+                    raise
+                workspace.test_command = self.spec.workspace.test
             self.agents_by_name[name] = AgentRunner(
                 name=name,
                 role=role,
                 model=self.model,
                 llm=self.llm,
                 budget=self.budgets,
-                workspace=None,
+                workspace=workspace,
                 clock=self.clock,
-                supervisor=None,  # type: ignore[arg-type]  # W-24 负责监督者
-                recorder=None,  # type: ignore[arg-type]  # W-30 负责录制
+                supervisor=self.supervisor_impl,
+                recorder=self.recorder,
                 tasks=self.tasks,
                 ids=self.ids,
+                bus=self.bus,
                 kb=self.kb,
                 subordinates=frozenset(self.spec.subordinates(name)),
                 notify=self._notify,
                 max_rejections=self.spec.supervision.max_rejections,
+                max_invalid_outputs=self.spec.supervision.max_invalid_outputs,
+                replay=self.replay,
             )
 
     def _submit(self, goal: str, acceptance: str, to: str) -> str:
+        self.recorder.record_human_action(
+            action="submit",
+            payload={"goal": goal, "acceptance": acceptance, "to": to},
+            after_seq=self.recorder.current_seq(),
+        )
+        self.recorder.next_input_seq()
         task = self.tasks.create(
             task_id=self.ids.next_task(),
             issuer=HUMAN,
@@ -245,25 +322,73 @@ class Org:
         return task.id
 
     def _cancel(self, task_id: str) -> None:
+        self.recorder.record_human_action(
+            action="cancel",
+            payload={"task": task_id},
+            after_seq=self.recorder.current_seq(),
+        )
+        self.recorder.next_input_seq()
         for task in self.tasks.cancel(task_id):
             self._notify(task.assignee, task.observation("task_cancelled"))
         self._publish_snapshot()
 
+    def _takeover(self, task_id: str, decision: str, payload: Any) -> None:
+        self.recorder.record_human_action(
+            action="takeover",
+            payload={"task": task_id, "decision": decision, "payload": payload},
+            after_seq=self.recorder.current_seq(),
+        )
+        self.recorder.next_input_seq()
+        task = self.tasks.get(task_id)
+        if task.state in TERMINAL_TASK_STATES:
+            raise PlatoonError(ERR_TASK_ALREADY_ENDED, reason=f"任务 {task_id} 已结束")
+        if task.state != "awaiting_human":
+            raise PlatoonError(ERR_INVALID_STATE, reason=f"任务 {task_id} 不在 awaiting_human")
+
+        if decision == "continue":
+            text = payload if isinstance(payload, str) else str(payload or "")
+            task = self.tasks.transition(task.id, "running")
+            self._notify(task.assignee, task.observation("instruction", text=text))
+        elif decision == "deliver":
+            result = payload if isinstance(payload, dict) else {"value": payload}
+            self.tasks.set_result(task.id, result)
+            self.tasks.transition(task.id, "succeeded")
+        else:
+            for cancelled in self.tasks.cancel(task.id):
+                self._notify(cancelled.assignee, cancelled.observation("task_cancelled"))
+        self._recompute_agent_states()
+        self._publish_snapshot()
+
     def _publish(self, channel: str, body: Any) -> None:
+        self.recorder.record_human_action(
+            action="publish",
+            payload={"channel": channel, "body": body},
+            after_seq=self.recorder.current_seq(),
+        )
+        self.recorder.next_input_seq()
         self.bus.publish(channel, body)
         self._publish_snapshot()
 
     def _stop(self) -> None:
         if self._stopped:
             return
-        for task in self.tasks.non_terminal():
+        self.recorder.record_human_action(
+            action="stop",
+            payload={},
+            after_seq=self.recorder.current_seq(),
+        )
+        self.recorder.next_input_seq()
+        for task in list(self.tasks.non_terminal()):
             if task.state in TERMINAL_TASK_STATES:
                 continue
             for cancelled in self.tasks.cancel(task.id, reason=REASON_ORG_STOPPED):
                 self._notify(cancelled.assignee, cancelled.observation("task_cancelled"))
         for runner in self.agents_by_name.values():
-            runner.set_state("exited")
+            runner.close()
+        if self.workspaces is not None:
+            self.workspaces.cleanup()
         self._stopped = True
+        self._recompute_agent_states()
         self._publish_snapshot()
 
     def _tree_node(self, name: str) -> dict[str, Any]:
@@ -273,3 +398,20 @@ class Org:
             "state": runner.state,
             "children": [self._tree_node(child) for child in self.spec.subordinates(name)],
         }
+
+
+def _event_source(event: dict[str, Any]) -> str:
+    kind = event.get("event")
+    task = event.get("task")
+    task = task if isinstance(task, dict) else {}
+    if kind == "task_assigned":
+        return str(task.get("issuer") or HUMAN)
+    if kind in {"task_delivered", "task_failed"}:
+        return str(task.get("assignee") or "system")
+    if kind in {"task_rejected", "instruction"}:
+        return str(task.get("issuer") or HUMAN)
+    return "system"
+
+
+def _safe_name(value: str) -> str:
+    return "".join(char if char.isalnum() or char in {"-", "_"} else "-" for char in value) or "org"

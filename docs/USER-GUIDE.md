@@ -481,6 +481,9 @@ python tools/check_trace.py --all   # 检查全部功能点
 pytest -rx --junitxml=report.xml
 python tools/ci_summary.py report.xml   # 生成按模块统计的实现进度
 
+# 性能基准
+python tools/bench.py --repeat 30 --agents 1 3 8 --workspace --tasks --cli
+
 # Lint 与类型检查
 ruff check .
 ruff format --check .
@@ -529,6 +532,8 @@ A：能。`org.export_recording(path)` 导出 JSON 录制，`platoon.api.load_re
 - [`FEATURES.md`](../FEATURES.md)：全部功能点与范围（MVP / V2 / 后续）
 - [`docs/VISION.md`](VISION.md)：问题、洞察、目标用户、路线图、已定决策
 - [`docs/DESIGN.md`](DESIGN.md)：内部设计、任务状态机、调度、监督
+- [`docs/benchmarks.md`](benchmarks.md)：启动与任务延迟基准、复现方式与回归观察
+- [`docs/acceptance/p3-cli.md`](acceptance/p3-cli.md)：P3 CLI 产品化验收清单
 - [`tests/e2e/README.md`](../tests/e2e/README.md)：e2e 测试边界与规则
 - [`AGENTS.md`](../AGENTS.md)：开发方法论与协作约定
 - [`docs/coordinator/README.md`](coordinator/README.md)：多节点并行开发时的协调手册

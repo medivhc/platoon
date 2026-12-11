@@ -1,0 +1,8 @@
+include AGENTS.md
+include FEATURES.md
+include LICENSE
+include README.md
+recursive-include docs *.md *.png
+recursive-include examples *.json *.md *.yaml
+recursive-include scripts *.sh
+recursive-include tests *.md *.py *.yaml

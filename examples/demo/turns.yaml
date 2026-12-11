@@ -1,0 +1,14 @@
+# scripted 模型的预排回合：PM 先委派，收到交付后验收，最后把结果交回人类。
+pm:
+  - {action: delegate, to: dev, goal: 实现登录接口, acceptance: 单测通过}
+  - {action: delegate, to: qa, goal: 回归测试, acceptance: 全部通过}
+  - {action: wait}
+  - {action: accept}
+  - {action: wait}
+  - {action: accept}
+  - {action: deliver, status: success, artifact: release-1}
+dev:
+  - {action: report, progress: 完成接口实现}
+  - {action: deliver, status: success, artifact: login.py}
+qa:
+  - {action: deliver, status: success, artifact: report.html}

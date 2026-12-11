@@ -1,0 +1,570 @@
+{
+  "version": 1,
+  "org": {
+    "org": "demo",
+    "roles": {
+      "pm": {
+        "reports_to": null,
+        "subscribe": [
+          "org/eng/**"
+        ],
+        "tools": [],
+        "budget": 10000,
+        "model": "scripted"
+      },
+      "dev": {
+        "reports_to": "pm",
+        "subscribe": [
+          "org/eng/dev/**"
+        ],
+        "tools": [
+          "read_file",
+          "write_file"
+        ],
+        "budget": 10000,
+        "model": "scripted"
+      },
+      "qa": {
+        "reports_to": "pm",
+        "subscribe": [
+          "org/eng/qa/**"
+        ],
+        "tools": [
+          "read_file",
+          "run_tests"
+        ],
+        "budget": 10000,
+        "model": "scripted"
+      }
+    },
+    "knowledge": {
+      "policy/code-style": {
+        "owner": "pm",
+        "value": "PEP 8"
+      }
+    },
+    "supervision": {
+      "heartbeat_timeout_s": 1.0,
+      "max_rejections": 2,
+      "max_violations": 2,
+      "max_invalid_outputs": 2
+    }
+  },
+  "messages": [
+    {
+      "source": "human",
+      "target": "pm",
+      "event": "task_assigned",
+      "task": "t1",
+      "payload": {
+        "event": "task_assigned",
+        "task": {
+          "id": "t1",
+          "state": "accepted",
+          "issuer": "human",
+          "assignee": "pm",
+          "goal": "交付登录功能",
+          "acceptance": "可以登录",
+          "progress": [],
+          "result": null,
+          "failure_reason": null,
+          "rejections": 0,
+          "children": []
+        }
+      }
+    },
+    {
+      "source": "pm",
+      "target": "dev",
+      "event": "task_assigned",
+      "task": "t2",
+      "payload": {
+        "event": "task_assigned",
+        "task": {
+          "id": "t2",
+          "state": "accepted",
+          "issuer": "pm",
+          "assignee": "dev",
+          "goal": "实现登录接口",
+          "acceptance": "单测通过",
+          "progress": [],
+          "result": null,
+          "failure_reason": null,
+          "rejections": 0,
+          "children": []
+        }
+      }
+    },
+    {
+      "source": "pm",
+      "target": "qa",
+      "event": "task_assigned",
+      "task": "t3",
+      "payload": {
+        "event": "task_assigned",
+        "task": {
+          "id": "t3",
+          "state": "accepted",
+          "issuer": "pm",
+          "assignee": "qa",
+          "goal": "回归测试",
+          "acceptance": "全部通过",
+          "progress": [],
+          "result": null,
+          "failure_reason": null,
+          "rejections": 0,
+          "children": []
+        }
+      }
+    },
+    {
+      "source": "dev",
+      "target": "pm",
+      "event": "task_delivered",
+      "task": "t2",
+      "payload": {
+        "event": "task_delivered",
+        "task": {
+          "id": "t2",
+          "state": "delivered",
+          "issuer": "pm",
+          "assignee": "dev",
+          "goal": "实现登录接口",
+          "acceptance": "单测通过",
+          "progress": [
+            "完成接口实现"
+          ],
+          "result": {
+            "artifact": "login.py"
+          },
+          "failure_reason": null,
+          "rejections": 0,
+          "children": []
+        }
+      }
+    },
+    {
+      "source": "qa",
+      "target": "pm",
+      "event": "task_delivered",
+      "task": "t3",
+      "payload": {
+        "event": "task_delivered",
+        "task": {
+          "id": "t3",
+          "state": "delivered",
+          "issuer": "pm",
+          "assignee": "qa",
+          "goal": "回归测试",
+          "acceptance": "全部通过",
+          "progress": [],
+          "result": {
+            "artifact": "report.html"
+          },
+          "failure_reason": null,
+          "rejections": 0,
+          "children": []
+        }
+      }
+    }
+  ],
+  "task_events": [
+    {
+      "task": "t1",
+      "state": "accepted"
+    },
+    {
+      "task": "t1",
+      "state": "running"
+    },
+    {
+      "task": "t2",
+      "state": "accepted"
+    },
+    {
+      "task": "t3",
+      "state": "accepted"
+    },
+    {
+      "task": "t2",
+      "state": "running"
+    },
+    {
+      "task": "t2",
+      "state": "delivered"
+    },
+    {
+      "task": "t3",
+      "state": "running"
+    },
+    {
+      "task": "t3",
+      "state": "delivered"
+    },
+    {
+      "task": "t2",
+      "state": "succeeded"
+    },
+    {
+      "task": "t3",
+      "state": "succeeded"
+    },
+    {
+      "task": "t1",
+      "state": "succeeded"
+    }
+  ],
+  "model_calls": [
+    {
+      "role": "pm",
+      "observation": {
+        "event": "task_assigned",
+        "task": {
+          "id": "t1",
+          "state": "accepted",
+          "issuer": "human",
+          "assignee": "pm",
+          "goal": "交付登录功能",
+          "acceptance": "可以登录",
+          "progress": [],
+          "result": null,
+          "failure_reason": null,
+          "rejections": 0,
+          "children": []
+        }
+      },
+      "turn": {
+        "action": "delegate",
+        "to": "dev",
+        "goal": "实现登录接口",
+        "acceptance": "单测通过"
+      },
+      "invalid": false
+    },
+    {
+      "role": "pm",
+      "observation": {
+        "event": "action_result",
+        "action": "delegate",
+        "ok": true,
+        "result": {
+          "task": {
+            "id": "t2",
+            "state": "accepted",
+            "issuer": "pm",
+            "assignee": "dev",
+            "goal": "实现登录接口",
+            "acceptance": "单测通过",
+            "progress": [],
+            "result": null,
+            "failure_reason": null,
+            "rejections": 0,
+            "children": []
+          }
+        },
+        "error": null
+      },
+      "turn": {
+        "action": "delegate",
+        "to": "qa",
+        "goal": "回归测试",
+        "acceptance": "全部通过"
+      },
+      "invalid": false
+    },
+    {
+      "role": "pm",
+      "observation": {
+        "event": "action_result",
+        "action": "delegate",
+        "ok": true,
+        "result": {
+          "task": {
+            "id": "t3",
+            "state": "accepted",
+            "issuer": "pm",
+            "assignee": "qa",
+            "goal": "回归测试",
+            "acceptance": "全部通过",
+            "progress": [],
+            "result": null,
+            "failure_reason": null,
+            "rejections": 0,
+            "children": []
+          }
+        },
+        "error": null
+      },
+      "turn": {
+        "action": "wait"
+      },
+      "invalid": false
+    },
+    {
+      "role": "dev",
+      "observation": {
+        "event": "task_assigned",
+        "task": {
+          "id": "t2",
+          "state": "accepted",
+          "issuer": "pm",
+          "assignee": "dev",
+          "goal": "实现登录接口",
+          "acceptance": "单测通过",
+          "progress": [],
+          "result": null,
+          "failure_reason": null,
+          "rejections": 0,
+          "children": []
+        }
+      },
+      "turn": {
+        "action": "report",
+        "progress": "完成接口实现"
+      },
+      "invalid": false
+    },
+    {
+      "role": "dev",
+      "observation": {
+        "event": "action_result",
+        "action": "report",
+        "ok": true,
+        "result": {
+          "progress": "完成接口实现"
+        },
+        "error": null
+      },
+      "turn": {
+        "action": "deliver",
+        "status": "success",
+        "artifact": "login.py"
+      },
+      "invalid": false
+    },
+    {
+      "role": "qa",
+      "observation": {
+        "event": "task_assigned",
+        "task": {
+          "id": "t3",
+          "state": "accepted",
+          "issuer": "pm",
+          "assignee": "qa",
+          "goal": "回归测试",
+          "acceptance": "全部通过",
+          "progress": [],
+          "result": null,
+          "failure_reason": null,
+          "rejections": 0,
+          "children": []
+        }
+      },
+      "turn": {
+        "action": "deliver",
+        "status": "success",
+        "artifact": "report.html"
+      },
+      "invalid": false
+    },
+    {
+      "role": "pm",
+      "observation": {
+        "event": "task_delivered",
+        "task": {
+          "id": "t2",
+          "state": "delivered",
+          "issuer": "pm",
+          "assignee": "dev",
+          "goal": "实现登录接口",
+          "acceptance": "单测通过",
+          "progress": [
+            "完成接口实现"
+          ],
+          "result": {
+            "artifact": "login.py"
+          },
+          "failure_reason": null,
+          "rejections": 0,
+          "children": []
+        }
+      },
+      "turn": {
+        "action": "accept"
+      },
+      "invalid": false
+    },
+    {
+      "role": "pm",
+      "observation": {
+        "event": "action_result",
+        "action": "accept",
+        "ok": true,
+        "result": {
+          "task": {
+            "id": "t2",
+            "state": "succeeded",
+            "issuer": "pm",
+            "assignee": "dev",
+            "goal": "实现登录接口",
+            "acceptance": "单测通过",
+            "progress": [
+              "完成接口实现"
+            ],
+            "result": {
+              "artifact": "login.py"
+            },
+            "failure_reason": null,
+            "rejections": 0,
+            "children": []
+          }
+        },
+        "error": null
+      },
+      "turn": {
+        "action": "wait"
+      },
+      "invalid": false
+    },
+    {
+      "role": "pm",
+      "observation": {
+        "event": "task_delivered",
+        "task": {
+          "id": "t3",
+          "state": "delivered",
+          "issuer": "pm",
+          "assignee": "qa",
+          "goal": "回归测试",
+          "acceptance": "全部通过",
+          "progress": [],
+          "result": {
+            "artifact": "report.html"
+          },
+          "failure_reason": null,
+          "rejections": 0,
+          "children": []
+        }
+      },
+      "turn": {
+        "action": "accept"
+      },
+      "invalid": false
+    },
+    {
+      "role": "pm",
+      "observation": {
+        "event": "action_result",
+        "action": "accept",
+        "ok": true,
+        "result": {
+          "task": {
+            "id": "t3",
+            "state": "succeeded",
+            "issuer": "pm",
+            "assignee": "qa",
+            "goal": "回归测试",
+            "acceptance": "全部通过",
+            "progress": [],
+            "result": {
+              "artifact": "report.html"
+            },
+            "failure_reason": null,
+            "rejections": 0,
+            "children": []
+          }
+        },
+        "error": null
+      },
+      "turn": {
+        "action": "deliver",
+        "status": "success",
+        "artifact": "release-1"
+      },
+      "invalid": false
+    }
+  ],
+  "human_actions": [
+    {
+      "action": "submit",
+      "payload": {
+        "goal": "交付登录功能",
+        "acceptance": "可以登录",
+        "to": "pm"
+      },
+      "after_seq": 0
+    }
+  ],
+  "tasks": {
+    "t1": {
+      "id": "t1",
+      "state": "succeeded",
+      "issuer": "human",
+      "assignee": "pm",
+      "goal": "交付登录功能",
+      "acceptance": "可以登录",
+      "progress": [],
+      "result": {
+        "artifact": "release-1"
+      },
+      "failure_reason": null,
+      "rejections": 0,
+      "children": [
+        "t2",
+        "t3"
+      ]
+    },
+    "t2": {
+      "id": "t2",
+      "state": "succeeded",
+      "issuer": "pm",
+      "assignee": "dev",
+      "goal": "实现登录接口",
+      "acceptance": "单测通过",
+      "progress": [
+        "完成接口实现"
+      ],
+      "result": {
+        "artifact": "login.py"
+      },
+      "failure_reason": null,
+      "rejections": 0,
+      "children": []
+    },
+    "t3": {
+      "id": "t3",
+      "state": "succeeded",
+      "issuer": "pm",
+      "assignee": "qa",
+      "goal": "回归测试",
+      "acceptance": "全部通过",
+      "progress": [],
+      "result": {
+        "artifact": "report.html"
+      },
+      "failure_reason": null,
+      "rejections": 0,
+      "children": []
+    }
+  },
+  "budget": {
+    "agents": {
+      "pm": {
+        "used": 0,
+        "limit": 10000
+      },
+      "dev": {
+        "used": 0,
+        "limit": 10000
+      },
+      "qa": {
+        "used": 0,
+        "limit": 10000
+      }
+    },
+    "total": {
+      "used": 0,
+      "limit": 30000
+    }
+  }
+}

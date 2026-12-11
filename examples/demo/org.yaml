@@ -1,0 +1,29 @@
+# 5 分钟上手 demo：一个 PM 带开发与测试两条工作流。
+org: demo
+roles:
+  pm:
+    reports_to: null
+    subscribe: ["org/eng/**"]
+    budget: 10000
+    model: scripted
+  dev:
+    reports_to: pm
+    subscribe: ["org/eng/dev/**"]
+    tools: [read_file, write_file]
+    budget: 10000
+    model: scripted
+  qa:
+    reports_to: pm
+    subscribe: ["org/eng/qa/**"]
+    tools: [read_file, run_tests]
+    budget: 10000
+    model: scripted
+knowledge:
+  policy/code-style:
+    owner: pm
+    value: "PEP 8"
+supervision:
+  heartbeat_timeout_s: 1.0
+  max_rejections: 2
+  max_violations: 2
+  max_invalid_outputs: 2

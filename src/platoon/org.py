@@ -273,22 +273,20 @@ class Org:
             for pattern in role.subscribe:
                 self.bus.subscribe(name, pattern)
 
-        for name, role in self.spec.roles.items():
-            workspace = None
-            if self.workspaces is not None and self.spec.workspace is not None:
-                try:
-                    workspace = self.workspaces.create(self.spec.name, name)
-                except BaseException:
-                    self.workspaces.cleanup()
-                    raise
+        workspaces: dict[str, Any] = {}
+        if self.workspaces is not None and self.spec.workspace is not None:
+            workspaces = self.workspaces.create_all(self.spec.name, list(self.spec.roles))
+            for workspace in workspaces.values():
                 workspace.test_command = self.spec.workspace.test
+
+        for name, role in self.spec.roles.items():
             self.agents_by_name[name] = AgentRunner(
                 name=name,
                 role=role,
                 model=self.model,
                 llm=self.llm,
                 budget=self.budgets,
-                workspace=workspace,
+                workspace=workspaces.get(name),
                 clock=self.clock,
                 supervisor=self.supervisor_impl,
                 recorder=self.recorder,

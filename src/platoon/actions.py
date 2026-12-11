@@ -11,7 +11,7 @@ from typing import Any
 
 from .budget import BudgetBook
 from .bus import ChannelBus
-from .errors import ERR_NOT_DIRECT_SUBORDINATE, InternalError
+from .errors import ERR_NOT_DIRECT_SUBORDINATE, InternalError, PlatoonError
 from .ids import Ids
 from .kb import KnowledgeBase
 from .task import Task, TaskTable
@@ -54,6 +54,10 @@ class ActionExecutor:
             return self._reject(turn, context)
         if action == "accept":
             return self._accept(turn, context)
+        if action == "read_kb":
+            return self._read_kb(turn, context)
+        if action == "write_kb":
+            return self._write_kb(turn, context)
         raise NotImplementedError(f"动作 {action!r} 尚未实现")
 
     def _delegate(self, turn: Mapping[str, Any], context: ActionContext) -> ActionResult:
@@ -125,10 +129,21 @@ class ActionExecutor:
         raise NotImplementedError("ActionExecutor._call_tool 尚未实现")
 
     def _read_kb(self, turn: Mapping[str, Any], context: ActionContext) -> ActionResult:
-        raise NotImplementedError("ActionExecutor._read_kb 尚未实现")
+        key = str(turn.get("key"))
+        try:
+            entry = context.kb.read(key)
+        except PlatoonError as exc:
+            return _result("read_kb", ok=False, error=exc.code)
+        context.kb.record_read(context.actor, key, entry["value"], entry["version"])
+        return _result("read_kb", result=entry)
 
     def _write_kb(self, turn: Mapping[str, Any], context: ActionContext) -> ActionResult:
-        raise NotImplementedError("ActionExecutor._write_kb 尚未实现")
+        key = str(turn.get("key"))
+        try:
+            context.kb.write(key, turn.get("value"), context.actor)
+        except PlatoonError as exc:
+            return _result("write_kb", ok=False, error=exc.code)
+        return _result("write_kb", result=context.kb.read(key))
 
     def _publish(self, turn: Mapping[str, Any], context: ActionContext) -> ActionResult:
         raise NotImplementedError("ActionExecutor._publish 尚未实现")

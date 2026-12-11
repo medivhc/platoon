@@ -11,6 +11,7 @@ from .budget import BudgetBook
 from .bus import ChannelBus
 from .clock import Clock, RealClock
 from .errors import (
+    ERR_KB_NOT_FOUND,
     ERR_UNKNOWN_AGENT,
     ERR_UNKNOWN_TASK,
     REASON_ORG_STOPPED,
@@ -18,7 +19,7 @@ from .errors import (
     PlatoonError,
 )
 from .ids import Ids
-from .kb import KnowledgeBase
+from .kb import KnowledgeBase, KnowledgeEntry
 from .llm import LLMProvider
 from .recorder import Recorder
 from .scheduler import Scheduler
@@ -67,6 +68,16 @@ class Org:
         self.ids = Ids()
         self.scheduler = Scheduler(self.clock)
         self.tasks = TaskTable()
+        self.kb = KnowledgeBase(
+            {
+                entry.key: KnowledgeEntry(
+                    value=copy.deepcopy(entry.value),
+                    version=1,
+                    owner=entry.owner,
+                )
+                for entry in spec.knowledge.values()
+            }
+        )
         self.agents_by_name = {}
         self._started = False
         self._stopped = False
@@ -74,6 +85,7 @@ class Org:
             "agents": {},
             "tree": {"name": HUMAN, "children": []},
             "tasks": {},
+            "knowledge": {},
         }
         self.scheduler.event_handler = self._handle_event
         self._build_runtime()
@@ -131,7 +143,10 @@ class Org:
         raise NotImplementedError("Org.received 尚未实现")
 
     def kb_get(self, key: str) -> dict[str, Any]:
-        raise NotImplementedError("Org.kb_get 尚未实现")
+        try:
+            return copy.deepcopy(self._snapshot["knowledge"][key])
+        except KeyError:
+            raise PlatoonError(ERR_KB_NOT_FOUND, reason=f"未定义共享知识 {key}") from None
 
     def budget(self, agent: str | None = None) -> dict[str, int]:
         raise NotImplementedError("Org.budget 尚未实现")
@@ -167,6 +182,7 @@ class Org:
                 "children": [self._tree_node(name) for name in self.spec.top_level_roles()],
             },
             "tasks": {task.id: task.snapshot() for task in self.tasks.all_tasks()},
+            "knowledge": self.kb.snapshot(),
         }
 
     def _recompute_agent_states(self) -> None:
@@ -191,6 +207,7 @@ class Org:
                 recorder=None,  # type: ignore[arg-type]  # W-30 负责录制
                 tasks=self.tasks,
                 ids=self.ids,
+                kb=self.kb,
                 subordinates=frozenset(self.spec.subordinates(name)),
                 notify=self._notify,
                 max_rejections=self.spec.supervision.max_rejections,

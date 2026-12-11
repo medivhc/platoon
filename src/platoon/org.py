@@ -2,13 +2,14 @@
 
 from __future__ import annotations
 
+import copy
 from pathlib import Path
 from typing import Any
 
 from .agent import AgentRunner
 from .budget import BudgetBook
 from .bus import ChannelBus
-from .clock import Clock
+from .clock import Clock, RealClock
 from .ids import Ids
 from .kb import KnowledgeBase
 from .llm import LLMProvider
@@ -50,19 +51,35 @@ class Org:
         record_dir: Path,
         replay: bool = False,
     ) -> None:
-        raise NotImplementedError("Org 尚未实现")
+        self.spec = spec
+        self.model = model
+        self.llm = llm
+        self.record_dir = Path(record_dir)
+        self.replay = replay
+        self.clock = RealClock()
+        self.ids = Ids()
+        self.scheduler = Scheduler(self.clock)
+        self.agents_by_name = {}
+        self._started = False
+        self._snapshot: dict[str, Any] = {"agents": {}, "tree": {"name": HUMAN, "children": []}}
+        self._build_runtime()
 
     # ---- 组织与生命周期 ------------------------------------------------
     def start(self) -> None:
-        raise NotImplementedError("Org.start 尚未实现")
+        if self._started:
+            return
+        self._publish_snapshot()
+        self.scheduler.start()
+        self._started = True
 
     def agents(self) -> dict[str, dict[str, Any]]:
-        raise NotImplementedError("Org.agents 尚未实现")
+        return copy.deepcopy(self._snapshot["agents"])
 
     def tree(self) -> dict[str, Any]:
-        raise NotImplementedError("Org.tree 尚未实现")
+        return copy.deepcopy(self._snapshot["tree"])
 
     def stop(self) -> None:
+        self.scheduler.stop()
         raise NotImplementedError("Org.stop 尚未实现")
 
     # ---- 任务 ----------------------------------------------------------
@@ -116,10 +133,36 @@ class Org:
         raise NotImplementedError("Org._notify 尚未实现")
 
     def _publish_snapshot(self) -> None:
-        raise NotImplementedError("Org._publish_snapshot 尚未实现")
+        agents = {name: runner.snapshot() for name, runner in self.agents_by_name.items()}
+        self._snapshot = {
+            "agents": agents,
+            "tree": {
+                "name": HUMAN,
+                "children": [self._tree_node(name) for name in self.spec.top_level_roles()],
+            },
+        }
 
     def _recompute_agent_states(self) -> None:
         raise NotImplementedError("Org._recompute_agent_states 尚未实现")
 
     def _build_runtime(self) -> None:
-        raise NotImplementedError("Org._build_runtime 尚未实现")
+        for name, role in self.spec.roles.items():
+            self.agents_by_name[name] = AgentRunner(
+                name=name,
+                role=role,
+                model=self.model,
+                llm=self.llm,
+                budget=None,  # type: ignore[arg-type]  # W-22 负责预算账本
+                workspace=None,
+                clock=self.clock,
+                supervisor=None,  # type: ignore[arg-type]  # W-24 负责监督者
+                recorder=None,  # type: ignore[arg-type]  # W-30 负责录制
+            )
+
+    def _tree_node(self, name: str) -> dict[str, Any]:
+        runner = self.agents_by_name[name]
+        return {
+            "name": name,
+            "state": runner.state,
+            "children": [self._tree_node(child) for child in self.spec.subordinates(name)],
+        }

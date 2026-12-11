@@ -22,9 +22,14 @@ def launch(
     record_dir: Path,
 ) -> Org:
     """读取声明、校验、检查模型，然后启动组织。"""
-    # W-10 只负责声明读取与校验；启动流程由 W-11 补齐。
-    load_spec(spec_path)
-    raise NotImplementedError("platoon.api.launch 尚未实现")
+    spec = load_spec(spec_path)
+    # 非 scripted 模型的路由与启动检查属于 W-40；此前的路径继续显式抛未实现。
+    unsupported = sorted({role.model for role in spec.roles.values() if role.model != "scripted"})
+    if unsupported:
+        raise NotImplementedError(f"非 scripted 模型尚未实现：{', '.join(unsupported)}")
+    org = Org(spec, model=model, llm=llm, record_dir=record_dir)
+    org.start()
+    return org
 
 
 def replay(recording: Path, *, model: Any) -> Org:

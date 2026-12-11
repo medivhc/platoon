@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import time
 from typing import Protocol
 
 
@@ -15,20 +16,21 @@ class RealClock:
     """真实单调时钟；心跳与超时使用。"""
 
     def now(self) -> float:
-        raise NotImplementedError("RealClock.now 尚未实现")
+        return time.monotonic()
 
 
 class LogicalClock:
     """回放用逻辑时钟，由录制事件推进。"""
 
     def __init__(self, start: float = 0.0) -> None:
-        raise NotImplementedError("LogicalClock 尚未实现")
+        self._now = start
 
     def now(self) -> float:
-        raise NotImplementedError("LogicalClock.now 尚未实现")
+        return self._now
 
     def advance(self, seconds: float) -> float:
-        raise NotImplementedError("LogicalClock.advance 尚未实现")
+        self._now += seconds
+        return self._now
 
     def set(self, value: float) -> None:
-        raise NotImplementedError("LogicalClock.set 尚未实现")
+        self._now = value

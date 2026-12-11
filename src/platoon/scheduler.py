@@ -5,6 +5,9 @@
 
 from __future__ import annotations
 
+import heapq
+import queue
+import threading
 from collections.abc import Callable
 from concurrent.futures import Future
 from dataclasses import dataclass
@@ -36,29 +39,121 @@ class Scheduler:
     """只在一个后台线程里修改运行时状态。"""
 
     def __init__(self, clock: Clock, *, idle_wait_s: float = 0.005) -> None:
-        raise NotImplementedError("Scheduler 尚未实现")
+        self._clock = clock
+        self._idle_wait_s = idle_wait_s
+        self._commands: queue.Queue[PendingCommand[Any]] = queue.Queue()
+        self._events: queue.Queue[Any] = queue.Queue()
+        self._timers: list[tuple[float, int, Callable[[], None]]] = []
+        self._timers_lock = threading.Lock()
+        self._timer_seq = 0
+        self._stop_event = threading.Event()
+        self._thread: threading.Thread | None = None
+        self._error: BaseException | None = None
+        self.event_handler: Callable[[Any], None] | None = None
 
     def start(self) -> None:
-        raise NotImplementedError("Scheduler.start 尚未实现")
+        if self._thread is not None:
+            return
+        self._stop_event.clear()
+        self._thread = threading.Thread(target=self._run, name="platoon-scheduler", daemon=True)
+        self._thread.start()
 
     def stop(self, *, timeout: float = 1.0) -> None:
-        raise NotImplementedError("Scheduler.stop 尚未实现")
+        self._stop_event.set()
+        thread = self._thread
+        if thread is None:
+            return
+        if thread is not threading.current_thread():
+            thread.join(timeout)
+        self._thread = None
+        self._fail_pending(InternalError("调度器已停止"))
 
     def call(self, command: Callable[[], T]) -> T:
         """投递命令、等待其完成并返回结果；异常原样抛回调用线程。"""
-        raise NotImplementedError("Scheduler.call 尚未实现")
+        if self._thread is None or not self._thread.is_alive():
+            raise InternalError("调度器未运行")
+        if threading.current_thread() is self._thread:
+            return command()
+        future: Future[T] = Future()
+        self._commands.put(PendingCommand(command, future))
+        return future.result()
 
     def post_event(self, event: Any) -> None:
-        raise NotImplementedError("Scheduler.post_event 尚未实现")
+        self._events.put(event)
 
     def post_timer(self, deadline: float, callback: Callable[[], None]) -> None:
-        raise NotImplementedError("Scheduler.post_timer 尚未实现")
+        with self._timers_lock:
+            self._timer_seq += 1
+            heapq.heappush(self._timers, (deadline, self._timer_seq, callback))
 
     def is_running(self) -> bool:
-        raise NotImplementedError("Scheduler.is_running 尚未实现")
+        return self._thread is not None and self._thread.is_alive()
 
     def join(self, *, timeout: float = 1.0) -> None:
-        raise NotImplementedError("Scheduler.join 尚未实现")
+        thread = self._thread
+        if thread is not None and thread is not threading.current_thread():
+            thread.join(timeout)
+
+    @property
+    def error(self) -> BaseException | None:
+        return self._error
 
     def _run(self) -> None:
-        raise InternalError("Scheduler._run 尚未实现")
+        try:
+            while not self._stop_event.is_set():
+                did_work = self._drain_commands()
+                did_work = self._drain_one_event() or did_work
+                did_work = self._run_due_timers() or did_work
+                if not did_work:
+                    self._stop_event.wait(self._idle_wait_s)
+        except BaseException as exc:  # pragma: no cover - 防御性兜底
+            self._error = exc
+            self._fail_pending(exc)
+            self._stop_event.set()
+        finally:
+            self._fail_pending(InternalError("调度器已停止"))
+
+    def _drain_commands(self) -> bool:
+        did_work = False
+        while True:
+            try:
+                pending = self._commands.get_nowait()
+            except queue.Empty:
+                return did_work
+            did_work = True
+            if pending.future.cancelled():
+                continue
+            try:
+                pending.future.set_result(pending.fn())
+            except BaseException as exc:
+                pending.future.set_exception(exc)
+
+    def _drain_one_event(self) -> bool:
+        try:
+            event = self._events.get_nowait()
+        except queue.Empty:
+            return False
+        if self.event_handler is not None:
+            self.event_handler(event)
+        return True
+
+    def _run_due_timers(self) -> bool:
+        now = self._clock.now()
+        did_work = False
+        while True:
+            with self._timers_lock:
+                if not self._timers or self._timers[0][0] > now:
+                    return did_work
+                _, _, callback = heapq.heappop(self._timers)
+            did_work = True
+            callback()
+            now = self._clock.now()
+
+    def _fail_pending(self, exc: BaseException) -> None:
+        while True:
+            try:
+                pending = self._commands.get_nowait()
+            except queue.Empty:
+                return
+            if not pending.future.done():
+                pending.future.set_exception(exc)

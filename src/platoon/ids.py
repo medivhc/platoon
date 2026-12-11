@@ -7,26 +7,31 @@ class IdGenerator:
     """按前缀递增的确定性计数器。"""
 
     def __init__(self, prefix: str, start: int = 1) -> None:
-        raise NotImplementedError("IdGenerator 尚未实现")
+        self._prefix = prefix
+        self._next = start
 
     def next(self) -> str:
-        raise NotImplementedError("IdGenerator.next 尚未实现")
+        value = f"{self._prefix}{self._next}"
+        self._next += 1
+        return value
 
     def peek(self) -> int:
-        raise NotImplementedError("IdGenerator.peek 尚未实现")
+        return self._next
 
 
 class Ids:
     """一个 Org 实例共享的三类 ID 生成器。"""
 
     def __init__(self) -> None:
-        raise NotImplementedError("Ids 尚未实现")
+        self._tasks = IdGenerator("t")
+        self._messages = IdGenerator("m")
+        self._events = IdGenerator("e")
 
     def next_task(self) -> str:
-        raise NotImplementedError("Ids.next_task 尚未实现")
+        return self._tasks.next()
 
     def next_message(self) -> str:
-        raise NotImplementedError("Ids.next_message 尚未实现")
+        return self._messages.next()
 
     def next_event(self) -> str:
-        raise NotImplementedError("Ids.next_event 尚未实现")
+        return self._events.next()

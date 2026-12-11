@@ -1,6 +1,7 @@
 # 阶段二场景（Given / When / Then）
 
-> 本文件记录阶段二（分支 `p3-product-loop`）新增或收紧的外部行为。场景 ID 与 `tests/` 中的用例名对应。
+> 本文件记录阶段二（`p3-product-loop`，后续在 `w16-replay-err` 补强）新增或收紧的外部行为。
+> 场景 ID 与 `tests/` 中的用例名对应。
 > 阶段二不新增任务状态机语义，只补齐回放保真、错误恢复与 CLI 产品闭环。
 
 ## 公共背景
@@ -41,6 +42,43 @@
 - When 录制的任务状态事件被篡改，导致重放结果与录制不一致
 - Then 系统抛出 `replay_diverged`
 - And 错误原因指出第一个分叉发生在 `task_events` 的第几项
+
+### F-REC-002-h 回放发布发生在录制中的位置
+
+- Given 一次运行：人类在任务进行中向频道发布消息
+- When 回放该录制
+- Then 发布发生在录制记录的输入边界
+- And 回放后 agent 收到的频道消息与录制时一致
+- And 回放记录的人类操作位置与原录制逐项一致
+
+### F-REC-002-i 回放停止发生在录制中的位置
+
+- Given 一次运行：人类在任务进行中停止组织
+- When 回放该录制
+- Then 停止发生在录制记录的输入边界
+- And 未结束任务进入 `cancelled`，agent 进入 `exited`
+- And 回放记录的人类操作位置与原录制逐项一致
+
+### F-REC-002-j 损坏的人类操作被拒绝
+
+- Given 一份录制，其中的人类操作缺少必需字段、payload 类型错误或使用了未知动作
+- When 用户调用回放
+- Then 系统抛出 `invalid_recording`，说明第几项人类操作、哪个字段有问题
+- And 不启动回放、不调用模型
+
+### F-REC-002-k 未知任务状态被拒绝
+
+- Given 一份录制的 `task_events` 中出现了格式不认识的任务状态
+- When 用户调用回放
+- Then 系统抛出 `invalid_recording`，并指出该状态
+- And 不执行回放
+
+### F-REC-002-l 越过录制终点的人类操作被立即报告
+
+- Given 一份录制，其中的人类操作 `after_seq` 大于录制终点的输入序号
+- When 用户调用回放
+- Then 系统立即抛出 `replay_diverged`，指出越界的 `after_seq`
+- And 不等待回放超时
 
 ---
 

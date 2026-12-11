@@ -672,6 +672,9 @@ MVP 至少包含：
 
 `load_recording(path)` 返回契约规定的三个列表键，`task_events` 元素至少含 `task/state`，
 `model_calls` 元素至少含 `role/observation/turn`。额外元数据可以存在文件里，但不要依赖测试读取。
+读取时同时校验 `human_actions`：动作必须属于 `submit/publish/cancel/takeover/stop`，payload 必须是对象，
+各动作的必需字段（目标、验收标准、接收人、频道、任务、接管决策等）必须是正确类型的字符串；
+`task_events.state` 必须是已知任务状态。任一校验失败都抛 `invalid_recording`，不进入回放。
 
 ### 15.2 导出
 
@@ -689,7 +692,8 @@ MVP 至少包含：
    `invalid=True` 的重放为“无效输出重试”，其余返回 `turn`；不触碰调用方传入的 `model`；
 4. 把录制中的 `human_actions` 预置到 Org；Org 在调度 tick 中按 `after_seq` 与当前输入序号
    注入 `submit/cancel/takeover/publish/stop`，与录制时的人类操作位置一致；
-5. 处理完录制的全部输入与回合，达到录制终点；
+5. 处理完录制的全部输入与回合，达到录制终点；若调度已空闲但仍有模型调用或人类操作无法推进
+   （例如 `after_seq` 越过录制终点），立即抛 `replay_diverged`，不等待超时；
 6. 校验重放结果：模型调用必须全部消耗且不能产生录制外的新调用；任务状态事件序列与人类操作位置
    必须逐项一致。不一致抛 `PlatoonError(code="replay_diverged")`，`reason` 指出第一个分叉点；
 7. 返回 `OrgHandle`。此时查询立即得到最终状态（`F-REC-002-a`）。

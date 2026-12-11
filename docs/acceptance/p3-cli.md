@@ -5,6 +5,8 @@
 `PYTHONPATH=src`，安装后用 `platoon`。
 
 > 验收环境：Linux x86_64、Python 3.13.7、20 核；`pyyaml 6.x`。
+> 说明：本文是 P3 时点的验收记录，测试数量与版本号反映当时状态；阶段二及后续回放修复见
+> [`p3-stage2.md`](p3-stage2.md)。
 > 验收提交：P3 基线 `6b3ec9c`，性能优化后 `c277b9a`（CLI 行为不变）。
 
 ## 1. 门槛结果

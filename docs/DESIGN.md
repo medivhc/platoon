@@ -76,6 +76,18 @@ model.script(
 见第 19 节。第 19 节的条目不是本文档能决定的，**不能被测试当作验收依据**；在裁决前，实现可以暂按
 “建议默认”推进，也可以对未覆盖路径抛 `NotImplementedError`，但必须在 PR 里注明。
 
+### 0.4 阶段二补充（2026-12-12）
+
+1. **回放按输入序号注入人类操作。** `human_actions.after_seq` 是“该操作被处理前已处理的输入数”。
+   回放时 Org 对每个内部事件和人类操作都推进同一个输入序号；调度 tick 在每个输入边界检查并注入
+   `submit/publish/cancel/takeover/stop`，不再在回放开始时一次性注入。
+2. **回放是带校验的同步操作。** 到达终点后比较录制与重放的任务状态事件序列、人类操作位置与模型
+   调用次数；不一致抛 `replay_diverged` 并给出第一个分叉点。录制结构非法抛 `invalid_recording`。
+3. **运行期模型故障可恢复。** `llm.check` 通过后 `complete()` 仍可能失败。当前任务以
+   `model_unavailable` 失败并通知发起方；调度线程与组织保持可用。
+4. **CLI 回放是一等入口。** `platoon replay <recording>` 使用与 API 相同的同步回放和一致性校验，
+   不要求用户提供模型对象；`run --export` 与 `replay` 组成可验收的闭环。
+
 ---
 
 ## 1. 设计目标与约束
@@ -587,7 +599,9 @@ MVP 至少包含：
 - 合法 `wait`：结束本轮。
 - 合法 `deliver` / `hang`：执行后结束本轮。
 - FakeLLM 没有更多应答时返回 `{"action":"wait"}`（cost 0），表示结束本轮。
-- 运行时模型调用异常（启动检查之后才不可用）的处理见 Q-08。
+- 运行时模型调用异常（启动检查之后才不可用）：不执行本次输出，记一条 `turn=None` 的模型调用
+  （`text` 带故障原因、cost 0），把当前任务以 `model_unavailable` 失败并通知发起方，结束本轮。
+  调度线程不退出，组织仍可接受后续任务；不做静默重试或换模型。
 
 ### 13.6 回放模式
 
@@ -669,14 +683,16 @@ MVP 至少包含：
 
 `api.replay(recording, *, model)` 必须是**同步**的：
 
-1. 读取并校验录制；
+1. 读取并校验录制；结构/版本非法抛 `PlatoonError(code="invalid_recording")`；
 2. 用录制中的组织声明重建 Org，使用 replay 模式：不做 `llm.check`，不创建真实模型调用；
 3. 由 `replay.py` 提供“回放模型”：按 `(role, 该角色的第 n 次决策尝试)` 返回录制中的结果，
    `invalid=True` 的重放为“无效输出重试”，其余返回 `turn`；不触碰调用方传入的 `model`；
-4. 按录制中的 `after_seq` 依次注入 `submit/cancel/takeover/publish/stop`；记录里只有一次提交时，
-   回放一开始就注入，随后事件自行展开；
+4. 把录制中的 `human_actions` 预置到 Org；Org 在调度 tick 中按 `after_seq` 与当前输入序号
+   注入 `submit/cancel/takeover/publish/stop`，与录制时的人类操作位置一致；
 5. 处理完录制的全部输入与回合，达到录制终点；
-6. 返回 `OrgHandle`。此时查询立即得到最终状态（`F-REC-002-a`）。
+6. 校验重放结果：模型调用必须全部消耗且不能产生录制外的新调用；任务状态事件序列与人类操作位置
+   必须逐项一致。不一致抛 `PlatoonError(code="replay_diverged")`，`reason` 指出第一个分叉点；
+7. 返回 `OrgHandle`。此时查询立即得到最终状态（`F-REC-002-a`）。
 
 其他要求：
 
@@ -696,6 +712,8 @@ MVP 至少包含：
   - `location`：声明错误的位置，如 `roles.dev.reports_to`、`roles.qa.budget`；
   - `reason`：可读原因，必须包含关键对象名（例如未知角色、不可用模型名）。
 - 人类操作被拒绝时抛 `PlatoonError`，测试用 `expect_error` 检查 `.code`。
+- 录制读取/回放使用两个稳定错误码：`invalid_recording`（结构或版本非法）与
+  `replay_diverged`（重放结果与录制不一致）。
 - agent 动作被拒绝时**不抛异常**，返回 `action_result(ok=False, error=...)`。
 - 内部不变量（非法状态转换、不可能的分支）抛内部异常，不吞。调度线程要把它交给等待中的命令，
   不能静默继续。
@@ -788,9 +806,10 @@ W-02 只建骨架和签名，所有方法体抛 `NotImplementedError`；不要�
 ### Q-08 回放中的工作区/工具外部副作用与运行时模型故障
 
 - 问题：工具调用会碰真实文件/网络，回放无法重新执行；启动检查通过后模型运行时故障也无定义。
-- 建议：MVP 的 F-REC-002 只承诺纯组织行为（当前测试无工作区）。工作区/工具回放应记录并重放工具
-  `action_result`，作为 V2 回归门禁前的补充设计；运行时模型故障建议让当前任务以
-  `failure_reason="model_unavailable"` 失败并通知 issuer，不做静默重试或换模型。
+- 已裁决（阶段二）：运行时模型故障让当前任务以 `failure_reason="model_unavailable"` 失败并通知
+  issuer，不做静默重试或换模型；调度线程和组织继续运行。
+- 仍开放：工作区/工具回放应记录并重放工具 `action_result`，作为 V2 回归门禁前的补充设计；
+  MVP 的 F-REC-002 仍只承诺纯组织行为。
 
 ### Q-09 `F-TASK-007-a` 用例脚本阻塞项
 

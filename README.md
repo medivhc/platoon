@@ -3,7 +3,8 @@
 
 把 L4 智驾中间件的工程方法引入多 agent 协作，让一群 agent 像一家靠谱的公司一样工作：分工明确、协作灵活、越做越好，出了问题有人兜底。
 
-> 状态：设计定稿（docs/DESIGN.md），骨架实现中（W-02）。仓库按 spec-driven TDD 推进，63 个 MVP 用例已有 xfail 骨架。
+> 状态：MVP 已实现并通过全部验收用例；阶段二完成 CLI 回放、录制回放端到端校验与运行期错误恢复。
+> 仓库按 spec-driven TDD 推进，当前 `106 passed, 1 skipped`，MVP 功能点覆盖 `32/32`。
 
 ## 文档
 
@@ -23,6 +24,15 @@ pip install -e ".[dev]"
 pre-commit install
 pytest                        # 跑全部测试
 python tools/check_trace.py   # 检查每个 MVP 功能点是否已有测试覆盖
+```
+
+命令行最快闭环：
+
+```bash
+platoon run org.yaml --script demo-turns.yaml \
+  --submit "交付登录功能" --acceptance "可以登录" --to pm \
+  --wait 5 --export run.json
+platoon replay run.json       # 不调用模型，确定性回放并校验结果
 ```
 
 ## 技术选型（首版）

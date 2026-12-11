@@ -1,0 +1,85 @@
+# 阶段二验收清单：完成产品闭环
+
+本清单验收阶段二（分支 `p3-product-loop`，跟踪 issue #39，基线 `main@2ae9f0a`）的成果：
+CLI 回放、录制回放端到端、运行期错误恢复与文档收口。
+
+> 验收环境：Linux x86_64、Python 3.13.7、20 核；`pyyaml 6.x`。
+> 所有命令在仓库根目录执行；未安装时用 `PYTHONPATH=src python -m platoon`。
+
+## 1. 门槛结果
+
+| 门槛 | 命令 | 结果 |
+| --- | --- | --- |
+| 测试 | `pytest -q` | `106 passed, 1 skipped` |
+| 测试（CI 模式） | `PLATOON_PENDING=xfail pytest -q` | `106 passed, 1 skipped`，无 xfailed |
+| Lint | `ruff check .` | `All checks passed!` |
+| 格式 | `ruff format --check .` | `82 files already formatted` |
+| 类型 | `mypy` | `Success: no issues found in 31 source files` |
+| 可追溯性 | `python tools/check_trace.py` | `MVP 32/32` |
+
+## 2. CLI 产品闭环
+
+用 `examples` 中的最小组织与脚本回合执行：
+
+```bash
+platoon run org.yaml --script script.yaml --record-dir recordings \
+  --submit "交付登录功能" --acceptance "可以登录" --to pm \
+  --wait 5 --export run.json --json
+# 退出码 0，任务 t1 succeeded，stderr 输出 recording: run.json
+
+platoon replay run.json --json
+# 退出码 0；verified: true；model_calls: 5；t1/t2 均为 succeeded
+```
+
+实际输出摘要：
+
+```json
+{
+  "recording": "run.json",
+  "org": "cli-demo",
+  "verified": true,
+  "model_calls": 5,
+  "tasks": {
+    "t1": {"id": "t1", "state": "succeeded", "result": {"artifact": "release-1"}},
+    "t2": {"id": "t2", "state": "succeeded", "result": {"artifact": "login.py"}}
+  }
+}
+```
+
+回放使用 `_ReplayGuard` 作为传入模型；若回放误调用模型会立即失败。e2e 用例同时断言传入的
+`ScriptedModel.calls == []`。
+
+## 3. 功能验收项
+
+| # | 验收项 | 命令 / 用例 | 期望 | 实际 |
+| --- | --- | --- | --- | --- |
+| 1 | CLI 回放入口 | `platoon --help` | 列出 `replay` | 通过 |
+| 2 | 运行→导出→回放 | `tests/cli/test_cli.py::test_replay_command_reproduces_an_exported_run` | 退出码 0，`verified: true`，最终状态一致 | 通过 |
+| 3 | 损坏录制 | `tests/cli/test_cli.py::test_replay_command_reports_an_invalid_recording` | 退出码 2，`invalid_recording` | 通过 |
+| 4 | 启动前参数校验 | `test_run_validates_submit_arguments_before_launch` | 不创建录制目录 | 通过 |
+| 5 | 人工中断 | `test_run_interrupt_exports_recording_and_exits_130` | 导出录制、停止组织、退出码 130 | 通过 |
+| 6 | 取消位置回放 | `tests/e2e/test_rec.py::test_F_REC_002_c_replay_reproduces_a_cancelled_run` | 状态与 `after_seq` 均一致 | 通过 |
+| 7 | 人工接管位置回放 | `test_F_REC_002_d_replay_reproduces_a_human_takeover` | 状态与 `after_seq` 均一致 | 通过 |
+| 8 | 缺少组织声明 | `test_F_REC_002_e_replay_rejects_a_recording_without_an_org` | `invalid_recording` | 通过 |
+| 9 | 回放分叉定位 | `test_F_REC_002_f_replay_reports_the_first_divergence` | `replay_diverged`，原因含 `task_events` | 通过 |
+| 10 | 运行期模型故障 | `test_F_AGENT_001_c_...` | 任务 `model_unavailable` 失败、pm 收通知、组织仍可用 | 通过 |
+| 11 | 回放不调用模型 | `test_F_REC_002_b_replay_never_calls_the_model` | 传入模型 `calls == []` | 通过 |
+
+## 4. 实现要点
+
+- `src/platoon/org.py`：真实运行与回放共用输入序号；调度 tick 在 `after_seq` 边界注入人类操作。
+- `src/platoon/replay.py`：同步回放，结束后校验模型调用消耗、任务状态事件序列和人类操作位置；
+  不一致抛 `replay_diverged`。
+- `src/platoon/recorder.py`：读取录制时校验版本、列表与元素字段；非法录制抛 `invalid_recording`。
+- `src/platoon/agent.py`：运行期 `complete()` 异常使当前任务以 `model_unavailable` 失败，调度继续。
+- `src/platoon/cli.py`：新增 `replay` 子命令；`run` 在启动前校验参数；`Ctrl-C` 导出录制并返回 130。
+
+## 5. 不在阶段二范围
+
+- 回放中的工作区/工具外部副作用重放（Q-08 仍开放）；工作区回放仍只承诺纯组织行为。
+- V2 的回放对比（F-REC-003）、真实云模型适配器、Zenoh 通信层。
+
+## 6. 结论
+
+阶段二的用户闭环已可复现：一条命令运行并导出录制，另一条命令无需模型即可确定性回放并校验；
+回放覆盖取消与人工接管位置，损坏/分叉录制有明确错误；运行期模型故障不再拖垮组织。

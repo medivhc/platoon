@@ -58,6 +58,8 @@ class ActionExecutor:
             return self._read_kb(turn, context)
         if action == "write_kb":
             return self._write_kb(turn, context)
+        if action == "spend":
+            return self._spend(turn, context)
         raise NotImplementedError(f"动作 {action!r} 尚未实现")
 
     def _delegate(self, turn: Mapping[str, Any], context: ActionContext) -> ActionResult:
@@ -152,7 +154,9 @@ class ActionExecutor:
         raise NotImplementedError("ActionExecutor._hang 尚未实现")
 
     def _spend(self, turn: Mapping[str, Any], context: ActionContext) -> ActionResult:
-        raise NotImplementedError("ActionExecutor._spend 尚未实现")
+        amount = int(turn.get("amount", 0))
+        context.budget.charge(context.actor, amount)
+        return _result("spend", result={"amount": amount})
 
 
 def execute_action(turn: Mapping[str, Any], context: ActionContext) -> ActionResult:

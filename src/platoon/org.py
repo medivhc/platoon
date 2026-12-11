@@ -79,6 +79,7 @@ class Org:
             }
         )
         self.bus = ChannelBus()
+        self.budgets = BudgetBook({name: role.budget for name, role in spec.roles.items()})
         self.agents_by_name = {}
         self._started = False
         self._stopped = False
@@ -88,6 +89,7 @@ class Org:
             "tasks": {},
             "knowledge": {},
             "received": {},
+            "budget": {"agents": {}, "total": {"used": 0, "limit": 0}},
         }
         self.scheduler.event_handler = self._handle_event
         self._build_runtime()
@@ -151,7 +153,13 @@ class Org:
             raise PlatoonError(ERR_KB_NOT_FOUND, reason=f"未定义共享知识 {key}") from None
 
     def budget(self, agent: str | None = None) -> dict[str, int]:
-        raise NotImplementedError("Org.budget 尚未实现")
+        snapshot = self._snapshot["budget"]
+        if agent is None:
+            return copy.deepcopy(snapshot["total"])
+        try:
+            return copy.deepcopy(snapshot["agents"][agent])
+        except KeyError:
+            raise PlatoonError(ERR_UNKNOWN_AGENT, reason=f"未定义角色 {agent}") from None
 
     # ---- 录制 ----------------------------------------------------------
     def export_recording(self, path: Path) -> Path:
@@ -186,6 +194,10 @@ class Org:
             "tasks": {task.id: task.snapshot() for task in self.tasks.all_tasks()},
             "knowledge": self.kb.snapshot(),
             "received": self.bus.received_all(),
+            "budget": {
+                "agents": {name: self.budgets.for_agent(name) for name in self.spec.roles},
+                "total": self.budgets.total(),
+            },
         }
 
     def _recompute_agent_states(self) -> None:
@@ -207,7 +219,7 @@ class Org:
                 role=role,
                 model=self.model,
                 llm=self.llm,
-                budget=None,  # type: ignore[arg-type]  # W-22 负责预算账本
+                budget=self.budgets,
                 workspace=None,
                 clock=self.clock,
                 supervisor=None,  # type: ignore[arg-type]  # W-24 负责监督者

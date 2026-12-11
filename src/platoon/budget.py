@@ -5,6 +5,8 @@ from __future__ import annotations
 from collections.abc import Mapping
 from dataclasses import dataclass
 
+from .errors import ERR_UNKNOWN_AGENT, PlatoonError
+
 
 @dataclass
 class BudgetLedger:
@@ -13,29 +15,41 @@ class BudgetLedger:
 
     def charge(self, amount: int) -> bool:
         """扣费并返回“是否已耗尽”。"""
-        raise NotImplementedError("BudgetLedger.charge 尚未实现")
+        self.used += amount
+        return self.is_exhausted()
 
     def is_exhausted(self) -> bool:
-        raise NotImplementedError("BudgetLedger.is_exhausted 尚未实现")
+        return self.used >= self.limit
 
     def snapshot(self) -> dict[str, int]:
-        raise NotImplementedError("BudgetLedger.snapshot 尚未实现")
+        return {"used": self.used, "limit": self.limit}
 
 
 class BudgetBook:
     """每个 agent 一份账本。"""
 
     def __init__(self, limits: Mapping[str, int]) -> None:
-        raise NotImplementedError("BudgetBook 尚未实现")
+        self._ledgers: dict[str, BudgetLedger] = {
+            agent: BudgetLedger(limit) for agent, limit in limits.items()
+        }
 
     def charge(self, agent: str, amount: int) -> bool:
-        raise NotImplementedError("BudgetBook.charge 尚未实现")
+        return self._ledger(agent).charge(amount)
 
     def is_exhausted(self, agent: str) -> bool:
-        raise NotImplementedError("BudgetBook.is_exhausted 尚未实现")
+        return self._ledger(agent).is_exhausted()
 
     def for_agent(self, agent: str) -> dict[str, int]:
-        raise NotImplementedError("BudgetBook.for_agent 尚未实现")
+        return self._ledger(agent).snapshot()
 
     def total(self) -> dict[str, int]:
-        raise NotImplementedError("BudgetBook.total 尚未实现")
+        return {
+            "used": sum(ledger.used for ledger in self._ledgers.values()),
+            "limit": sum(ledger.limit for ledger in self._ledgers.values()),
+        }
+
+    def _ledger(self, agent: str) -> BudgetLedger:
+        try:
+            return self._ledgers[agent]
+        except KeyError:
+            raise PlatoonError(ERR_UNKNOWN_AGENT, reason=f"未定义角色 {agent}") from None

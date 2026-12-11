@@ -8,3 +8,4 @@ recordings/
 .ruff_cache/
 report.xml
 build/
+dist/

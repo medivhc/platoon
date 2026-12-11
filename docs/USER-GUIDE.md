@@ -70,8 +70,8 @@ python tools/check_trace.py              # 可追溯性：每个 [MVP] 功能点
 在当前分支上的预期结果（与本指南编写时一致）：
 
 ```text
-80 passed, 1 skipped                    # 不设置 PLATOON_PENDING
-80 passed, 1 skipped                    # PLATOON_PENDING=xfail
+84 passed, 1 skipped                    # 不设置 PLATOON_PENDING
+84 passed, 1 skipped                    # PLATOON_PENDING=xfail
 功能点 64 个，其中 MVP 32 个；已有测试覆盖的 MVP：32/32
 ```
 
@@ -426,8 +426,8 @@ python tools/check_trace.py      # 确认你引用的功能点 ID 真实存在
 
 ## 10. 当前能力边界
 
-下表是本指南编写时（分支 `p2-cli`，基于 `origin/main`）的真实状态。完整测试全绿：
-**80 passed / 1 skipped**（不设置 `PLATOON_PENDING` 也全绿，没有 xfailed）。
+下表是当前 P4 分支（基于 `main`）的真实状态。完整测试全绿：
+**84 passed / 1 skipped**（不设置 `PLATOON_PENDING` 也全绿，没有 xfailed）。
 
 ### 已实现
 
@@ -481,6 +481,9 @@ python tools/check_trace.py --all   # 检查全部功能点
 pytest -rx --junitxml=report.xml
 python tools/ci_summary.py report.xml   # 生成按模块统计的实现进度
 
+# 性能基准（启动、任务延迟、CLI 冷启动、50 路并发吞吐）
+python tools/bench.py --all --repeat 30 --agents 1 3 8 --sessions 50 --rounds 10
+
 # Lint 与类型检查
 ruff check .
 ruff format --check .
@@ -529,6 +532,8 @@ A：能。`org.export_recording(path)` 导出 JSON 录制，`platoon.api.load_re
 - [`FEATURES.md`](../FEATURES.md)：全部功能点与范围（MVP / V2 / 后续）
 - [`docs/VISION.md`](VISION.md)：问题、洞察、目标用户、路线图、已定决策
 - [`docs/DESIGN.md`](DESIGN.md)：内部设计、任务状态机、调度、监督
+- [`docs/benchmarks.md`](benchmarks.md)：启动与任务延迟基准、复现方式与回归观察
+- [`docs/acceptance/p3-cli.md`](acceptance/p3-cli.md)：P3 CLI 产品化验收清单
 - [`tests/e2e/README.md`](../tests/e2e/README.md)：e2e 测试边界与规则
 - [`AGENTS.md`](../AGENTS.md)：开发方法论与协作约定
 - [`docs/coordinator/README.md`](coordinator/README.md)：多节点并行开发时的协调手册

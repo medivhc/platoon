@@ -5,6 +5,8 @@ from __future__ import annotations
 import shlex
 import shutil
 import subprocess
+from collections.abc import Iterable, Sequence
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -12,6 +14,9 @@ from typing import Any
 from .errors import ERR_FILE_NOT_FOUND, ERR_OUTSIDE_WORKSPACE, PlatoonError
 
 _TEST_TIMEOUT_S = 120
+# worktree 创建是外部 git 子进程，按角色并行能把启动时间从“角色数 × 单次 git”压到
+# 接近“一次 git”的量级。上限避免大组织一次拉起过多进程。
+_MAX_WORKTREE_WORKERS = 8
 
 
 @dataclass
@@ -89,15 +94,48 @@ class WorkspaceManager:
 
     def create(self, org: str, agent: str) -> Workspace:
         self.root.mkdir(parents=True, exist_ok=True)
-        path = self.root / f"{_safe(org)}-{_safe(agent)}"
+        workspace = self._add(self.root / f"{_safe(org)}-{_safe(agent)}")
+        self._created.append(workspace.root)
+        return workspace
+
+    def create_all(self, org: str, agents: Sequence[str]) -> dict[str, Workspace]:
+        """并行创建全部 agent 的 worktree，并按传入顺序返回。
+
+        启动阶段还没有调度线程，worktree 之间互不依赖；并发只影响创建耗时，不影响
+        角色顺序、任务 ID 或事件顺序。任一创建失败时清理本次尝试过的全部路径，
+        与 DESIGN 第 14.1 节“启动失败不留下 worktree”一致。
+        """
+        self.root.mkdir(parents=True, exist_ok=True)
+        paths = {agent: self.root / f"{_safe(org)}-{_safe(agent)}" for agent in agents}
+        if not paths:
+            return {}
+
+        workers = min(len(paths), _MAX_WORKTREE_WORKERS)
+        with ThreadPoolExecutor(max_workers=workers, thread_name_prefix="platoon-worktree") as pool:
+            futures = {agent: pool.submit(self._add, path) for agent, path in paths.items()}
+            try:
+                created = {agent: futures[agent].result() for agent in paths}
+            except BaseException:
+                self._remove_paths(paths.values())
+                raise
+
+        self._created.extend(created[agent].root for agent in paths)
+        return created
+
+    def _add(self, path: Path) -> Workspace:
         if path.exists():
             _git(self.repo, "worktree", "remove", "--force", str(path), check=False)
             shutil.rmtree(path, ignore_errors=True)
         _git(self.repo, "worktree", "add", "--detach", str(path), self._base_sha)
-        self._created.append(path)
         workspace = Workspace(root=path, base_sha=self._base_sha, test_command="")
         workspace._manager = self  # type: ignore[attr-defined]
         return workspace
+
+    def _remove_paths(self, paths: Iterable[Path]) -> None:
+        for path in paths:
+            _git(self.repo, "worktree", "remove", "--force", str(path), check=False)
+            shutil.rmtree(path, ignore_errors=True)
+        _git(self.repo, "worktree", "prune", check=False)
 
     def remove(self, workspace: Workspace) -> None:
         path = Path(workspace.root)

@@ -9,15 +9,17 @@ import sys
 import time
 from collections import deque
 from pathlib import Path
-from typing import Any
-
-import yaml
+from typing import TYPE_CHECKING, Any
 
 from . import __version__
-from .api import launch, load_recording
 from .errors import ACTION_NAMES, TASK_STATES, PlatoonError
-from .org import Org
-from .spec import load_spec
+
+if TYPE_CHECKING:
+    from .org import Org
+
+# 启动路径优化：``platoon --version`` / ``--help`` / ``validate`` 不应为一个版本号
+# 拉起整套 org、agent、LLM 与 YAML 实现。重模块（api/org/spec/yaml）改为在真正执行
+# 命令时再导入，模块加载阶段只保留 argparse 与错误常量。
 
 _TERMINAL = {"succeeded", "failed", "cancelled"}
 
@@ -49,7 +51,7 @@ def main(argv: list[str] | None = None) -> int:
     except PlatoonError as exc:
         _print_error(exc.code, exc.reason or str(exc))
         return 2
-    except (OSError, ValueError, yaml.YAMLError) as exc:
+    except (OSError, ValueError) as exc:
         _print_error("cli_error", str(exc))
         return 1
     return 1
@@ -84,6 +86,8 @@ def _build_parser() -> argparse.ArgumentParser:
 
 
 def _cmd_validate(args: argparse.Namespace) -> int:
+    from .spec import load_spec
+
     spec = load_spec(args.spec)
     summary = {
         "org": spec.name,
@@ -96,6 +100,8 @@ def _cmd_validate(args: argparse.Namespace) -> int:
 
 
 def _cmd_run(args: argparse.Namespace) -> int:
+    from .api import launch
+
     scripts = _load_scripts(args.script) if args.script is not None else {}
     model = ScriptedFileModel(scripts)
     args.record_dir.mkdir(parents=True, exist_ok=True)
@@ -232,6 +238,8 @@ def _dispatch(org: Org, line: str, *, as_json: bool) -> bool:
             path = org.export_recording(Path(_need(rest, "export <path>")))
             print(f"recording: {path}", file=sys.stderr)
         elif command == "recording":
+            from .api import load_recording
+
             _emit(load_recording(Path(_need(rest, "recording <path>"))), as_json)
         else:
             _print_error("cli_error", f"未知命令 {command}，输入 help 查看命令")
@@ -267,7 +275,12 @@ def _parse_submit(tokens: list[str]) -> tuple[str, str, str]:
 
 
 def _load_scripts(path: Path) -> dict[str, list[dict[str, Any]]]:
-    data = yaml.safe_load(path.read_text(encoding="utf-8"))
+    import yaml
+
+    try:
+        data = yaml.safe_load(path.read_text(encoding="utf-8"))
+    except yaml.YAMLError as exc:
+        raise ValueError(str(exc)) from exc
     if isinstance(data, dict) and isinstance(data.get("roles"), dict):
         data = data["roles"]
     if not isinstance(data, dict):
@@ -302,6 +315,8 @@ def _emit(value: Any, as_json: bool) -> None:
     if as_json:
         print(json.dumps(value, ensure_ascii=False, indent=2, default=str))
     elif isinstance(value, (dict, list)):
+        import yaml
+
         print(yaml.safe_dump(value, allow_unicode=True, sort_keys=False).rstrip())
     else:
         print(value)

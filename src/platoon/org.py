@@ -99,6 +99,9 @@ class Org:
         self.agents_by_name = {}
         self._started = False
         self._stopped = False
+        # 每个任务只在其 revision 变化时重新生成快照；长会话/大量历史任务下，避免
+        # 每条事件都深拷贝全部任务造成 O(任务数) 的重复开销。
+        self._task_snapshots: dict[str, tuple[int, dict[str, Any]]] = {}
         self._snapshot: dict[str, Any] = {
             "agents": {},
             "tree": {"name": HUMAN, "children": []},
@@ -249,7 +252,7 @@ class Org:
                 "name": HUMAN,
                 "children": [self._tree_node(name) for name in self.spec.top_level_roles()],
             },
-            "tasks": {task.id: task.snapshot() for task in all_tasks},
+            "tasks": {task.id: self._task_snapshot(task) for task in all_tasks},
             "knowledge": self.kb.snapshot(),
             "received": self.bus.received_all(),
             "budget": {
@@ -259,6 +262,14 @@ class Org:
             "supervisor": self.supervisor_impl.snapshot(all_tasks),
             "violations": {name: self.supervisor_impl.violations(name) for name in self.spec.roles},
         }
+
+    def _task_snapshot(self, task: Any) -> dict[str, Any]:
+        cached = self._task_snapshots.get(task.id)
+        if cached is not None and cached[0] == task.revision:
+            return cached[1]
+        snapshot = task.snapshot()
+        self._task_snapshots[task.id] = (task.revision, snapshot)
+        return snapshot
 
     def _recompute_agent_states(self) -> None:
         tasks = self.tasks.all_tasks()
@@ -273,22 +284,20 @@ class Org:
             for pattern in role.subscribe:
                 self.bus.subscribe(name, pattern)
 
-        for name, role in self.spec.roles.items():
-            workspace = None
-            if self.workspaces is not None and self.spec.workspace is not None:
-                try:
-                    workspace = self.workspaces.create(self.spec.name, name)
-                except BaseException:
-                    self.workspaces.cleanup()
-                    raise
+        workspaces: dict[str, Any] = {}
+        if self.workspaces is not None and self.spec.workspace is not None:
+            workspaces = self.workspaces.create_all(self.spec.name, list(self.spec.roles))
+            for workspace in workspaces.values():
                 workspace.test_command = self.spec.workspace.test
+
+        for name, role in self.spec.roles.items():
             self.agents_by_name[name] = AgentRunner(
                 name=name,
                 role=role,
                 model=self.model,
                 llm=self.llm,
                 budget=self.budgets,
-                workspace=workspace,
+                workspace=workspaces.get(name),
                 clock=self.clock,
                 supervisor=self.supervisor_impl,
                 recorder=self.recorder,

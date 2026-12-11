@@ -47,6 +47,9 @@ class Scheduler:
         self._timers_lock = threading.Lock()
         self._timer_seq = 0
         self._stop_event = threading.Event()
+        # 新命令/事件/定时器到达时唤醒空闲中的调度线程，避免固定 5ms 轮询把单轮延迟
+        # 抬高一个数量级；事件顺序仍由队列 FIFO 决定。
+        self._wake_event = threading.Event()
         self._thread: threading.Thread | None = None
         self._error: BaseException | None = None
         self.event_handler: Callable[[Any], None] | None = None
@@ -56,11 +59,13 @@ class Scheduler:
         if self._thread is not None:
             return
         self._stop_event.clear()
+        self._wake_event.clear()
         self._thread = threading.Thread(target=self._run, name="platoon-scheduler", daemon=True)
         self._thread.start()
 
     def stop(self, *, timeout: float = 1.0) -> None:
         self._stop_event.set()
+        self._wake_event.set()
         thread = self._thread
         if thread is None:
             return
@@ -77,15 +82,18 @@ class Scheduler:
             return command()
         future: Future[T] = Future()
         self._commands.put(PendingCommand(command, future))
+        self._wake_event.set()
         return future.result()
 
     def post_event(self, event: Any) -> None:
         self._events.put(event)
+        self._wake_event.set()
 
     def post_timer(self, deadline: float, callback: Callable[[], None]) -> None:
         with self._timers_lock:
             self._timer_seq += 1
             heapq.heappush(self._timers, (deadline, self._timer_seq, callback))
+        self._wake_event.set()
 
     def is_running(self) -> bool:
         return self._thread is not None and self._thread.is_alive()
@@ -112,7 +120,8 @@ class Scheduler:
                 if self.tick_handler is not None:
                     self.tick_handler()
                 if not did_work:
-                    self._stop_event.wait(self._idle_wait_s)
+                    self._wake_event.wait(self._idle_wait_s)
+                    self._wake_event.clear()
         except BaseException as exc:  # pragma: no cover - 防御性兜底
             self._error = exc
             self._fail_pending(exc)

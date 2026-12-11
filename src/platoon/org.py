@@ -376,13 +376,20 @@ class Org:
                 replay=self.replay,
             )
 
-    def _submit(self, goal: str, acceptance: str, to: str) -> str:
+    def _record_human_action(self, action: str, payload: Any) -> None:
+        """记录人类操作在输入序列中的位置，并推进输入序号。"""
         self.recorder.record_human_action(
-            action="submit",
-            payload={"goal": goal, "acceptance": acceptance, "to": to},
+            action=action,
+            payload=payload,
             after_seq=self.recorder.current_seq(),
         )
         self.recorder.next_input_seq()
+
+    def _submit(self, goal: str, acceptance: str, to: str) -> str:
+        self._record_human_action(
+            "submit",
+            {"goal": goal, "acceptance": acceptance, "to": to},
+        )
         task = self.tasks.create(
             task_id=self.ids.next_task(),
             issuer=HUMAN,
@@ -395,23 +402,16 @@ class Org:
         return task.id
 
     def _cancel(self, task_id: str) -> None:
-        self.recorder.record_human_action(
-            action="cancel",
-            payload={"task": task_id},
-            after_seq=self.recorder.current_seq(),
-        )
-        self.recorder.next_input_seq()
+        self._record_human_action("cancel", {"task": task_id})
         for task in self.tasks.cancel(task_id):
             self._notify(task.assignee, task.observation("task_cancelled"))
         self._publish_snapshot()
 
     def _takeover(self, task_id: str, decision: str, payload: Any) -> None:
-        self.recorder.record_human_action(
-            action="takeover",
-            payload={"task": task_id, "decision": decision, "payload": payload},
-            after_seq=self.recorder.current_seq(),
+        self._record_human_action(
+            "takeover",
+            {"task": task_id, "decision": decision, "payload": payload},
         )
-        self.recorder.next_input_seq()
         task = self.tasks.get(task_id)
         if task.state in TERMINAL_TASK_STATES:
             raise PlatoonError(ERR_TASK_ALREADY_ENDED, reason=f"任务 {task_id} 已结束")
@@ -433,24 +433,15 @@ class Org:
         self._publish_snapshot()
 
     def _publish(self, channel: str, body: Any) -> None:
-        self.recorder.record_human_action(
-            action="publish",
-            payload={"channel": channel, "body": body},
-            after_seq=self.recorder.current_seq(),
-        )
-        self.recorder.next_input_seq()
+        self._record_human_action("publish", {"channel": channel, "body": body})
         self.bus.publish(channel, body)
         self._publish_snapshot()
 
     def _stop(self) -> None:
         if self._stopped:
             return
-        self.recorder.record_human_action(
-            action="stop",
-            payload={},
-            after_seq=self.recorder.current_seq(),
-        )
-        self.recorder.next_input_seq()
+        self._record_human_action("stop", {})
+        # non_terminal() 是取消前快照；父任务先取消会连带把子任务置为终态，这里跳过它们。
         for task in list(self.tasks.non_terminal()):
             if task.state in TERMINAL_TASK_STATES:
                 continue

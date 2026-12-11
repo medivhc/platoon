@@ -37,13 +37,6 @@ class ModelCall:
     messages: list[dict[str, str]] | None = None
 
 
-@dataclass
-class HumanAction:
-    action: str
-    payload: Any
-    after_seq: int
-
-
 class Recorder:
     """只由调度线程写入，导出时取得一致快照。"""
 

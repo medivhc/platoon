@@ -26,6 +26,8 @@ tools/check_trace.py    检查每个 [MVP] 功能点都有测试引用
 2. 每个用例标注功能点：`@pytest.mark.feature("F-TASK-005")`，并标 `@pytest.mark.mvp` 或 `@pytest.mark.later`。
 3. 用例名写行为，不写实现：`test_rejected_result_is_redone_with_reason`。
 4. 时间相关阈值通过 `spec.with_supervision(...)` 压短，不在用例里 `sleep` 固定时长，统一用 `wait_*` 轮询。
+5. 回放类用例通过 `api.replay()` 返回的 `OrgHandle` 查询结果，再用 `export_recording()` +
+   `api.load_recording()` 校验人类操作位置；不要直接读实现内部状态。
 
 ## 运行
 

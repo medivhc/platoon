@@ -16,6 +16,7 @@ from tests.e2e.harness import (
     ERR_OUTSIDE_WORKSPACE,
     REASON_BUDGET_EXHAUSTED,
     REASON_INVALID_OUTPUT,
+    REASON_MODEL_UNAVAILABLE,
     expect_error,
     garbage,
     reply,
@@ -66,6 +67,40 @@ def test_F_AGENT_001_b_unavailable_model_fails_launch(dev_on_llm, api, model, ll
     assert DEV_MODEL in str(err.reason)
     assert model.calls == []
     assert llm.requests == []  # 没有换用其他模型去调用
+
+
+@pytest.mark.feature("F-AGENT-001")
+def test_F_AGENT_001_c_runtime_model_failure_fails_the_task_and_keeps_the_org_alive(
+    dev_on_llm, api, launch, model, llm, tmp_path
+):
+    """启动检查通过后模型才不可用：当前任务失败并通知发起方，组织仍可继续接受任务。"""
+    org = launch()
+    llm.unavailable(DEV_MODEL)  # 启动检查已经通过，模拟运行期服务中断
+
+    _, child = delegate_to_dev(org, model)
+    failed = org.wait_task(child["id"], "failed")
+    assert failed["failure_reason"] == REASON_MODEL_UNAVAILABLE
+    wait_until(
+        lambda: [
+            o
+            for o in model.observations("pm", "task_failed")
+            if o["task"]["failure_reason"] == REASON_MODEL_UNAVAILABLE
+        ],
+        lambda o: len(o) == 1,
+        what="pm 收到运行期模型故障通知",
+    )
+
+    # 故障也要进入录制，便于事后审计与回放定位。
+    path = org.export_recording(tmp_path / "model-failure.rec")
+    calls = api.load_recording(path)["model_calls"]
+    assert any(
+        call["role"] == "dev" and call["turn"] is None and "model_unavailable" in str(call.get("text"))
+        for call in calls
+    )
+
+    # 调度线程没有被故障带走：组织仍能接受并查询新任务。
+    second = org.submit("第二个目标", "-", to="pm")
+    assert org.task(second)["state"] in {"accepted", "running"}
 
 
 # ---------------------------------------------------------- AGENT-003 ----

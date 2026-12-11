@@ -3,14 +3,16 @@
 本清单验收分支 `p9-launch-pack`（基线 `main@7c6e93f`）的产品视角发布包：单命令脚本、
 随包示例录制、5 分钟快速上手与用户视角验收用例。
 
-> 验收环境：Linux x86_64、Python 3.13.7、pyyaml 6.x。
+> 验收环境：Linux x86_64、Python 3.11.13 / 3.12.11 / 3.13.7、pyyaml 6.x。
 > 命令在仓库根目录执行；未安装时也可以用 `PYTHONPATH=src python3 -m platoon`。
 
 ## 1. 发布门槛
 
 | 门槛 | 命令 | 结果 |
 | --- | --- | --- |
-| 测试 | `PLATOON_PENDING=xfail pytest tests/ -q` | `130 passed, 1 skipped` |
+| 测试（Python 3.11） | `PLATOON_PENDING=xfail pytest tests/ -q` | `130 passed, 1 skipped` |
+| 测试（Python 3.12） | `PLATOON_PENDING=xfail pytest tests/ -q` | `130 passed, 1 skipped` |
+| 测试（Python 3.13） | `PLATOON_PENDING=xfail pytest tests/ -q` | `130 passed, 1 skipped` |
 | 测试（本地模式） | `pytest tests/ -q` | `130 passed, 1 skipped` |
 | Lint | `ruff check .` | `All checks passed!` |
 | 格式 | `ruff format --check .` | `95 files already formatted` |

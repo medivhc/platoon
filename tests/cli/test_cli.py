@@ -82,6 +82,13 @@ def test_version_prints_the_declared_version(tmp_path: Path) -> None:
     assert data["project"]["version"] in result.stdout
 
 
+def test_version_prints_the_declared_version(tmp_path: Path) -> None:
+    data = tomllib.loads((REPO / "pyproject.toml").read_text(encoding="utf-8"))
+    result = _run(["--version"], cwd=tmp_path)
+    assert result.returncode == 0, result.stderr
+    assert data["project"]["version"] in result.stdout
+
+
 def test_validate_accepts_a_good_spec(tmp_path: Path) -> None:
     spec = _write(tmp_path / "org.yaml", SPEC)
     result = _run(["validate", str(spec)], cwd=tmp_path)

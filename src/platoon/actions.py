@@ -33,16 +33,44 @@ class ActionContext:
     ids: Ids
     tool_names: frozenset[str]
     notify: Notify
+    subordinates: frozenset[str] = frozenset()
 
 
 class ActionExecutor:
     """把一回合转换成 ``action_result``，并把副作用收口在任务/知识/预算中。"""
 
     def execute(self, turn: Mapping[str, Any], context: ActionContext) -> ActionResult:
-        raise NotImplementedError("ActionExecutor.execute 尚未实现")
+        action = turn.get("action")
+        if action == "delegate":
+            return self._delegate(turn, context)
+        raise NotImplementedError(f"动作 {action!r} 尚未实现")
 
     def _delegate(self, turn: Mapping[str, Any], context: ActionContext) -> ActionResult:
-        raise NotImplementedError("ActionExecutor._delegate 尚未实现")
+        parent = context.task
+        target = turn.get("to")
+        if parent is None:
+            raise NotImplementedError("没有当前任务时的委派尚未实现")
+        if target not in context.subordinates:
+            # 非直接下级的错误返回属于 W-13；在此之前保持显式未实现。
+            raise NotImplementedError("非直接下级委派的错误处理尚未实现")
+
+        child = context.tasks.create(
+            task_id=context.ids.next_task(),
+            issuer=context.actor,
+            assignee=str(target),
+            goal=str(turn.get("goal", "")),
+            acceptance=str(turn.get("acceptance", "")),
+            parent=parent.id,
+        )
+        context.tasks.add_child(parent.id, child.id)
+        context.notify(child.assignee, child.observation("task_assigned"))
+        return {
+            "event": "action_result",
+            "action": "delegate",
+            "ok": True,
+            "result": {"task": child.snapshot()},
+            "error": None,
+        }
 
     def _report(self, turn: Mapping[str, Any], context: ActionContext) -> ActionResult:
         raise NotImplementedError("ActionExecutor._report 尚未实现")
@@ -76,4 +104,4 @@ class ActionExecutor:
 
 
 def execute_action(turn: Mapping[str, Any], context: ActionContext) -> ActionResult:
-    raise NotImplementedError("execute_action 尚未实现")
+    return ActionExecutor().execute(turn, context)

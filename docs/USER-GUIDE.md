@@ -70,8 +70,8 @@ python tools/check_trace.py              # 可追溯性：每个 [MVP] 功能点
 在当前分支上的预期结果（与本指南编写时一致）：
 
 ```text
-106 passed, 1 skipped                   # 不设置 PLATOON_PENDING
-106 passed, 1 skipped                   # PLATOON_PENDING=xfail
+117 passed, 1 skipped                   # 不设置 PLATOON_PENDING
+117 passed, 1 skipped                   # PLATOON_PENDING=xfail
 功能点 64 个，其中 MVP 32 个；已有测试覆盖的 MVP：32/32
 ```
 
@@ -216,7 +216,9 @@ finally:
 > 任务快照里的 `result` 在"带工作区"场景会包含可 `git apply` 的统一 diff（`change` 字段）。
 
 `platoon.api.replay(path, model=...)` 同步返回一个已到达录制终点的 `Org`；`model` 只用于证明
-回放没有调用模型。录制非法抛 `invalid_recording`，重放结果与录制分叉抛 `replay_diverged`。
+回放没有调用模型。读取时会校验版本、列表、任务状态词表以及人类操作的动作与必需字段；未知动作、
+字段缺失或类型错误在开始回放前以 `invalid_recording` 拒绝。人类操作的 `after_seq` 越过录制终点时
+立即以 `replay_diverged` 报告，不会等待超时；其它重放结果与录制分叉同样抛 `replay_diverged`。
 
 ### 6.3 命令行（CLI）
 
@@ -245,8 +247,9 @@ platoon replay run.json --task t1
 - `--submit` 需要配合 `--to`；参数错误会在启动组织之前失败，不会留下录制目录或工作副本。
 - `--wait` 是等待秒数（默认 5 秒），`--wait-state` 可重复指定要等待的状态。
 - `--json` 让结果以 JSON 输出，便于脚本消费；`--export` 在退出前导出录制。
-- `replay` 不需要 `--script` 或模型对象：它按录制中的模型回合和人类操作位置重放，并自动比对
-  任务状态事件。输出中的 `verified: true` 表示校验通过；不一致时以 `replay_diverged` 失败。
+- `replay` 不需要 `--script` 或模型对象：它按录制中的模型回合和人类操作位置（提交、取消、接管、
+  发布、停止）重放，并自动比对任务状态事件。输出中的 `verified: true` 表示校验通过；
+  不一致时以 `replay_diverged` 失败；录制结构或人类操作非法时以 `invalid_recording` 失败。
 - 交互式 shell 提供 `agents`、`tree`、`tasks`、`task <id>`、`submit`、`cancel`、`takeover`、
   `publish`、`received`、`kb`、`budget`、`supervisor`、`violations`、`export`、`recording`、`stop`。
   输入 `help` 查看完整列表；从管道读取命令时同样可用。
@@ -451,8 +454,8 @@ python tools/check_trace.py      # 确认你引用的功能点 ID 真实存在
 
 ## 10. 当前能力边界
 
-下表是当前 `p3-product-loop` 分支（基于 `main`）的真实状态。完整测试全绿：
-**106 passed / 1 skipped**（不设置 `PLATOON_PENDING` 也全绿，没有 xfailed）。
+下表是 `main`（阶段二已合入）的真实状态。完整测试全绿：
+**117 passed / 1 skipped**（不设置 `PLATOON_PENDING` 也全绿，没有 xfailed）。
 
 ### 已实现
 

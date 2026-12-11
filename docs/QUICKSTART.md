@@ -1,0 +1,222 @@
+# 5 分钟快速上手
+
+目标：从仓库根目录出发，用**一条命令**跑完一次「人类下发目标 → PM 拆解 → 开发/测试交付 →
+PM 验收 → 交回人类」，再回放同一份录制、取消一个任务、看清错误路径并清理现场。
+
+全程不需要真实大模型、API key 或外部服务；demo 使用确定性的 scripted 模型。
+
+---
+
+## 0. 准备
+
+- Python **3.11 或更高**
+- `git`
+- 当前目录是 Platoon 仓库根目录
+
+```bash
+python3 --version        # 应显示 3.11+
+```
+
+如果 `python3` 版本过低，请先安装 3.11+，或用 pyenv 等工具切换。
+
+---
+
+## 1. 安装（约 1 分钟）
+
+```bash
+python3 -m venv .venv
+source .venv/bin/activate          # Windows: .venv\Scripts\activate
+python -m pip install -e .
+platoon --version
+# platoon 0.0.1
+```
+
+没有安装也可以用 `PYTHONPATH=src python3 -m platoon ...` 代替 `platoon ...`；`./scripts/` 下的
+命令会自动选择可用解释器，必要时才在仓库内创建 `.venv`。
+
+---
+
+## 2. 一条命令跑完 demo（约 30 秒）
+
+```bash
+./scripts/demo.sh
+```
+
+你会先看到根任务快照：
+
+```json
+{
+  "id": "t1",
+  "state": "succeeded",
+  "issuer": "human",
+  "assignee": "pm",
+  "goal": "交付登录功能",
+  "acceptance": "可以登录",
+  "result": {"artifact": "release-1"},
+  "failure_reason": null,
+  "rejections": 0,
+  "children": ["t2", "t3"]
+}
+```
+
+随后脚本立即回放刚生成的录制：
+
+```text
+org: demo
+verified: true
+model_calls: 10
+tasks:
+  t1:
+    state: succeeded
+    ...
+```
+
+看到 `state` 为 `succeeded`、`children` 有两条子任务、回放 `verified: true`，就说明闭环跑通了。
+
+### 刚刚发生了什么
+
+```text
+human
+  └─ t1 交付登录功能（pm）
+       ├─ t2 实现登录接口（dev）  → 交付 login.py
+       └─ t3 回归测试（qa）       → 交付 report.html
+```
+
+1. 人类把 `t1` 交给 `pm`；
+2. `pm` 委派 `t2` 给 `dev`、`t3` 给 `qa`；
+3. `dev` 汇报进度并交付，`qa` 交付测试结果；
+4. `pm` 分别验收 `t2`、`t3`；
+5. `pm` 把最终结果 `release-1` 交回人类，`t1` 直接 `succeeded`。
+
+组织声明在 [`examples/demo/org.yaml`](../examples/demo/org.yaml)，回合脚本在
+[`examples/demo/turns.yaml`](../examples/demo/turns.yaml)。录制写到
+`recordings/demo/run.json`。
+
+---
+
+## 3. 直接回放随发布包提供的录制（约 10 秒）
+
+仓库里已经带了一份同样的示例录制，不先跑组织也能回放：
+
+```bash
+platoon replay examples/demo/run.json --task t1
+```
+
+回放不调用模型，只按录制中的模型回合和人类操作位置重建运行；输出 `verified: true` 表示
+任务状态事件与人类操作位置都和录制一致。
+
+---
+
+## 4. 启动交互式组织（可选，约 1 分钟）
+
+```bash
+./scripts/launch.sh
+```
+
+默认打开 `examples/demo/org.yaml`。在提示符下可以输入：
+
+```text
+agents
+tree
+tasks
+budget
+supervisor
+help
+quit
+```
+
+也可以用管道喂命令，适合脚本化演示：
+
+```bash
+printf 'agents\ntree\nquit\n' | ./scripts/launch.sh
+```
+
+`launch.sh` 会把参数原样传给 `platoon run`，例如换一份组织声明或回合脚本：
+
+```bash
+./scripts/launch.sh examples/demo/org.yaml --script examples/demo/turns.yaml
+```
+
+---
+
+## 5. 真实用户路径：下发 → 取消 → 回放
+
+取消路径需要组织里有任务停在运行中，所以用一个只等待的 dev 角色演示：
+
+```bash
+cat > /tmp/cancel-org.yaml <<'YAML'
+org: cancel-demo
+roles:
+  dev:
+    reports_to: null
+    budget: 10000
+    model: scripted
+YAML
+cat > /tmp/cancel-turns.yaml <<'YAML'
+dev:
+  - {action: wait}
+YAML
+
+printf 'submit --to dev --acceptance 能运行 实现登录\ncancel t1\nexport /tmp/cancelled.json\nquit\n' \
+  | ./scripts/launch.sh /tmp/cancel-org.yaml \
+      --script /tmp/cancel-turns.yaml \
+      --record-dir /tmp/cancel-recordings --json
+
+platoon replay /tmp/cancelled.json --task t1
+```
+
+`cancel` 之后任务进入 `cancelled`；回放该录制应看到 `verified: true` 且 `t1` 仍为 `cancelled`。
+
+同样的路径由发布包验收用例用真实 CLI 子进程守护：
+
+```bash
+pytest tests/acceptance/test_user_journey.py::test_user_can_launch_send_cancel_and_replay -q
+```
+
+---
+
+## 6. 错误路径也应该清楚
+
+```bash
+platoon validate /tmp/does-not-exist.yaml
+# invalid_org_spec: ...（退出码 2，没有 traceback）
+
+platoon replay /tmp/broken.json
+# invalid_recording: ...（退出码 2，没有 traceback）
+```
+
+错误码与退出码约定见[用户指南第 6.3 节](USER-GUIDE.md#63-命令行cli)。
+
+---
+
+## 7. 清理现场
+
+```bash
+./scripts/clean.sh          # 删除 recordings、构建产物和各种缓存，保留 .venv
+./scripts/clean.sh --all    # 连 .venv 一起删
+```
+
+---
+
+## 8. 5 分钟检查清单
+
+- [ ] `platoon --version` 能输出版本
+- [ ] `./scripts/demo.sh` 退出码为 0
+- [ ] 根任务 `t1` 为 `succeeded`，`children` 为 `["t2", "t3"]`
+- [ ] `recordings/demo/run.json` 含 `messages`、`task_events`、`model_calls`、`human_actions`
+- [ ] `platoon replay examples/demo/run.json --task t1` 输出 `verified: true`
+- [ ] `./scripts/launch.sh` 能进入交互式 shell 并执行 `agents` / `quit`
+- [ ] 非法声明和损坏录制都返回稳定错误码，不打印 traceback
+- [ ] `./scripts/clean.sh` 能删掉 `recordings/`，但保留 `.venv`
+
+---
+
+## 9. 下一步
+
+- 想改组织、加角色、配预算或工作区：看[用户指南](USER-GUIDE.md)。
+- 想理解内部怎么跑起来：看[设计文档](DESIGN.md)。
+- 想写自己的 scripted 回合或 e2e 用例：看 [`tests/e2e/README.md`](../tests/e2e/README.md)。
+- 想跑发布前的用户视角验收：看 [`tests/acceptance/README.md`](../tests/acceptance/README.md)。
+
+> 当前 CLI 只内置 scripted 模型。接入真实模型需要实现 `LLMProvider` 并通过 Python API 传入，
+> 见[用户指南第 10 节](USER-GUIDE.md#10-当前能力边界)。

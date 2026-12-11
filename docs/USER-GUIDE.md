@@ -1,8 +1,8 @@
 # Platoon 用户指南
 
-本指南面向第一次使用 Platoon 的开发者，说明如何安装、启动、下发任务、定义组织，以及当前版本实际能做什么、还不能做什么。
+本指南面向第一次使用 Platoon 的开发者，说明如何安装、启动、下发任务、定义组织，以及当前版本实际能做什么、还不能做什么。只想先跑起来，直接看[5 分钟快速上手](QUICKSTART.md)。
 
-> 重要：本文只描述**当前代码的真实行为**。MVP 的 32 个功能点已全部实现并有测试覆盖；阶段二补齐了 CLI 回放、回放一致性校验和运行期错误恢复；阶段三补上回放对比（`platoon compare`）。真实模型适配器、Zenoh 通信层等面向完整产品的能力列在[第 10 节](#10-当前能力边界)。
+> 重要：本文只描述**当前代码的真实行为**。MVP 的 32 个功能点已全部实现并有测试覆盖；阶段二补齐了 CLI 回放、回放一致性校验和运行期错误恢复；阶段三补上回放对比（`platoon compare`）；阶段四补上发布脚本、示例回放与用户视角验收。真实模型适配器、Zenoh 通信层等面向完整产品的能力列在[第 10 节](#10-当前能力边界)。
 
 ---
 
@@ -70,8 +70,8 @@ python tools/check_trace.py              # 可追溯性：每个 [MVP] 功能点
 在当前分支上的预期结果（与本指南编写时一致）：
 
 ```text
-125 passed, 1 skipped                   # 不设置 PLATOON_PENDING
-125 passed, 1 skipped                   # PLATOON_PENDING=xfail
+130 passed, 1 skipped                   # 不设置 PLATOON_PENDING
+130 passed, 1 skipped                   # PLATOON_PENDING=xfail
 功能点 64 个，其中 MVP 32 个；已有测试覆盖的 MVP：32/32
 ```
 
@@ -229,6 +229,8 @@ finally:
 ### 6.3 命令行（CLI）
 
 安装后（`pip install -e .`）可以直接使用 `platoon`；未安装时也可以用 `python -m platoon`。
+仓库根目录还提供发布脚本：`./scripts/launch.sh`（启动）、`./scripts/demo.sh`（跑 demo 并回放）、
+`./scripts/clean.sh`（清理），详见[5 分钟快速上手](QUICKSTART.md)。
 
 ```bash
 # 校验组织声明
@@ -474,8 +476,8 @@ python tools/check_trace.py      # 确认你引用的功能点 ID 真实存在
 
 ## 10. 当前能力边界
 
-下表是阶段三分支的真实状态。完整测试全绿：
-**125 passed / 1 skipped**（不设置 `PLATOON_PENDING` 也全绿，没有 xfailed）。
+下表是阶段四分支的真实状态。完整测试全绿：
+**130 passed / 1 skipped**（不设置 `PLATOON_PENDING` 也全绿，没有 xfailed）。
 
 ### 已实现
 

@@ -10,7 +10,13 @@ from .agent import AgentRunner
 from .budget import BudgetBook
 from .bus import ChannelBus
 from .clock import Clock, RealClock
-from .errors import ERR_UNKNOWN_AGENT, ERR_UNKNOWN_TASK, PlatoonError
+from .errors import (
+    ERR_UNKNOWN_AGENT,
+    ERR_UNKNOWN_TASK,
+    REASON_ORG_STOPPED,
+    TERMINAL_TASK_STATES,
+    PlatoonError,
+)
 from .ids import Ids
 from .kb import KnowledgeBase
 from .llm import LLMProvider
@@ -63,6 +69,7 @@ class Org:
         self.tasks = TaskTable()
         self.agents_by_name = {}
         self._started = False
+        self._stopped = False
         self._snapshot: dict[str, Any] = {
             "agents": {},
             "tree": {"name": HUMAN, "children": []},
@@ -86,8 +93,10 @@ class Org:
         return copy.deepcopy(self._snapshot["tree"])
 
     def stop(self) -> None:
+        if self._stopped:
+            return
+        self.scheduler.call(self._stop)
         self.scheduler.stop()
-        raise NotImplementedError("Org.stop 尚未实现")
 
     # ---- 任务 ----------------------------------------------------------
     def submit(self, goal: str, acceptance: str, to: str) -> str:
@@ -102,7 +111,7 @@ class Org:
             raise PlatoonError(ERR_UNKNOWN_TASK, reason=f"未定义任务 {task_id}") from None
 
     def cancel(self, task_id: str) -> None:
-        raise NotImplementedError("Org.cancel 尚未实现")
+        self.scheduler.call(lambda: self._cancel(task_id))
 
     # ---- 监督与人工接管 ------------------------------------------------
     def supervisor(self) -> dict[str, Any]:
@@ -198,6 +207,24 @@ class Org:
         self._notify(to, task.observation("task_assigned"))
         self._publish_snapshot()
         return task.id
+
+    def _cancel(self, task_id: str) -> None:
+        for task in self.tasks.cancel(task_id):
+            self._notify(task.assignee, task.observation("task_cancelled"))
+        self._publish_snapshot()
+
+    def _stop(self) -> None:
+        if self._stopped:
+            return
+        for task in self.tasks.non_terminal():
+            if task.state in TERMINAL_TASK_STATES:
+                continue
+            for cancelled in self.tasks.cancel(task.id, reason=REASON_ORG_STOPPED):
+                self._notify(cancelled.assignee, cancelled.observation("task_cancelled"))
+        for runner in self.agents_by_name.values():
+            runner.set_state("exited")
+        self._stopped = True
+        self._publish_snapshot()
 
     def _tree_node(self, name: str) -> dict[str, Any]:
         runner = self.agents_by_name[name]

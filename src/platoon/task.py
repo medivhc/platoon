@@ -6,7 +6,13 @@ import copy
 from dataclasses import dataclass, field
 from typing import Any
 
-from .errors import ERR_UNKNOWN_TASK, InvalidTransition, PlatoonError
+from .errors import (
+    ERR_TASK_ALREADY_ENDED,
+    ERR_UNKNOWN_TASK,
+    TERMINAL_TASK_STATES,
+    InvalidTransition,
+    PlatoonError,
+)
 
 _ALLOWED_TRANSITIONS = {
     ("accepted", "running"),
@@ -99,7 +105,7 @@ class TaskTable:
         return list(self._tasks.values())
 
     def non_terminal(self) -> list[Task]:
-        raise NotImplementedError("TaskTable.non_terminal 尚未实现")
+        return [task for task in self._tasks.values() if task.state not in TERMINAL_TASK_STATES]
 
     def transition(self, task_id: str, new_state: str) -> Task:
         task = self.get(task_id)
@@ -135,6 +141,23 @@ class TaskTable:
         task.failure_reason = reason
         task.result = None
         return self.transition(task_id, "failed")
+
+    def cancel(self, task_id: str, *, reason: str | None = None) -> list[Task]:
+        """递归取消任务，返回本次被取消的任务（子任务在前）。"""
+        task = self.get(task_id)
+        if task.state in TERMINAL_TASK_STATES:
+            raise PlatoonError(ERR_TASK_ALREADY_ENDED, reason=f"任务 {task_id} 已结束")
+
+        cancelled: list[Task] = []
+        for child_id in list(task.children):
+            child = self.get(child_id)
+            if child.state not in TERMINAL_TASK_STATES:
+                cancelled.extend(self.cancel(child_id, reason=reason))
+        task.state = "cancelled"
+        task.failure_reason = reason
+        self._record_state(task)
+        cancelled.append(task)
+        return cancelled
 
     def add_child(self, parent_id: str, child_id: str) -> None:
         self.get(parent_id).children.append(child_id)

@@ -48,9 +48,14 @@ def main(argv: list[str] | None = None) -> int:
             return _cmd_validate(args)
         if args.command == "run":
             return _cmd_run(args)
+        if args.command == "replay":
+            return _cmd_replay(args)
     except PlatoonError as exc:
         _print_error(exc.code, exc.reason or str(exc))
         return 2
+    except KeyboardInterrupt:
+        _print_error("interrupted", "已中断")
+        return 130
     except (OSError, ValueError) as exc:
         _print_error("cli_error", str(exc))
         return 1
@@ -82,6 +87,17 @@ def _build_parser() -> argparse.ArgumentParser:
     )
     run.add_argument("--export", type=Path, help="退出前导出录制")
     run.add_argument("--json", action="store_true", help="以 JSON 输出结果")
+
+    replay = sub.add_parser("replay", help="确定性回放一份录制")
+    replay.add_argument("recording", type=Path)
+    replay.add_argument(
+        "--task",
+        dest="task_ids",
+        action="append",
+        metavar="ID",
+        help="只输出指定任务，可重复",
+    )
+    replay.add_argument("--json", action="store_true", help="以 JSON 输出结果")
     return parser
 
 
@@ -102,15 +118,17 @@ def _cmd_validate(args: argparse.Namespace) -> int:
 def _cmd_run(args: argparse.Namespace) -> int:
     from .api import launch
 
+    # 参数错误在启动组织之前失败：否则会先创建 record_dir / worktree 再退出。
+    if args.submit and not args.to:
+        _print_error("cli_error", "--submit 需要同时提供 --to")
+        return 2
+
     scripts = _load_scripts(args.script) if args.script is not None else {}
     model = ScriptedFileModel(scripts)
     args.record_dir.mkdir(parents=True, exist_ok=True)
     org = launch(args.spec, model=model, llm=None, record_dir=args.record_dir)
     try:
         if args.submit:
-            if not args.to:
-                _print_error("cli_error", "--submit 需要同时提供 --to")
-                return 2
             task_id = org.submit(args.submit, args.acceptance, args.to)
             wait_seconds = 5.0 if args.wait is None else args.wait
             states = set(args.wait_states or _TERMINAL)
@@ -125,15 +143,50 @@ def _cmd_run(args: argparse.Namespace) -> int:
 
         if not sys.stdin.isatty():
             code = _repl(org, as_json=args.json)
-            _export_if_requested(org, args)
-            return code
-
-        _print_banner(org)
-        code = _repl(org, as_json=args.json)
+        else:
+            _print_banner(org)
+            code = _repl(org, as_json=args.json)
         _export_if_requested(org, args)
         return code
+    except KeyboardInterrupt:
+        _export_if_requested(org, args)
+        _print_error("interrupted", "已中断，组织已停止")
+        return 130
     finally:
         org.stop()
+
+
+class _ReplayGuard:
+    """回放不应触碰真实模型；一旦被调用就说明回放路径出了问题。"""
+
+    def next_turn(self, role: str, observation: Any) -> Any:
+        raise AssertionError(f"回放不应调用模型：{role}")
+
+
+def _cmd_replay(args: argparse.Namespace) -> int:
+    from .api import load_recording
+    from .api import replay as replay_recording
+
+    recorded = load_recording(args.recording)
+    org: Org | None = None
+    try:
+        org = replay_recording(args.recording, model=_ReplayGuard())
+        tasks = org.tasks_snapshot()
+        selected = {task_id: org.task(task_id) for task_id in args.task_ids} if args.task_ids else tasks
+        _emit(
+            {
+                "recording": str(args.recording),
+                "org": org.spec.name,
+                "verified": True,
+                "model_calls": len(recorded["model_calls"]),
+                "tasks": selected,
+            },
+            args.json,
+        )
+        return 0
+    finally:
+        if org is not None:
+            org.stop()
 
 
 def _export_if_requested(org: Org, args: argparse.Namespace) -> None:

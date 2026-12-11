@@ -48,6 +48,9 @@ ERR_TASK_ALREADY_ENDED = "task_already_ended"
 ERR_INVALID_ORG_SPEC = "invalid_org_spec"
 ERR_MODEL_UNAVAILABLE = "model_unavailable"
 ERR_OUTSIDE_WORKSPACE = "outside_workspace"
+# 阶段二新增：录制损坏与回放分叉。它们是 API/CLI 的稳定错误码，不参与 agent 动作结果。
+ERR_INVALID_RECORDING = "invalid_recording"
+ERR_REPLAY_DIVERGED = "replay_diverged"
 
 # 任务失败或取消的原因代码（task["failure_reason"]）
 REASON_BUDGET_EXHAUSTED = "budget_exhausted"
@@ -55,6 +58,7 @@ REASON_ASSIGNEE_LOST = "assignee_lost"
 REASON_AGENT_SUSPENDED = "agent_suspended"
 REASON_ORG_STOPPED = "org_stopped"
 REASON_INVALID_OUTPUT = "invalid_output"
+REASON_MODEL_UNAVAILABLE = "model_unavailable"
 
 # 内置工具（F-AGENT-006），通过 call_tool 动作使用：
 #   read_file   args={"path"}             → result {"content"}

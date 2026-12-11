@@ -42,6 +42,8 @@ ERR_KB_NOT_OWNER = "kb_not_owner"
 ERR_TOOL_NOT_ALLOWED = "tool_not_allowed"
 ERR_TASK_ALREADY_ENDED = "task_already_ended"
 ERR_OUTSIDE_WORKSPACE = "outside_workspace"
+ERR_INVALID_RECORDING = "invalid_recording"
+ERR_REPLAY_DIVERGED = "replay_diverged"
 
 # 设计第 19 节建议的内部扩展错误码。
 ERR_INVALID_STATE = "invalid_state"
@@ -60,6 +62,8 @@ CONTRACT_ERROR_CODES = frozenset(
         ERR_TOOL_NOT_ALLOWED,
         ERR_TASK_ALREADY_ENDED,
         ERR_OUTSIDE_WORKSPACE,
+        ERR_INVALID_RECORDING,
+        ERR_REPLAY_DIVERGED,
     }
 )
 
@@ -69,6 +73,7 @@ REASON_ASSIGNEE_LOST = "assignee_lost"
 REASON_AGENT_SUSPENDED = "agent_suspended"
 REASON_ORG_STOPPED = "org_stopped"
 REASON_INVALID_OUTPUT = "invalid_output"
+REASON_MODEL_UNAVAILABLE = "model_unavailable"
 
 # ---- 外部可见状态 -------------------------------------------------------
 TASK_STATES = frozenset(

@@ -2,7 +2,7 @@
 
 本指南面向第一次使用 Platoon 的开发者，说明如何安装、启动、下发任务、定义组织，以及当前版本实际能做什么、还不能做什么。
 
-> 重要：本文只描述**当前代码的真实行为**。MVP 的 32 个功能点已全部实现并有测试覆盖；真实模型适配器、Zenoh 通信层等面向完整产品的能力列在[第 10 节](#10-当前能力边界)。
+> 重要：本文只描述**当前代码的真实行为**。MVP 的 32 个功能点已全部实现并有测试覆盖；阶段二补齐了 CLI 回放、回放一致性校验和运行期错误恢复。真实模型适配器、Zenoh 通信层等面向完整产品的能力列在[第 10 节](#10-当前能力边界)。
 
 ---
 
@@ -70,8 +70,8 @@ python tools/check_trace.py              # 可追溯性：每个 [MVP] 功能点
 在当前分支上的预期结果（与本指南编写时一致）：
 
 ```text
-84 passed, 1 skipped                    # 不设置 PLATOON_PENDING
-84 passed, 1 skipped                    # PLATOON_PENDING=xfail
+106 passed, 1 skipped                   # 不设置 PLATOON_PENDING
+106 passed, 1 skipped                   # PLATOON_PENDING=xfail
 功能点 64 个，其中 MVP 32 个；已有测试覆盖的 MVP：32/32
 ```
 
@@ -215,6 +215,9 @@ finally:
 
 > 任务快照里的 `result` 在"带工作区"场景会包含可 `git apply` 的统一 diff（`change` 字段）。
 
+`platoon.api.replay(path, model=...)` 同步返回一个已到达录制终点的 `Org`；`model` 只用于证明
+回放没有调用模型。录制非法抛 `invalid_recording`，重放结果与录制分叉抛 `replay_diverged`。
+
 ### 6.3 命令行（CLI）
 
 安装后（`pip install -e .`）可以直接使用 `platoon`；未安装时也可以用 `python -m platoon`。
@@ -230,14 +233,33 @@ platoon run org.yaml --script demo-turns.yaml --record-dir recordings
 platoon run org.yaml --script demo-turns.yaml \
   --submit "交付登录功能" --acceptance "可以登录" --to pm \
   --wait 5 --export run.json --json
+
+# 不提供模型，直接确定性回放刚才的录制，并校验结果与录制一致
+platoon replay run.json --json
+
+# 只看回放后的某个任务
+platoon replay run.json --task t1
 ```
 
 - `--script`：给 `scripted` 角色预排回合的 YAML/JSON，格式是 `角色名: [回合, ...]`；不提供时所有角色保持 `wait`。
-- `--submit` 需要配合 `--to`；`--wait` 是等待秒数（默认 5 秒），`--wait-state` 可重复指定要等待的状态。
+- `--submit` 需要配合 `--to`；参数错误会在启动组织之前失败，不会留下录制目录或工作副本。
+- `--wait` 是等待秒数（默认 5 秒），`--wait-state` 可重复指定要等待的状态。
 - `--json` 让结果以 JSON 输出，便于脚本消费；`--export` 在退出前导出录制。
+- `replay` 不需要 `--script` 或模型对象：它按录制中的模型回合和人类操作位置重放，并自动比对
+  任务状态事件。输出中的 `verified: true` 表示校验通过；不一致时以 `replay_diverged` 失败。
 - 交互式 shell 提供 `agents`、`tree`、`tasks`、`task <id>`、`submit`、`cancel`、`takeover`、
   `publish`、`received`、`kb`、`budget`、`supervisor`、`violations`、`export`、`recording`、`stop`。
   输入 `help` 查看完整列表；从管道读取命令时同样可用。
+
+CLI 退出码是稳定契约：
+
+| 退出码 | 含义 |
+| --- | --- |
+| `0` | 成功 |
+| `1` | 本地/IO 错误（文件不存在、脚本读取失败等） |
+| `2` | 契约错误（非法声明、模型不可用、录制非法、回放分叉等） |
+| `3` | `--wait` 超时；仍会导出 `--export` 指定的录制 |
+| `130` | 用户中断（`Ctrl-C`）；先导出录制、停止组织再退出 |
 
 非 `scripted` 角色需要模型服务：CLI 目前只内置脚本模型，接入真实模型请用 Python API 传入实现
 `LLMProvider` 的对象。
@@ -328,18 +350,21 @@ Agent 的回合来自模型。当前可执行的动作：
 | `task_already_ended` | 取消已进入终态的任务 |
 | `unknown_agent` | 向未声明角色下发任务 |
 | `unknown_task` | 查询/操作不存在的任务 |
-| `model_unavailable` | 非 scripted 模型不可用，或没有提供 `llm` |
+| `model_unavailable` | 非 scripted 模型不可用、没有提供 `llm`，或运行期模型调用失败 |
 | `tool_not_allowed` | agent 调用了未授权的工具 |
 | `outside_workspace` | 工具路径越出该 agent 的工作副本 |
+| `invalid_recording` | 录制不是合法 JSON、版本不支持或缺少必需结构 |
+| `replay_diverged` | 回放结果与录制不一致（任务状态或人类操作位置分叉） |
 
 ### 7.5 失败原因常量
 
-契约里定义的五种失败原因都会真正写入：
+契约里定义的失败原因都会真正写入：
 
 - `budget_exhausted`：`spend` 或模型调用把某 agent 的预算扣到 `used >= limit` 后，该 agent 名下处于 `accepted` / `running` 的任务失败；若发起方不是人类，会收到 `task_failed` 通知。此后不再为它取回合。
 - `assignee_lost`：agent 执行 `hang` 后不再刷新存活信号，超过 `heartbeat_timeout_s` 判定失联。
 - `agent_suspended`：违规次数超过 `max_violations` 后 agent 被暂停，进行中的任务失败。
 - `invalid_output`：非 scripted 模型连续给出无效输出，超过 `max_invalid_outputs`。
+- `model_unavailable`：启动检查通过后模型调用失败；当前任务失败并通知发起方，组织继续运行。
 - `org_stopped`：`stop()` 取消未结束任务时带上它。
 
 ---
@@ -426,8 +451,8 @@ python tools/check_trace.py      # 确认你引用的功能点 ID 真实存在
 
 ## 10. 当前能力边界
 
-下表是当前 P4 分支（基于 `main`）的真实状态。完整测试全绿：
-**84 passed / 1 skipped**（不设置 `PLATOON_PENDING` 也全绿，没有 xfailed）。
+下表是当前 `p3-product-loop` 分支（基于 `main`）的真实状态。完整测试全绿：
+**106 passed / 1 skipped**（不设置 `PLATOON_PENDING` 也全绿，没有 xfailed）。
 
 ### 已实现
 
@@ -444,10 +469,13 @@ python tools/check_trace.py      # 确认你引用的功能点 ID 真实存在
 - 频道发布订阅与 `*` / `**` 通配匹配
 - 预算：`spend` 与模型调用扣费、耗尽即失败任务并通知、`org.budget()` 按 agent / 全组织查询
 - 监督者：心跳失联、违规计数与暂停、打回超限降级、人工接管、监督状态与事件
-- 录制：消息、任务状态、模型调用、人类操作位置；导出 JSON、`load_recording()`
-- 确定性回放：不调用模型，按录制回合重建同一结果
+- 录制：消息、任务状态、模型调用、人类操作位置；导出 JSON、`load_recording()`、录制结构校验
+- 确定性回放：不调用模型，按录制回合重建同一结果；按 `after_seq` 还原人类操作位置，
+  并逐项校验任务状态事件与人类操作位置，分叉时报告第一个差异点
+- 运行期错误恢复：模型调用失败时任务以 `model_unavailable` 失败并通知发起方，组织继续运行
 - agent 生命周期：`standby` ↔ `active`，暂停 `suspended`，停止后 `exited`
-- CLI：`platoon validate`、`platoon run`、交互式 shell、`--submit` / `--wait` / `--export` / `--json`
+- CLI：`platoon validate`、`platoon run`、`platoon replay`、交互式 shell、`--submit` / `--wait` /
+  `--export` / `--json`，以及稳定退出码和 `Ctrl-C` 优雅收尾
 
 ### 尚未实现（面向完整产品的后续工作）
 
@@ -522,7 +550,13 @@ A：只有订阅了匹配频道的 agent 才会收到消息。检查角色的 `s
 A：有。安装后使用 `platoon`，未安装时用 `python -m platoon`；`platoon validate` 校验声明，`platoon run` 启动组织，详见 6.3。
 
 **Q：`replay()` / `load_recording()` 能用吗？**
-A：能。`org.export_recording(path)` 导出 JSON 录制，`platoon.api.load_recording(path)` 读取，`platoon.api.replay(path, model=...)` 同步重放到录制终点；回放不会调用传入的模型。
+A：能。`org.export_recording(path)` 导出 JSON 录制，`platoon.api.load_recording(path)` 读取并校验，
+`platoon.api.replay(path, model=...)` 同步重放到录制终点；回放不会调用传入的模型。回放结束会自动
+校验任务状态与人类操作位置，不一致抛 `replay_diverged`。命令行等价入口是 `platoon replay run.json`。
+
+**Q：运行中模型服务突然不可用，整个组织会挂掉吗？**
+A：不会。启动检查通过后 `complete()` 仍可能失败；此时当前任务以 `model_unavailable` 失败并通知
+发起方，调度线程和组织继续运行，可以接受或查询其他任务。不会静默重试或换模型。
 
 ---
 
@@ -534,6 +568,8 @@ A：能。`org.export_recording(path)` 导出 JSON 录制，`platoon.api.load_re
 - [`docs/DESIGN.md`](DESIGN.md)：内部设计、任务状态机、调度、监督
 - [`docs/benchmarks.md`](benchmarks.md)：启动与任务延迟基准、复现方式与回归观察
 - [`docs/acceptance/p3-cli.md`](acceptance/p3-cli.md)：P3 CLI 产品化验收清单
+- [`docs/acceptance/p3-stage2.md`](acceptance/p3-stage2.md)：阶段二产品闭环验收清单
+- [`docs/specs/stage2-scenarios.md`](specs/stage2-scenarios.md)：阶段二 Given/When/Then 场景
 - [`tests/e2e/README.md`](../tests/e2e/README.md)：e2e 测试边界与规则
 - [`AGENTS.md`](../AGENTS.md)：开发方法论与协作约定
 - [`docs/coordinator/README.md`](coordinator/README.md)：多节点并行开发时的协调手册

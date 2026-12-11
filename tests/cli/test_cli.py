@@ -2,12 +2,16 @@
 
 from __future__ import annotations
 
+import io
 import json
 import os
 import subprocess
 import sys
 import tomllib
 from pathlib import Path
+from typing import Any
+
+import platoon.cli as cli
 
 REPO = Path(__file__).resolve().parents[2]
 SRC = REPO / "src"
@@ -63,11 +67,12 @@ def test_pyproject_declares_console_script() -> None:
     assert data["project"]["scripts"]["platoon"] == "platoon.cli:main"
 
 
-def test_help_lists_run_and_validate(tmp_path: Path) -> None:
+def test_help_lists_run_validate_and_replay(tmp_path: Path) -> None:
     result = _run(["--help"], cwd=tmp_path)
     assert result.returncode == 0, result.stderr
     assert "run" in result.stdout
     assert "validate" in result.stdout
+    assert "replay" in result.stdout
 
 
 def test_version_prints_the_declared_version(tmp_path: Path) -> None:
@@ -148,3 +153,106 @@ def test_run_rejects_non_scripted_roles_without_a_provider(tmp_path: Path) -> No
     assert result.returncode == 2
     assert "model_unavailable" in result.stderr
     assert "gpt-demo" in result.stderr
+
+
+def test_replay_command_reproduces_an_exported_run(tmp_path: Path) -> None:
+    spec = _write(tmp_path / "org.yaml", SPEC)
+    script = _write(tmp_path / "script.yaml", SCRIPT)
+    recording = tmp_path / "run.json"
+    run = _run(
+        [
+            "run",
+            str(spec),
+            "--script",
+            str(script),
+            "--record-dir",
+            str(tmp_path / "recordings"),
+            "--submit",
+            "交付登录功能",
+            "--acceptance",
+            "可以登录",
+            "--to",
+            "pm",
+            "--wait",
+            "5",
+            "--export",
+            str(recording),
+        ],
+        cwd=tmp_path,
+    )
+    assert run.returncode == 0, run.stderr
+
+    replay = _run(["replay", str(recording), "--json"], cwd=tmp_path)
+    assert replay.returncode == 0, replay.stderr
+    summary = json.loads(replay.stdout)
+    assert summary["verified"] is True
+    assert summary["org"] == "cli-demo"
+    assert summary["tasks"]
+    assert {task["state"] for task in summary["tasks"].values()} == {"succeeded"}
+
+
+def test_replay_command_reports_an_invalid_recording(tmp_path: Path) -> None:
+    recording = _write(
+        tmp_path / "broken.json",
+        json.dumps({"version": 1, "messages": [], "task_events": [], "model_calls": []}),
+    )
+    result = _run(["replay", str(recording)], cwd=tmp_path)
+    assert result.returncode == 2
+    assert "invalid_recording" in result.stderr
+
+
+def test_run_validates_submit_arguments_before_launch(tmp_path: Path) -> None:
+    spec = _write(tmp_path / "org.yaml", SPEC)
+    result = _run(
+        ["run", str(spec), "--record-dir", str(tmp_path / "recordings"), "--submit", "缺少目标角色"],
+        cwd=tmp_path,
+    )
+    assert result.returncode == 2
+    assert "--to" in result.stderr
+    assert not (tmp_path / "recordings").exists()
+
+
+def test_run_interrupt_exports_recording_and_exits_130(tmp_path: Path, monkeypatch) -> None:
+    class _FakeOrg:
+        spec = type("Spec", (), {"name": "fake"})()
+
+        def __init__(self) -> None:
+            self.stopped = False
+            self.exported: list[Path] = []
+
+        def stop(self) -> None:
+            self.stopped = True
+
+        def export_recording(self, path: Path) -> Path:
+            Path(path).write_text("{}", encoding="utf-8")
+            self.exported.append(Path(path))
+            return Path(path)
+
+    fake = _FakeOrg()
+
+    def _launch(*args: Any, **kwargs: Any) -> _FakeOrg:
+        return fake
+
+    def _interrupt(*args: Any, **kwargs: Any) -> int:
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr("platoon.api.launch", _launch)
+    monkeypatch.setattr(cli, "_repl", _interrupt)
+    monkeypatch.setattr("sys.stdin", io.StringIO(""))
+    recording = tmp_path / "interrupted.json"
+    spec = _write(tmp_path / "org.yaml", SPEC)
+
+    code = cli.main(
+        [
+            "run",
+            str(spec),
+            "--record-dir",
+            str(tmp_path / "recordings"),
+            "--export",
+            str(recording),
+        ]
+    )
+
+    assert code == 130
+    assert fake.stopped is True
+    assert recording.exists()

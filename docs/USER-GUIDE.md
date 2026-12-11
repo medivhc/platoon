@@ -2,7 +2,7 @@
 
 本指南面向第一次使用 Platoon 的开发者，说明如何安装、启动、下发任务、定义组织，以及当前版本实际能做什么、还不能做什么。
 
-> 重要：本文只描述**当前代码的真实行为**。MVP 的 32 个功能点已全部实现并有测试覆盖；阶段二补齐了 CLI 回放、回放一致性校验和运行期错误恢复。真实模型适配器、Zenoh 通信层等面向完整产品的能力列在[第 10 节](#10-当前能力边界)。
+> 重要：本文只描述**当前代码的真实行为**。MVP 的 32 个功能点已全部实现并有测试覆盖；阶段二补齐了 CLI 回放、回放一致性校验和运行期错误恢复；阶段三补上回放对比（`platoon compare`）。真实模型适配器、Zenoh 通信层等面向完整产品的能力列在[第 10 节](#10-当前能力边界)。
 
 ---
 
@@ -70,8 +70,8 @@ python tools/check_trace.py              # 可追溯性：每个 [MVP] 功能点
 在当前分支上的预期结果（与本指南编写时一致）：
 
 ```text
-117 passed, 1 skipped                   # 不设置 PLATOON_PENDING
-117 passed, 1 skipped                   # PLATOON_PENDING=xfail
+125 passed, 1 skipped                   # 不设置 PLATOON_PENDING
+125 passed, 1 skipped                   # PLATOON_PENDING=xfail
 功能点 64 个，其中 MVP 32 个；已有测试覆盖的 MVP：32/32
 ```
 
@@ -162,7 +162,8 @@ supervision:
 
 ## 6. 用 Python API 启动组织
 
-公开入口在 [`src/platoon/api.py`](../src/platoon/api.py)。`launch()`、`replay()`、`load_recording()` 均已实现。
+公开入口在 [`src/platoon/api.py`](../src/platoon/api.py)。`launch()`、`replay()`、`load_recording()` 与
+`compare()` 均已实现。
 
 ```python
 from pathlib import Path
@@ -220,6 +221,11 @@ finally:
 字段缺失或类型错误在开始回放前以 `invalid_recording` 拒绝。人类操作的 `after_seq` 越过录制终点时
 立即以 `replay_diverged` 报告，不会等待超时；其它重放结果与录制分叉同样抛 `replay_diverged`。
 
+`platoon.api.compare(path, spec=None, model=None)` 同步返回一份对比结果：用录制中的人类操作位置
+重建运行，`spec` 是候选组织声明，`model` 是候选模型；两者省略时分别沿用录制中的声明与模型回合。
+结果包含 `baseline` / `candidate`（任务终态、预算、模型调用次数）、`differences`、`changed` 与
+`human_actions`。它不要求候选结果与录制一致，也不修改原录制；工作区/工具的外部副作用不重跑。
+
 ### 6.3 命令行（CLI）
 
 安装后（`pip install -e .`）可以直接使用 `platoon`；未安装时也可以用 `python -m platoon`。
@@ -241,6 +247,15 @@ platoon replay run.json --json
 
 # 只看回放后的某个任务
 platoon replay run.json --task t1
+
+# 同一份录制、原配置重跑，确认无差异
+platoon compare run.json --json
+
+# 换一份组织声明（例如把 pm 预算改小），对比结果变化
+platoon compare run.json --org candidate.yaml --json
+
+# 换一份回合脚本，模拟“换模型后再跑一次”
+platoon compare run.json --script candidate-turns.yaml
 ```
 
 - `--script`：给 `scripted` 角色预排回合的 YAML/JSON，格式是 `角色名: [回合, ...]`；不提供时所有角色保持 `wait`。
@@ -250,6 +265,9 @@ platoon replay run.json --task t1
 - `replay` 不需要 `--script` 或模型对象：它按录制中的模型回合和人类操作位置（提交、取消、接管、
   发布、停止）重放，并自动比对任务状态事件。输出中的 `verified: true` 表示校验通过；
   不一致时以 `replay_diverged` 失败；录制结构或人类操作非法时以 `invalid_recording` 失败。
+- `compare` 不要求候选运行与录制一致：省略 `--org` / `--script` 时沿用录制，输出通常为无差异；
+  提供候选声明或脚本后，输出任务状态、打回次数、结果、失败原因、预算与模型调用次数差异。
+  有差异仍以退出码 `0` 返回，便于脚本读取；录制非法才是 `invalid_recording`（退出码 2）。
 - 交互式 shell 提供 `agents`、`tree`、`tasks`、`task <id>`、`submit`、`cancel`、`takeover`、
   `publish`、`received`、`kb`、`budget`、`supervisor`、`violations`、`export`、`recording`、`stop`。
   输入 `help` 查看完整列表；从管道读取命令时同样可用。
@@ -263,6 +281,8 @@ CLI 退出码是稳定契约：
 | `2` | 契约错误（非法声明、模型不可用、录制非法、回放分叉等） |
 | `3` | `--wait` 超时；仍会导出 `--export` 指定的录制 |
 | `130` | 用户中断（`Ctrl-C`）；先导出录制、停止组织再退出 |
+
+`compare` 的 `0` 表示“对比完成”，不表示“无差异”；是否有差异看输出中的 `changed`。
 
 非 `scripted` 角色需要模型服务：CLI 目前只内置脚本模型，接入真实模型请用 Python API 传入实现
 `LLMProvider` 的对象。
@@ -357,7 +377,7 @@ Agent 的回合来自模型。当前可执行的动作：
 | `tool_not_allowed` | agent 调用了未授权的工具 |
 | `outside_workspace` | 工具路径越出该 agent 的工作副本 |
 | `invalid_recording` | 录制不是合法 JSON、版本不支持或缺少必需结构 |
-| `replay_diverged` | 回放结果与录制不一致（任务状态或人类操作位置分叉） |
+| `replay_diverged` | 回放结果与录制不一致（任务状态或人类操作位置分叉）；`compare` 的候选运行超时或异常也用它报告 |
 
 ### 7.5 失败原因常量
 
@@ -454,8 +474,8 @@ python tools/check_trace.py      # 确认你引用的功能点 ID 真实存在
 
 ## 10. 当前能力边界
 
-下表是 `main`（阶段二已合入）的真实状态。完整测试全绿：
-**117 passed / 1 skipped**（不设置 `PLATOON_PENDING` 也全绿，没有 xfailed）。
+下表是阶段三分支的真实状态。完整测试全绿：
+**125 passed / 1 skipped**（不设置 `PLATOON_PENDING` 也全绿，没有 xfailed）。
 
 ### 已实现
 
@@ -475,10 +495,12 @@ python tools/check_trace.py      # 确认你引用的功能点 ID 真实存在
 - 录制：消息、任务状态、模型调用、人类操作位置；导出 JSON、`load_recording()`、录制结构校验
 - 确定性回放：不调用模型，按录制回合重建同一结果；按 `after_seq` 还原人类操作位置，
   并逐项校验任务状态事件与人类操作位置，分叉时报告第一个差异点
+- 回放对比：同一份录制可在候选组织声明或候选模型下重跑，输出任务状态、打回次数、结果、
+  失败原因、预算与模型调用次数差异；不修改原录制
 - 运行期错误恢复：模型调用失败时任务以 `model_unavailable` 失败并通知发起方，组织继续运行
 - agent 生命周期：`standby` ↔ `active`，暂停 `suspended`，停止后 `exited`
-- CLI：`platoon validate`、`platoon run`、`platoon replay`、交互式 shell、`--submit` / `--wait` /
-  `--export` / `--json`，以及稳定退出码和 `Ctrl-C` 优雅收尾
+- CLI：`platoon validate`、`platoon run`、`platoon replay`、`platoon compare`、交互式 shell、
+  `--submit` / `--wait` / `--export` / `--json`，以及稳定退出码和 `Ctrl-C` 优雅收尾
 
 ### 尚未实现（面向完整产品的后续工作）
 
@@ -487,7 +509,8 @@ python tools/check_trace.py      # 确认你引用的功能点 ID 真实存在
 - Zenoh 通信层替换：当前仍是进程内实现，替换前后 e2e 必须全绿（W-52）。
 - CLI 的模板生成、对话式建组织等更高级交互；新增 CLI 功能点仍需先改 `FEATURES.md` 确认（W-53）。
 - V2 / 后续功能点：部门广播与摘要汇总（F-COMM-002/003）、模型档位（F-AGENT-002）、
-  回放对比（F-REC-003）、组织进化等。
+  组织进化、自动回归门禁与模型分配等。回放对比（F-REC-003）已由阶段三实现；
+  它只比较纯组织行为，工作区/工具副作用仍不重跑。
 
 ---
 
@@ -556,6 +579,11 @@ A：有。安装后使用 `platoon`，未安装时用 `python -m platoon`；`pla
 A：能。`org.export_recording(path)` 导出 JSON 录制，`platoon.api.load_recording(path)` 读取并校验，
 `platoon.api.replay(path, model=...)` 同步重放到录制终点；回放不会调用传入的模型。回放结束会自动
 校验任务状态与人类操作位置，不一致抛 `replay_diverged`。命令行等价入口是 `platoon replay run.json`。
+
+**Q：能比较“改了配置/换了模型”之后的结果吗？**
+A：能。`platoon.api.compare(path, spec=..., model=...)` 或 `platoon compare run.json --org candidate.yaml`
+会用同一份录制的输入重跑，输出任务、预算与模型调用次数差异。省略候选声明/模型时沿用录制，
+通常得到 `changed: false`。比较成功即使有差异也返回退出码 0，原录制不会被修改。
 
 **Q：运行中模型服务突然不可用，整个组织会挂掉吗？**
 A：不会。启动检查通过后 `complete()` 仍可能失败；此时当前任务以 `model_unavailable` 失败并通知

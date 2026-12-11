@@ -3,8 +3,9 @@
 
 把 L4 智驾中间件的工程方法引入多 agent 协作，让一群 agent 像一家靠谱的公司一样工作：分工明确、协作灵活、越做越好，出了问题有人兜底。
 
-> 状态：MVP 已实现并通过全部验收用例；阶段二完成 CLI 回放、录制回放端到端校验与运行期错误恢复。
-> 仓库按 spec-driven TDD 推进，当前 `117 passed, 1 skipped`，MVP 功能点覆盖 `32/32`。
+> 状态：MVP 已实现并通过全部验收用例；阶段二完成 CLI 回放、录制回放端到端校验与运行期错误恢复；
+> 阶段三完成回放对比，可在不同配置/模型下重跑同一份录制并输出差异。
+> 仓库按 spec-driven TDD 推进，当前 `125 passed, 1 skipped`，MVP 功能点覆盖 `32/32`。
 
 ## 文档
 
@@ -33,6 +34,7 @@ platoon run org.yaml --script demo-turns.yaml \
   --submit "交付登录功能" --acceptance "可以登录" --to pm \
   --wait 5 --export run.json
 platoon replay run.json       # 不调用模型，确定性回放并校验结果
+platoon compare run.json --org candidate.yaml   # 换配置重跑同一录制，输出差异
 ```
 
 ## 技术选型（首版）

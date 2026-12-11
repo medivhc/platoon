@@ -9,6 +9,7 @@ from .actions import ActionContext, execute_action
 from .budget import BudgetBook
 from .bus import ChannelBus
 from .clock import Clock
+from .errors import REASON_BUDGET_EXHAUSTED, TERMINAL_TASK_STATES
 from .ids import Ids
 from .kb import KnowledgeBase
 from .llm import DecisionLoop, LLMProvider
@@ -79,7 +80,10 @@ class AgentRunner:
         if self._tasks is None or self._ids is None or self._notify is None:
             raise NotImplementedError("AgentRunner 尚未接入任务运行时")
 
-        task = self._task_from_event(event)
+        event_task, current_task = self._tasks_for_event(event)
+        if self._budget.is_exhausted(self._name):
+            self._fail_for_budget()
+            return
         self._state = "active"
         observation = event
         while True:
@@ -91,21 +95,46 @@ class AgentRunner:
             action = turn.get("action")
             if action == "wait":
                 break
-            result = execute_action(turn, self._action_context(task, observation))
+            target = event_task if action in {"accept", "reject"} else current_task
+            result = execute_action(turn, self._action_context(target, observation))
             observation = result
+            if self._budget.is_exhausted(self._name):
+                self._fail_for_budget()
+                break
             if action in {"deliver", "hang"}:
                 break
 
-    def _task_from_event(self, event: dict[str, Any]) -> Task | None:
+    def _fail_for_budget(self) -> None:
+        if self._tasks is None or self._notify is None:
+            return
+        for task in self._tasks.all_tasks():
+            if task.assignee != self._name or task.state not in {"accepted", "running"}:
+                continue
+            if task.state == "accepted":
+                task = self._tasks.transition(task.id, "running")
+            self._tasks.fail(task.id, REASON_BUDGET_EXHAUSTED)
+            if task.issuer not in {None, "human"}:
+                self._notify(str(task.issuer), task.observation("task_failed"))
+
+    def _tasks_for_event(self, event: dict[str, Any]) -> tuple[Task | None, Task | None]:
+        """由事件推导（事件任务，当前任务）；accept/reject 作用于事件任务，其余作用于当前任务。"""
         if self._tasks is None:
-            return None
+            return None, None
         payload = event.get("task")
         if not isinstance(payload, dict) or "id" not in payload:
-            return None
-        task = self._tasks.get(str(payload["id"]))
-        if task.state == "accepted":
-            task = self._tasks.transition(task.id, "running")
-        return task
+            return None, None
+        event_task = self._tasks.get(str(payload["id"]))
+        if event_task.state == "accepted":
+            event_task = self._tasks.transition(event_task.id, "running")
+
+        current_task = event_task
+        if event.get("event") in {"task_delivered", "task_failed", "task_cancelled"}:
+            parent_id = event_task.parent
+            if parent_id is not None:
+                parent = self._tasks.get(parent_id)
+                if parent.assignee == self._name and parent.state not in TERMINAL_TASK_STATES:
+                    current_task = parent
+        return event_task, current_task
 
     def _action_context(self, task: Task | None, event: dict[str, Any]) -> ActionContext:
         return ActionContext(

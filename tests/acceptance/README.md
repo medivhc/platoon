@@ -1,0 +1,38 @@
+# 用户视角发布验收
+
+`tests/acceptance/` 是发布前的最后一道产品闸门：它不 import `platoon` 的内部模块，也不使用
+`tests/e2e/harness`，而是像真实用户一样执行 `scripts/` 下的单命令脚本或
+`python -m platoon` 子进程。
+
+与按功能点组织的 `tests/e2e/` 互补：
+
+- `tests/e2e/` 验证「每个功能点是否按契约工作」；
+- `tests/acceptance/` 验证「用户拿到发布包后，能不能按 README 走完一条完整路径」。
+
+## 验收路径
+
+| # | 用户路径 | 命令 / 操作 | 自动化用例 |
+| --- | --- | --- | --- |
+| 1 | 一条命令跑 demo | `./scripts/demo.sh` | `test_five_minute_demo_runs_and_replays` |
+| 2 | 启动 → 发送 → 取消 → 导出 → 回放 | `./scripts/launch.sh` + `submit/cancel/export/quit` | `test_user_can_launch_send_cancel_and_replay` |
+| 3 | 不跑组织，直接回放随包录制 | `platoon replay examples/demo/run.json --task t1` | `test_committed_demo_recording_replays_without_the_original_run` |
+| 4 | 错误路径 | 缺失声明、非法声明、损坏录制 | `test_user_gets_actionable_errors_without_traceback` |
+| 5 | 清理现场 | `./scripts/clean.sh` / `--all` | `test_clean_removes_generated_artifacts_without_touching_venv` |
+
+## 运行
+
+```bash
+pytest tests/acceptance -q
+PLATOON_PENDING=xfail pytest tests/ -q   # CI 同款全量门槛
+```
+
+这些用例会在临时目录里启动真实子进程，不会改写仓库里的 `recordings/`。`demo.sh` 的录制输出
+通过 `PLATOON_DEMO_OUT` 指向 pytest 的临时目录。
+
+## 发布前检查
+
+- [ ] 五条验收路径全部通过
+- [ ] `README.md` 的「5 分钟快速上手」命令与 `scripts/` 实际行为一致
+- [ ] `examples/demo/run.json` 能被当前版本回放
+- [ ] `scripts/clean.sh` 不会误删源码、`.git` 或 `examples/`
+- [ ] 全套 `PLATOON_PENDING=xfail pytest tests/ -q` 全绿

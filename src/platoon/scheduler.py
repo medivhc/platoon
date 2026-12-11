@@ -124,9 +124,16 @@ class Scheduler:
             if pending.future.cancelled():
                 continue
             try:
-                pending.future.set_result(pending.fn())
+                result = pending.fn()
+                # 命令产生的内部事件在命令返回前处理完，让失败能回到调用线程。
+                self._drain_all_events()
+                pending.future.set_result(result)
             except BaseException as exc:
                 pending.future.set_exception(exc)
+
+    def _drain_all_events(self) -> None:
+        while self._drain_one_event():
+            pass
 
     def _drain_one_event(self) -> bool:
         try:

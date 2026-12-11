@@ -10,6 +10,7 @@ from .agent import AgentRunner
 from .budget import BudgetBook
 from .bus import ChannelBus
 from .clock import Clock, RealClock
+from .errors import ERR_UNKNOWN_AGENT, ERR_UNKNOWN_TASK, PlatoonError
 from .ids import Ids
 from .kb import KnowledgeBase
 from .llm import LLMProvider
@@ -59,9 +60,15 @@ class Org:
         self.clock = RealClock()
         self.ids = Ids()
         self.scheduler = Scheduler(self.clock)
+        self.tasks = TaskTable()
         self.agents_by_name = {}
         self._started = False
-        self._snapshot: dict[str, Any] = {"agents": {}, "tree": {"name": HUMAN, "children": []}}
+        self._snapshot: dict[str, Any] = {
+            "agents": {},
+            "tree": {"name": HUMAN, "children": []},
+            "tasks": {},
+        }
+        self.scheduler.event_handler = self._handle_event
         self._build_runtime()
 
     # ---- 组织与生命周期 ------------------------------------------------
@@ -84,10 +91,15 @@ class Org:
 
     # ---- 任务 ----------------------------------------------------------
     def submit(self, goal: str, acceptance: str, to: str) -> str:
-        raise NotImplementedError("Org.submit 尚未实现")
+        if to not in self.agents_by_name:
+            raise PlatoonError(ERR_UNKNOWN_AGENT, reason=f"未定义角色 {to}")
+        return self.scheduler.call(lambda: self._submit(goal, acceptance, to))
 
     def task(self, task_id: str) -> dict[str, Any]:
-        raise NotImplementedError("Org.task 尚未实现")
+        try:
+            return copy.deepcopy(self._snapshot["tasks"][task_id])
+        except KeyError:
+            raise PlatoonError(ERR_UNKNOWN_TASK, reason=f"未定义任务 {task_id}") from None
 
     def cancel(self, task_id: str) -> None:
         raise NotImplementedError("Org.cancel 尚未实现")
@@ -124,13 +136,18 @@ class Org:
         raise NotImplementedError("Org._run_loop 尚未实现")
 
     def _handle_event(self, event: dict[str, Any]) -> None:
-        raise NotImplementedError("Org._handle_event 尚未实现")
+        target = event["target"]
+        runner = self.agents_by_name.get(target)
+        if runner is not None:
+            runner.run_turn(event["payload"])
+        self._recompute_agent_states()
+        self._publish_snapshot()
 
     def _handle_command(self, command: Any) -> Any:
         raise NotImplementedError("Org._handle_command 尚未实现")
 
     def _notify(self, target: str, event: dict[str, Any]) -> None:
-        raise NotImplementedError("Org._notify 尚未实现")
+        self.scheduler.post_event({"target": target, "payload": event})
 
     def _publish_snapshot(self) -> None:
         agents = {name: runner.snapshot() for name, runner in self.agents_by_name.items()}
@@ -140,10 +157,16 @@ class Org:
                 "name": HUMAN,
                 "children": [self._tree_node(name) for name in self.spec.top_level_roles()],
             },
+            "tasks": {task.id: task.snapshot() for task in self.tasks.all_tasks()},
         }
 
     def _recompute_agent_states(self) -> None:
-        raise NotImplementedError("Org._recompute_agent_states 尚未实现")
+        tasks = self.tasks.all_tasks()
+        for name, runner in self.agents_by_name.items():
+            if runner.state in {"suspended", "exited"}:
+                continue
+            active = any(task.assignee == name and task.state in {"accepted", "running"} for task in tasks)
+            runner.set_state("active" if active else "standby")
 
     def _build_runtime(self) -> None:
         for name, role in self.spec.roles.items():
@@ -157,7 +180,23 @@ class Org:
                 clock=self.clock,
                 supervisor=None,  # type: ignore[arg-type]  # W-24 负责监督者
                 recorder=None,  # type: ignore[arg-type]  # W-30 负责录制
+                tasks=self.tasks,
+                ids=self.ids,
+                subordinates=frozenset(self.spec.subordinates(name)),
+                notify=self._notify,
             )
+
+    def _submit(self, goal: str, acceptance: str, to: str) -> str:
+        task = self.tasks.create(
+            task_id=self.ids.next_task(),
+            issuer=HUMAN,
+            assignee=to,
+            goal=goal,
+            acceptance=acceptance,
+        )
+        self._notify(to, task.observation("task_assigned"))
+        self._publish_snapshot()
+        return task.id
 
     def _tree_node(self, name: str) -> dict[str, Any]:
         runner = self.agents_by_name[name]

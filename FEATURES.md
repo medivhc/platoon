@@ -291,3 +291,51 @@ agent 每次决策时都能看到：当前任务的目标与验收标准、此�
 
 ### F-REL-001 滚动升级与回滚 [MVP]
 发布脚本可以按节点逐个部署新版本，每个节点在切换前执行健康检查；任一步失败时自动回滚已经切换的节点。用户也可以手动触发回滚，回滚后同样执行健康检查并报告结果。升级与回滚都不修改正在运行的旧版本目录，失败时至少保留上一可用版本。
+
+---
+
+## 15. 命令行（CLI）
+
+> CLI 是 `platoon.api` 的薄封装，不引入新的组织行为；它把启动、下发、查询、人工操作、录制与回放
+> 暴露为稳定命令，并提供机器可读输出与稳定退出码。
+
+### F-CLI-001 校验组织声明 [MVP]
+用户可以用 `platoon validate <org.yaml>` 校验一份组织声明。合法时输出组织名、角色、共享知识与工作区摘要；
+非法时以 `invalid_org_spec` 失败，指出具体字段或汇报关系问题，且不启动组织。`--json` 输出同一份摘要的
+机器可读形式。
+
+### F-CLI-002 启动组织与交互式 shell [MVP]
+用户可以用 `platoon run <org.yaml>` 启动组织并进入交互式 shell；shell 支持从标准输入读取命令，便于脚本和
+非交互环境使用。`quit` / `stop` 优雅停止组织并退出，退出后不留下运行中的调度线程。
+
+### F-CLI-003 下发目标并等待结果 [MVP]
+用户可以在 `platoon run` 上用 `--submit` / `--acceptance` / `--to` 下发目标，用 `--wait` 和可重复的
+`--wait-state` 等待指定状态，并直接得到任务快照。缺少 `--to` 等参数错误在启动组织之前失败；等待超时以
+退出码 `3` 结束，并仍可导出请求的录制。
+
+### F-CLI-004 查询组织、任务与监督状态 [MVP]
+交互式 shell 可以查询 `agents`、`tree`、`tasks`、`task <id>`、`budget`、`usage`、`supervisor`、
+`violations`、`kb` 与 `received`。查询不改变组织状态；`--json` 让所有查询输出机器可读 JSON。
+
+### F-CLI-005 人工接管、取消与发布 [MVP]
+交互式 shell 可以执行 `submit`、`cancel`、`takeover` 与 `publish`，语义与 `platoon.api` 的人类操作一致。
+操作被拒绝时返回稳定错误码与原因，不中断 shell；成功时返回受影响的任务或操作确认。
+
+### F-CLI-006 导出与读取录制 [MVP]
+用户可以用 `run --export <path>` 在退出前导出录制，也可以在 shell 中用 `export <path>` 导出、用
+`recording <path>` 读取录制摘要。用户中断（`Ctrl-C`）时先导出请求的录制、优雅停止组织，再以退出码 `130`
+结束。
+
+### F-CLI-007 确定性回放 [MVP]
+用户可以用 `platoon replay <recording> [--task <id>] [--json]` 在不调用模型的情况下回放一份录制。成功时输出
+`verified: true` 与任务快照；录制损坏返回 `invalid_recording`，回放分叉返回 `replay_diverged`，两者都以
+退出码 `2` 结束且不打印 traceback。
+
+### F-CLI-008 回放对比 [MVP]
+用户可以用 `platoon compare <recording> [--org <spec>] [--script <script>] [--json]` 在候选声明或回合脚本下
+重跑同一份录制，输出任务、预算与模型调用次数差异。对比完成即有差异也返回退出码 `0`；录制非法返回
+`invalid_recording` 和退出码 `2`，原录制不被修改。
+
+### F-CLI-009 稳定输出与退出码 [MVP]
+CLI 的 `--json` 输出可被脚本直接消费；错误只输出稳定错误码与原因，不把 traceback 甩给用户。退出码固定为
+`0` 成功、`1` 本地/IO 错误、`2` 契约错误、`3` 等待超时、`130` 人工中断。

@@ -78,6 +78,7 @@ def _build_parser() -> argparse.ArgumentParser:
 
     validate = sub.add_parser("validate", help="校验组织声明")
     validate.add_argument("spec", type=Path)
+    validate.add_argument("--json", action="store_true", help="以 JSON 输出结果")
 
     run = sub.add_parser("run", help="启动一个组织")
     run.add_argument("spec", type=Path)
@@ -140,7 +141,7 @@ def _cmd_validate(args: argparse.Namespace) -> int:
         "knowledge": list(spec.knowledge),
         "workspace": str(spec.workspace.repo) if spec.workspace is not None else None,
     }
-    _emit(summary, as_json=False)
+    _emit(summary, as_json=args.json)
     return 0
 
 

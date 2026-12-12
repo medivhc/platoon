@@ -2,7 +2,7 @@
 
 本指南面向第一次使用 Platoon 的开发者，说明如何安装、启动、下发任务、定义组织，以及当前版本实际能做什么、还不能做什么。只想先跑起来，直接看[5 分钟快速上手](QUICKSTART.md)；想按步骤学习，看[新手教程](tutorial/README.md)。
 
-> 重要：本文只描述**当前代码的真实行为**。MVP 的 35 个功能点已全部实现并有测试覆盖；阶段二补齐了 CLI 回放、回放一致性校验和运行期错误恢复；阶段三补上回放对比（`platoon compare`）；阶段四补上发布脚本、示例回放与用户视角验收；1.0 统一版本与发布元数据，提供一键安装、安装后 smoke、CHANGELOG、release notes、版本一致性检查、sdist/wheel 构建、干净环境安装验证与一键端到端验收；W18 发布后迭代补充 HTTP / webhook 渠道、预算用量明细与真实干净环境安装证据。流程见[发布工程](RELEASE.md)。真实模型适配器、Zenoh 通信层等面向完整产品的能力列在[第 10 节](#10-当前能力边界)。
+> 重要：本文只描述**当前代码的真实行为**。MVP 的 44 个功能点已全部实现并有测试覆盖，其中 CLI 的 9 个功能点（F-CLI-001 ～ F-CLI-009）把校验、运行、查询、人工操作、录制与回放固定为稳定命令契约；阶段二补齐了 CLI 回放、回放一致性校验和运行期错误恢复；阶段三补上回放对比（`platoon compare`）；阶段四补上发布脚本、示例回放与用户视角验收；1.0 统一版本与发布元数据，提供一键安装、安装后 smoke、CHANGELOG、release notes、版本一致性检查、sdist/wheel 构建、干净环境安装验证与一键端到端验收；W18 发布后迭代补充 HTTP / webhook 渠道、预算用量明细与真实干净环境安装证据。流程见[发布工程](RELEASE.md)。真实模型适配器、Zenoh 通信层等面向完整产品的能力列在[第 10 节](#10-当前能力边界)。
 
 ---
 
@@ -79,9 +79,9 @@ python tools/check_trace.py              # 可追溯性：每个 [MVP] 功能点
 在当前分支上的预期结果（与本指南编写时一致）：
 
 ```text
-162 passed, 1 skipped                   # 不设置 PLATOON_PENDING
-162 passed, 1 skipped                   # PLATOON_PENDING=xfail
-功能点 67 个，其中 MVP 35 个；已有测试覆盖的 MVP：35/35
+175 passed, 1 skipped                   # 不设置 PLATOON_PENDING
+175 passed, 1 skipped                   # PLATOON_PENDING=xfail
+功能点 78 个，其中 MVP 44 个；已有测试覆盖的 MVP：44/44
 ```
 
 > 所有 MVP 功能点均已实现，当前没有 xfailed 用例。`PLATOON_PENDING=xfail` 仍保留：将来新增功能、先写失败用例时，它会把 `NotImplementedError` 记为 xfail，其它失败照常让流水线变红。
@@ -249,8 +249,8 @@ finally:
 `./scripts/clean.sh`（清理），详见[5 分钟快速上手](QUICKSTART.md)。
 
 ```bash
-# 校验组织声明
-platoon validate org.yaml
+# 校验组织声明（--json 输出机器可读摘要）
+platoon validate org.yaml --json
 
 # 启动组织并进入交互式 shell
 platoon run org.yaml --script demo-turns.yaml --record-dir recordings
@@ -282,6 +282,8 @@ platoon serve org.yaml --script demo-turns.yaml --port 8080 --token "$PLATOON_AP
 usage pm
 ```
 
+- CLI 命令与输出对应 `FEATURES.md` 第 15 节的 F-CLI-001 ～ F-CLI-009；场景见
+  [`specs/cli-scenarios.md`](specs/cli-scenarios.md)。
 - `--script`：给 `scripted` 角色预排回合的 YAML/JSON，格式是 `角色名: [回合, ...]`；不提供时所有角色保持 `wait`。
 - `--submit` 需要配合 `--to`；参数错误会在启动组织之前失败，不会留下录制目录或工作副本。
 - `--wait` 是等待秒数（默认 5 秒），`--wait-state` 可重复指定要等待的状态。
@@ -527,8 +529,8 @@ python tools/check_trace.py      # 确认你引用的功能点 ID 真实存在
 
 ## 10. 当前能力边界
 
-下表是 1.0.0 发布包的真实状态。完整测试全绿：
-**162 passed / 1 skipped**（不设置 `PLATOON_PENDING` 也全绿，没有 xfailed）。
+下表是当前代码的真实状态（1.0.0 发布包 + Unreleased 增量）。完整测试全绿：
+**175 passed / 1 skipped**（不设置 `PLATOON_PENDING` 也全绿，没有 xfailed）。
 
 ### 已实现
 
@@ -566,7 +568,8 @@ python tools/check_trace.py      # 确认你引用的功能点 ID 真实存在
 - 具体真实模型服务的适配器：`LLMProvider` 接口与决策循环已就绪，但仓库内不绑定某家云服务；
   需要按负责人选定的模型服务实现 `check()` / `complete()`（含密钥管理），见阶段 5 的 W-50。
 - Zenoh 通信层替换：当前仍是进程内实现，替换前后 e2e 必须全绿（W-52）。
-- CLI 的模板生成、对话式建组织等更高级交互；新增 CLI 功能点仍需先改 `FEATURES.md` 确认（W-53）。
+- CLI 的模板生成、对话式建组织等更高级交互；现有 CLI 行为已收口为 F-CLI-001 ～ F-CLI-009（W-53），
+  新增 CLI 功能点仍需先改 `FEATURES.md` 确认。
 - V2 / 后续功能点：部门广播与摘要汇总（F-COMM-002/003）、模型档位（F-AGENT-002）、
   组织进化、自动回归门禁与模型分配等。回放对比（F-REC-003）已由阶段三实现；
   它只比较纯组织行为，工作区/工具副作用仍不重跑。

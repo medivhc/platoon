@@ -12,6 +12,10 @@
 - 预算与用量明细（F-BUDGET-004）：`Org.usage()`、CLI `usage` 与 `GET /usage` 增加剩余、
   模型调用次数/成本、显式 spend 与利用率；`Org.budget()` 保持 `{used, limit}` 兼容。
 - `docs/acceptance/w18-install-real.md`：真实干净环境安装 smoke 与 HTTP 渠道证据。
+- CLI 功能点契约（F-CLI-001 ～ F-CLI-009）：把 `validate` / `run` / shell 查询与人工操作 /
+  `export` / `recording` / `replay` / `compare` 及稳定退出码写进 `FEATURES.md`，补齐场景与
+  自动化用例；`platoon validate --json` 输出机器可读摘要。见
+  [`docs/acceptance/w53-cli.md`](docs/acceptance/w53-cli.md)。
 
 ## [1.0.0] - 2026-12-12
 

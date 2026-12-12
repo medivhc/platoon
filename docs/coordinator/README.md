@@ -42,7 +42,7 @@
    pip install -e ".[dev]"
    pytest -q                       # 应为 8 passed, 63 errors（全部因 platoon.api 未实现）
    PLATOON_PENDING=xfail pytest -q # 应为 8 passed, 63 xfailed
-   python tools/check_trace.py     # MVP 35/35
+   python tools/check_trace.py     # MVP 44/44
    ```
    不一致就先查清原因，不要带着疑问开工。
 3. 按 03-backlog.md 在 GitHub 上建 issue（可以批量建，模板见 `.github/ISSUE_TEMPLATE/`）。

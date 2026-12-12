@@ -122,6 +122,7 @@
 ### P-40 CLI 没有功能点
 - **背景**：D-06 决定首版是库 + CLI，但 FEATURES.md 里没有 CLI 的功能点。
 - **处理**：W-53。先起草 CLI 功能点（启动组织、下发目标、查看任务、查看监督状态、人工接管、导出录制、回放），交负责人确认，再走完整流程。CLI 只是 `platoon.api` 的薄封装，不加新行为。
+- **后续**：`FEATURES.md` 第 15 节已补 F-CLI-001 ～ F-CLI-009，`docs/specs/cli-scenarios.md` 给出场景，`tests/cli/` 覆盖命令与退出码；验收证据见 [`docs/acceptance/w53-cli.md`](../acceptance/w53-cli.md)。
 
 ### P-41 需要真实模型的 API key
 - **处理**：向负责人申请，说明用途（W-50 冒烟、W-51 验收）、预计花费。key 只能放在环境变量里，**绝不**写进仓库、issue、PR、日志或录制文件。录制中如果有请求头之类的信息，导出前要脱敏。

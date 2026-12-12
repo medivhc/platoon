@@ -1,0 +1,4 @@
+# 人类直接把任务交给 dev，因此 dev 交付成功即结束，不需要额外验收。
+dev:
+  - {action: report, progress: 正在生成 hello.txt}
+  - {action: deliver, status: success, artifact: hello.txt}

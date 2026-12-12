@@ -213,6 +213,7 @@ platoon replay /tmp/broken.json
 
 ## 9. 下一步
 
+- 想按「安装 → 首个任务 → 验收闭环」一步步学：看[新手教程](tutorial/README.md)，遇到问题查 [FAQ](tutorial/FAQ.md)。
 - 想改组织、加角色、配预算或工作区：看[用户指南](USER-GUIDE.md)。
 - 想理解内部怎么跑起来：看[设计文档](DESIGN.md)。
 - 想写自己的 scripted 回合或 e2e 用例：看 [`tests/e2e/README.md`](../tests/e2e/README.md)。

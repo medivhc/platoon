@@ -1,0 +1,13 @@
+# PM 先委派；dev 第一次交付被 PM 打回，带原因重做后通过验收；PM 再把结果交回人类。
+pm:
+  - {action: delegate, to: dev, goal: 实现登录接口, acceptance: 单测通过}
+  - {action: wait}
+  - {action: reject, reason: 缺少错误处理}
+  - {action: wait}
+  - {action: accept}
+  - {action: deliver, status: success, artifact: login_v2.py}
+dev:
+  - {action: report, progress: 完成 80%}
+  - {action: deliver, status: success, artifact: login_v1.py}
+  - {action: report, progress: 补上错误处理}
+  - {action: deliver, status: success, artifact: login_v2.py}

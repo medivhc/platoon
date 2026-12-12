@@ -8,6 +8,11 @@
 > 后续 W17 发布分支在本清单基础上补充了一键安装、安装后 `init → turn → task → replay` smoke 与
 > `v1.0.0` tag，最新证据见 [`docs/acceptance/w17-release.md`](acceptance/w17-release.md)；本清单
 > 保留 p12 GA 时点的测试数量。
+>
+> W18 后重建：`p12-ga-hardening` 已从包含 p12 合入的 `main@b70c64f` 重建；F-SUP-006（限流）、
+> F-SUP-007（崩溃恢复）、F-REL-001（滚动升级/回滚）均已随 `35e8beb` 落地。重建只修复发布守护测试
+> 对开发机残留旧 `platoon` 的依赖；`PLATOON_PENDING=xfail pytest tests/` 结果为
+> `155 passed, 1 skipped`。安装后 smoke 仍不传 `--source`，仓库测试使用 `--source`。
 
 ## 1. 质量门槛
 

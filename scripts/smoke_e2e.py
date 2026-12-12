@@ -97,11 +97,15 @@ class Phase:
     duration_s: float
 
 
-def _clean_env() -> dict[str, str]:
+def _clean_env(*, source: bool = False) -> dict[str, str]:
     env = os.environ.copy()
     for name in ("PYTHONPATH", "PYTHONHOME"):
         env.pop(name, None)
     env["PYTHONNOUSERSITE"] = "1"
+    if source:
+        # 仓库测试用：从未安装的源码树跑，避免被环境里残留的旧 platoon 干扰。
+        # 安装后 smoke 不应传 --source，否则会掩盖安装问题。
+        env["PYTHONPATH"] = str(ROOT / "src")
     return env
 
 
@@ -164,14 +168,21 @@ def _phase(name: str, title: str, started: float, *, ok: bool, detail: str) -> P
     return Phase(name=name, title=title, ok=ok, detail=detail, duration_s=time.monotonic() - started)
 
 
-def _init(work: Path, platoon: list[str], python: list[str], timeout: int, expected: str | None) -> Phase:
+def _init(
+    work: Path,
+    platoon: list[str],
+    python: list[str],
+    timeout: int,
+    expected: str | None,
+    env: dict[str, str],
+) -> Phase:
     started = time.monotonic()
     (work / "org.yaml").write_text(ORG_YAML, encoding="utf-8")
     (work / "turns.yaml").write_text(TURNS_YAML, encoding="utf-8")
 
-    validate = _run([*platoon, "validate", "org.yaml"], cwd=work, timeout=timeout)
-    console = _run([*platoon, "--version"], cwd=work, timeout=timeout)
-    module = _run([*python, "-m", "platoon", "--version"], cwd=work, timeout=timeout)
+    validate = _run([*platoon, "validate", "org.yaml"], cwd=work, timeout=timeout, env=env)
+    console = _run([*platoon, "--version"], cwd=work, timeout=timeout, env=env)
+    module = _run([*python, "-m", "platoon", "--version"], cwd=work, timeout=timeout, env=env)
 
     version_ok = console.returncode == 0 and (
         console.stdout.strip() == f"platoon {expected}" if expected else console.stdout.startswith("platoon ")
@@ -198,7 +209,7 @@ def _init(work: Path, platoon: list[str], python: list[str], timeout: int, expec
     return _phase("init", "组织声明、控制台入口与模块入口可用", started, ok=ok, detail=detail)
 
 
-def _turn(work: Path, platoon: list[str], timeout: int) -> tuple[Phase, dict[str, Any]]:
+def _turn(work: Path, platoon: list[str], timeout: int, env: dict[str, str]) -> tuple[Phase, dict[str, Any]]:
     started = time.monotonic()
     run = _run(
         [
@@ -225,6 +236,7 @@ def _turn(work: Path, platoon: list[str], timeout: int) -> tuple[Phase, dict[str
         ],
         cwd=work,
         timeout=timeout,
+        env=env,
     )
     recording: dict[str, Any] = {}
     recording_path = work / "run.json"
@@ -279,9 +291,16 @@ def _task(started: float, turn_context: dict[str, Any], work: Path) -> tuple[Pha
     return phase, summary
 
 
-def _replay(work: Path, platoon: list[str], timeout: int) -> tuple[Phase, dict[str, Any]]:
+def _replay(
+    work: Path, platoon: list[str], timeout: int, env: dict[str, str]
+) -> tuple[Phase, dict[str, Any]]:
     started = time.monotonic()
-    replay = _run([*platoon, "replay", "run.json", "--task", "t1", "--json"], cwd=work, timeout=timeout)
+    replay = _run(
+        [*platoon, "replay", "run.json", "--task", "t1", "--json"],
+        cwd=work,
+        timeout=timeout,
+        env=env,
+    )
     data = _json(replay)
     tasks = data.get("tasks", {})
     ok = (
@@ -362,6 +381,11 @@ def main(argv: list[str] | None = None) -> int:
     )
     parser.add_argument("--python", type=Path, default=Path(sys.executable), help="用于模块入口检查的 Python")
     parser.add_argument("--report", type=Path, help="Markdown 报告路径")
+    parser.add_argument(
+        "--source",
+        action="store_true",
+        help="从当前源码树运行（仓库测试用）；安装后 smoke 不要使用，以免掩盖安装问题",
+    )
     parser.add_argument("--json", action="store_true", help="向 stdout 输出 JSON 摘要")
     parser.add_argument("--timeout", type=int, default=120, help="单步超时秒数")
     args = parser.parse_args(argv)
@@ -370,18 +394,19 @@ def main(argv: list[str] | None = None) -> int:
     platoon = [str(args.platoon)] if args.platoon else [str(args.python), "-m", "platoon"]
     command = _command_label(platoon, python)
     expected = _expected_version()
+    env = _clean_env(source=args.source)
 
     phases: list[Phase] = []
     task: dict[str, Any] = {}
     replay: dict[str, Any] = {}
     with tempfile.TemporaryDirectory(prefix="platoon-w17-smoke-") as tmp:
         work = Path(tmp)
-        phases.append(_init(work, platoon, python, args.timeout, expected))
-        turn_phase, turn_context = _turn(work, platoon, args.timeout)
+        phases.append(_init(work, platoon, python, args.timeout, expected, env))
+        turn_phase, turn_context = _turn(work, platoon, args.timeout, env)
         phases.append(turn_phase)
         task_phase, task = _task(time.monotonic(), turn_context, work)
         phases.append(task_phase)
-        replay_phase, replay = _replay(work, platoon, args.timeout)
+        replay_phase, replay = _replay(work, platoon, args.timeout, env)
         phases.append(replay_phase)
 
         if args.report:

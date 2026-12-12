@@ -62,7 +62,7 @@ def test_release_notes_cover_install_highlights_and_boundaries() -> None:
 
 
 def test_smoke_e2e_runs_init_turn_task_replay_and_emits_json() -> None:
-    result = _run([sys.executable, str(SMOKE), "--json"])
+    result = _run([sys.executable, str(SMOKE), "--source", "--json"])
 
     assert result.returncode == 0, result.stdout + result.stderr
     summary = json.loads(result.stdout)
@@ -77,7 +77,7 @@ def test_smoke_e2e_runs_init_turn_task_replay_and_emits_json() -> None:
 
 def test_smoke_e2e_writes_a_markdown_report(tmp_path: Path) -> None:
     report = tmp_path / "w17-install-smoke.md"
-    result = _run([sys.executable, str(SMOKE), "--report", str(report), "--json"])
+    result = _run([sys.executable, str(SMOKE), "--source", "--report", str(report), "--json"])
 
     assert result.returncode == 0, result.stdout + result.stderr
     text = report.read_text(encoding="utf-8")

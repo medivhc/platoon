@@ -35,6 +35,8 @@ addopts = "-ra"
 line-length = 110
 target-version = "py311"
 src = ["src", "."]
+# tracekit SDK 按上游原样 vendored；升级时整目录替换，不在本地重写格式。
+extend-exclude = ["src/platoon/_vendor"]
 
 [tool.ruff.lint]
 select = [
@@ -61,6 +63,7 @@ quote-style = "double"
 [tool.mypy]
 python_version = "3.11"
 files = ["src", "tests/e2e/harness", "tools"]
+exclude = ["src/platoon/_vendor/"]
 ignore_missing_imports = true
 warn_unused_ignores = true
 warn_redundant_casts = true

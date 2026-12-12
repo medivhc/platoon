@@ -30,6 +30,8 @@ from .scheduler import Scheduler
 from .spec import OrgSpec
 from .supervisor import Supervisor
 from .task import TaskTable
+from .tracing import emit as trace_emit
+from .tracing import stage_end, stage_start
 from .workspace import WorkspaceManager
 
 HUMAN = "human"
@@ -386,6 +388,7 @@ class Org:
         self.recorder.next_input_seq()
 
     def _submit(self, goal: str, acceptance: str, to: str) -> str:
+        started = stage_start("submit", to=to)
         self._record_human_action(
             "submit",
             {"goal": goal, "acceptance": acceptance, "to": to},
@@ -397,8 +400,16 @@ class Org:
             goal=goal,
             acceptance=acceptance,
         )
+        trace_emit(
+            "task.dispatch",
+            task=task.id,
+            source=HUMAN,
+            target=to,
+            goal_len=len(goal),
+        )
         self._notify(to, task.observation("task_assigned"))
         self._publish_snapshot()
+        stage_end("submit", started, task=task.id, to=to)
         return task.id
 
     def _cancel(self, task_id: str) -> None:

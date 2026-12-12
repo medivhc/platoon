@@ -26,6 +26,7 @@ from .recorder import Recorder
 from .spec import RoleSpec
 from .supervisor import Supervisor
 from .task import Task, TaskTable
+from .tracing import stage_end, stage_start
 from .workspace import Workspace
 
 
@@ -89,6 +90,16 @@ class AgentRunner:
         return self._last_seen
 
     def run_turn(self, event: dict[str, Any]) -> None:
+        """跑完一轮，并记录 ``agent.turn`` 的起止。"""
+        payload = event.get("task")
+        task_id = payload.get("id") if isinstance(payload, dict) else None
+        started = stage_start("agent.turn", role=self._name, task=task_id)
+        try:
+            self._run_turn(event)
+        finally:
+            stage_end("agent.turn", started, role=self._name, task=task_id)
+
+    def _run_turn(self, event: dict[str, Any]) -> None:
         """同步跑完由 ``event`` 触发的一轮。"""
         if self._state in {"suspended", "exited"} or self._hung:
             return

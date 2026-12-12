@@ -3,9 +3,10 @@
 from __future__ import annotations
 
 import argparse
+import contextlib
 import json
 import os
-import shlex
+import signal
 import sys
 import time
 from collections import deque
@@ -14,6 +15,7 @@ from typing import TYPE_CHECKING, Any
 
 from . import __version__
 from .errors import ACTION_NAMES, TASK_STATES, PlatoonError
+from .platforms import split_command_line
 
 if TYPE_CHECKING:
     from .org import Org
@@ -38,7 +40,27 @@ class ScriptedFileModel:
         return queue.popleft()
 
 
+def _install_signal_handlers() -> None:
+    """把可捕获的终止信号转换成 KeyboardInterrupt，走已有的导出/清理路径。
+
+    POSIX 用 ``SIGTERM``；Windows 没有可捕获的 SIGTERM，改用 ``SIGBREAK``
+    （Ctrl+Break）。SIGINT 保持默认，仍然由各命令的 ``KeyboardInterrupt`` 处理。
+    """
+    name = "SIGBREAK" if os.name == "nt" else "SIGTERM"
+    signum = getattr(signal, name, None)
+    if signum is None:
+        return
+
+    def _interrupt(_signum: int, _frame: Any) -> None:
+        raise KeyboardInterrupt
+
+    # 非主线程或受限运行环境里无法安装信号处理器；不影响正常命令。
+    with contextlib.suppress(OSError, ValueError):
+        signal.signal(signum, _interrupt)
+
+
 def main(argv: list[str] | None = None) -> int:
+    _install_signal_handlers()
     parser = _build_parser()
     args = parser.parse_args(argv)
     if args.command is None:
@@ -318,7 +340,7 @@ def _repl(org: Org, *, as_json: bool) -> int:
 
 def _dispatch(org: Org, line: str, *, as_json: bool) -> bool:
     try:
-        tokens = shlex.split(line)
+        tokens = split_command_line(line)
     except ValueError as exc:
         _print_error("cli_error", str(exc))
         return True

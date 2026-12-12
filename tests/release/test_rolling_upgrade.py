@@ -10,9 +10,16 @@ from pathlib import Path
 
 import pytest
 
+from platoon.platforms import is_android
+
 REPO = Path(__file__).resolve().parents[2]
 SCRIPT = REPO / "scripts" / "rolling_upgrade.py"
 HEALTH = "{release}/bin/platoon --version"
+
+pytestmark = pytest.mark.skipif(
+    os.name == "nt" or is_android(),
+    reason="滚动升级依赖符号链接与 /bin/sh；Windows/Termux 使用单机重新安装，不做原地升级",
+)
 
 
 def _run(*args: str) -> subprocess.CompletedProcess[str]:

@@ -7,6 +7,9 @@
 
 ### 新增
 
+- 跨平台支持（W-40）：Windows/PowerShell 与 Android/Termux 节点。新增 `install.ps1`、
+  `scripts/*.ps1`、`scripts/check.sh|ps1` 与 [`docs/PLATFORMS.md`](docs/PLATFORMS.md)；
+  工作区测试命令支持 `workspace.shell` 平台分支；CI 增加 Windows 与 Termux arm64 矩阵。
 - HTTP / webhook 渠道（F-COMM-004）：`platoon serve` 提供任务提交、任务查询、健康检查与用量查询，
   支持可选共享令牌、组织限流与稳定 HTTP 错误码。
 - 预算与用量明细（F-BUDGET-004）：`Org.usage()`、CLI `usage` 与 `GET /usage` 增加剩余、

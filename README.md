@@ -20,6 +20,16 @@ source .venv/bin/activate
 ./scripts/demo.sh
 ```
 
+Windows 10/11 使用 PowerShell 等价入口：
+
+```powershell
+.\install.ps1
+. .\.venv\Scripts\Activate.ps1
+.\scripts\demo.ps1
+```
+
+Android/Termux（arm64）安装、路径差异与端口限制见 [跨平台支持](docs/PLATFORMS.md)。
+
 `install.sh` 会在临时目录校验组织声明、scripted 回合、根任务交付和确定性回放；`demo.sh` 会用一个
 PM + dev + qa 的示例组织跑完「人类下发目标 → 委派 → 交付 → 验收 → 交回人类」，导出录制后立即做
 确定性回放。预期根任务 `t1` 为 `succeeded`，回放输出 `verified: true`。
@@ -81,6 +91,7 @@ python scripts/rolling_upgrade.py status --root /srv/platoon --json  # 升级/�
 
 ## 文档
 
+- [跨平台支持](docs/PLATFORMS.md)：Windows/PowerShell、Android/Termux、路径/shell/信号差异与 CI 矩阵
 - [新手教程](docs/tutorial/README.md)：安装 → 首个任务 → 验收闭环三篇，附 [FAQ](docs/tutorial/FAQ.md)
 - [5 分钟快速上手](docs/QUICKSTART.md)：安装、单命令 demo、回放、取消与清理
 - [tracekit 接入与埋点](docs/TRACING.md)：开启 NDJSON 事件、pipeline/派工/收工/验收事件与查询命令

@@ -132,6 +132,23 @@ pm:
   - {action: wait}
 """
 
+MEMBERSHIP_ORG = """\
+org: journey-members
+roles:
+  pm:
+    reports_to: null
+    budget: 1000
+    model: scripted
+members:
+  alice:
+    role: owner
+    display_name: Alice
+  bob:
+    role: admin
+  carol:
+    role: member
+"""
+
 
 @dataclass(frozen=True)
 class Installed:
@@ -1040,3 +1057,275 @@ def test_team_budget_usage_and_replay_journey(installed: Installed, tmp_path: Pa
     summary = json.loads(replay.stdout)
     assert summary["verified"] is True
     assert summary["tasks"][root_id]["state"] == "succeeded"
+
+
+def _membership_json(installed: Installed, args: list[str], *, cwd: Path) -> Any:
+    """执行一次已安装的成员命令，断言退出码 0 并解析 JSON。"""
+    result = _run([str(installed.platoon), *args], cwd=cwd)
+    assert result.returncode == 0, _output(result)
+    return json.loads(result.stdout)
+
+
+def _membership_denied(
+    installed: Installed, args: list[str], *, cwd: Path, code: str
+) -> subprocess.CompletedProcess[str]:
+    """越权或非法操作：退出码 2，stderr 带稳定错误码，不产生副作用。"""
+    result = _run([str(installed.platoon), *args], cwd=cwd)
+    assert result.returncode == 2, _output(result)
+    assert code in result.stderr, _output(result)
+    return result
+
+
+def test_membership_roles_and_permissions_journey(installed: Installed, tmp_path: Path) -> None:
+    """组织成员名册与权限矩阵：member 越权邀请、admin 改角色都被拒绝（F-MEMBER-001/002）。"""
+    org = _write(tmp_path / "members-org.yaml", MEMBERSHIP_ORG)
+    rec = tmp_path / "recordings"
+
+    matrix = _membership_json(
+        installed,
+        ["permissions", str(org), "--record-dir", str(rec), "--json"],
+        cwd=tmp_path,
+    )
+    assert "member.role" in matrix["roles"]["owner"]
+    assert "member.role" not in matrix["roles"]["admin"]
+    assert "member.invite" in matrix["roles"]["admin"]
+    assert "member.invite" not in matrix["roles"]["member"]
+    assert "audit.read" not in matrix["roles"]["member"]
+    assert matrix["own_only"] == ["task.cancel"]
+
+    members = _membership_json(
+        installed,
+        ["members", str(org), "--record-dir", str(rec), "--json"],
+        cwd=tmp_path,
+    )
+    assert list(members) == ["alice", "bob", "carol"]
+    assert members["alice"] == {
+        "name": "alice",
+        "role": "owner",
+        "display_name": "Alice",
+        "joined_at": members["alice"]["joined_at"],
+        "invited_by": None,
+    }
+    assert members["bob"]["role"] == "admin"
+    assert members["carol"]["role"] == "member"
+
+    # member 不能邀请；admin 不能修改角色；两者都不能留下新成员。
+    _membership_denied(
+        installed,
+        ["invite", str(org), "dave", "--as", "carol", "--record-dir", str(rec), "--json"],
+        cwd=tmp_path,
+        code="permission_denied",
+    )
+    _membership_denied(
+        installed,
+        ["role", str(org), "carol", "admin", "--as", "bob", "--record-dir", str(rec), "--json"],
+        cwd=tmp_path,
+        code="permission_denied",
+    )
+    unchanged = _membership_json(
+        installed,
+        ["members", str(org), "--record-dir", str(rec), "--json"],
+        cwd=tmp_path,
+    )
+    assert "dave" not in unchanged
+    assert unchanged["carol"]["role"] == "member"
+
+    # admin 可以邀请普通成员，但不能创建 owner 邀请。
+    invited = _membership_json(
+        installed,
+        ["invite", str(org), "dave", "--as", "bob", "--record-dir", str(rec), "--json"],
+        cwd=tmp_path,
+    )
+    assert invited["status"] == "pending"
+    assert invited["invited_by"] == "bob"
+    assert invited["token"].startswith("inv_")
+    _membership_denied(
+        installed,
+        [
+            "invite",
+            str(org),
+            "eve",
+            "--role",
+            "owner",
+            "--as",
+            "bob",
+            "--record-dir",
+            str(rec),
+            "--json",
+        ],
+        cwd=tmp_path,
+        code="permission_denied",
+    )
+
+
+def test_invite_accept_role_change_and_remove_journey(installed: Installed, tmp_path: Path) -> None:
+    """邀请 → 接受 → owner 提升角色 → admin 移除；撤销的邀请不能再接受（F-MEMBER-003/004）。"""
+    org = _write(tmp_path / "members-org.yaml", MEMBERSHIP_ORG)
+    rec = tmp_path / "recordings"
+
+    invited = _membership_json(
+        installed,
+        [
+            "invite",
+            str(org),
+            "dave",
+            "--role",
+            "member",
+            "--ttl",
+            "3600",
+            "--as",
+            "bob",
+            "--record-dir",
+            str(rec),
+            "--json",
+        ],
+        cwd=tmp_path,
+    )
+    pending = _membership_json(
+        installed,
+        ["invitations", str(org), "--status", "pending", "--record-dir", str(rec), "--json"],
+        cwd=tmp_path,
+    )
+    assert [item["name"] for item in pending] == ["dave"]
+
+    accepted = _membership_json(
+        installed,
+        ["accept", str(org), invited["token"], "--record-dir", str(rec), "--json"],
+        cwd=tmp_path,
+    )
+    assert accepted["name"] == "dave"
+    assert accepted["role"] == "member"
+    assert accepted["invited_by"] == "bob"
+    assert accepted["joined_at"]
+
+    promoted = _membership_json(
+        installed,
+        ["role", str(org), "dave", "admin", "--as", "alice", "--record-dir", str(rec), "--json"],
+        cwd=tmp_path,
+    )
+    assert promoted["role"] == "admin"
+    members = _membership_json(
+        installed,
+        ["members", str(org), "--record-dir", str(rec), "--json"],
+        cwd=tmp_path,
+    )
+    assert members["dave"]["role"] == "admin"
+
+    erin = _membership_json(
+        installed,
+        ["invite", str(org), "erin", "--as", "bob", "--record-dir", str(rec), "--json"],
+        cwd=tmp_path,
+    )
+    revoked = _membership_json(
+        installed,
+        ["revoke", str(org), erin["token"], "--as", "bob", "--record-dir", str(rec), "--json"],
+        cwd=tmp_path,
+    )
+    assert revoked["status"] == "revoked"
+    assert revoked["revoked_by"] == "bob"
+    _membership_denied(
+        installed,
+        ["accept", str(org), erin["token"], "--record-dir", str(rec), "--json"],
+        cwd=tmp_path,
+        code="invitation_not_pending",
+    )
+
+    removed = _membership_json(
+        installed,
+        ["remove", str(org), "dave", "--as", "bob", "--record-dir", str(rec), "--json"],
+        cwd=tmp_path,
+    )
+    assert removed["name"] == "dave"
+    remaining = _membership_json(
+        installed,
+        ["members", str(org), "--record-dir", str(rec), "--json"],
+        cwd=tmp_path,
+    )
+    assert "dave" not in remaining
+    assert "erin" not in remaining
+
+
+def test_audit_cli_traces_membership_actions(installed: Installed, tmp_path: Path) -> None:
+    """审计旅程：邀请、越权和改角色都可按动作/成员/结果过滤，member 不能读审计（F-MEMBER-005）。"""
+    org = _write(tmp_path / "members-org.yaml", MEMBERSHIP_ORG)
+    rec = tmp_path / "recordings"
+
+    invited = _membership_json(
+        installed,
+        ["invite", str(org), "dave", "--as", "bob", "--record-dir", str(rec), "--json"],
+        cwd=tmp_path,
+    )
+    _membership_json(
+        installed,
+        ["accept", str(org), invited["token"], "--record-dir", str(rec), "--json"],
+        cwd=tmp_path,
+    )
+    _membership_denied(
+        installed,
+        ["invite", str(org), "eve", "--as", "carol", "--record-dir", str(rec), "--json"],
+        cwd=tmp_path,
+        code="permission_denied",
+    )
+    _membership_json(
+        installed,
+        ["role", str(org), "dave", "admin", "--as", "alice", "--record-dir", str(rec), "--json"],
+        cwd=tmp_path,
+    )
+
+    entries = _membership_json(
+        installed,
+        ["audit", str(org), "--as", "bob", "--record-dir", str(rec), "--json"],
+        cwd=tmp_path,
+    )
+    keys = {"seq", "at", "actor", "action", "target", "outcome", "detail"}
+    assert all(keys <= set(entry) for entry in entries)
+    assert [entry["seq"] for entry in entries] == sorted(entry["seq"] for entry in entries)
+    actions = {(entry["actor"], entry["action"], entry["target"], entry["outcome"]) for entry in entries}
+    assert ("bob", "member.invite", "dave", "ok") in actions
+    assert ("carol", "member.invite", "eve", "denied") in actions
+    assert ("alice", "member.role", "dave", "ok") in actions
+    assert all(entry["at"] for entry in entries)
+
+    invites = _membership_json(
+        installed,
+        ["audit", str(org), "--as", "bob", "--action", "member.invite", "--record-dir", str(rec), "--json"],
+        cwd=tmp_path,
+    )
+    assert {entry["action"] for entry in invites} == {"member.invite"}
+    assert {entry["outcome"] for entry in invites} == {"ok", "denied"}
+
+    denied = _membership_json(
+        installed,
+        ["audit", str(org), "--as", "bob", "--outcome", "denied", "--record-dir", str(rec), "--json"],
+        cwd=tmp_path,
+    )
+    assert len(denied) == 1
+    assert denied[0]["actor"] == "carol"
+    assert denied[0]["target"] == "eve"
+
+    for_target = _membership_json(
+        installed,
+        ["audit", str(org), "--as", "bob", "--target", "dave", "--record-dir", str(rec), "--json"],
+        cwd=tmp_path,
+    )
+    assert {entry["action"] for entry in for_target} == {
+        "member.invite",
+        "member.accept",
+        "member.role",
+    }
+
+    latest = _membership_json(
+        installed,
+        ["audit", str(org), "--as", "bob", "--limit", "1", "--record-dir", str(rec), "--json"],
+        cwd=tmp_path,
+    )
+    assert len(latest) == 1
+    assert latest[0]["seq"] == entries[-1]["seq"]
+    assert latest[0]["action"] == "member.role"
+
+    _membership_denied(
+        installed,
+        ["audit", str(org), "--as", "carol", "--record-dir", str(rec), "--json"],
+        cwd=tmp_path,
+        code="permission_denied",
+    )

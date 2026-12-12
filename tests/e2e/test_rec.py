@@ -514,3 +514,26 @@ def test_F_REC_002_r_replay_allows_a_recording_without_human_actions(api, launch
         assert replayed.tasks_snapshot() == {}
     finally:
         replayed.stop()
+
+
+@pytest.mark.feature("F-REC-002")
+def test_F_REC_002_s_replay_preserves_the_submitting_member(api, launch, model, spec, tmp_path):
+    """成员下发任务后回放必须仍以该成员身份注入，不能退化成默认 owner。"""
+    spec.member("alice", role="owner", display_name="Alice")
+    spec.member("carol", role="member")
+    model.script("pm", turn("deliver", status="success", artifact="member-1"))
+    org = launch(spec)
+
+    root = org.submit("整理权限矩阵", "归属保留", to="pm", actor="carol")
+    org.wait_task(root, "delivered")
+    path = org.export_recording(tmp_path / "member.rec")
+    recorded = api.load_recording(path)
+    submit_action = next(a for a in recorded["human_actions"] if a["action"] == "submit")
+    assert submit_action["actor"] == "carol"
+
+    replayed = api.replay(path, model=ScriptedModel())
+    try:
+        assert replayed.task(root)["issuer"] == "carol"
+        assert replayed.task(root)["state"] == "delivered"
+    finally:
+        stop_org(replayed)

@@ -444,7 +444,9 @@ class Org:
         payload = action.get("payload") or {}
         if not isinstance(payload, dict):
             raise PlatoonError(ERR_INVALID_RECORDING, reason=f"回放操作 {kind} 的 payload 不是对象")
-        actor = self.membership.default_actor
+        # 旧录制没有 actor 字段，退回默认 owner；新录制保留原成员，避免任务归属分叉。
+        recorded_actor = action.get("actor")
+        actor = str(recorded_actor) if recorded_actor else self.membership.default_actor
         if kind == "submit":
             self._submit(
                 str(payload["goal"]),
@@ -558,12 +560,13 @@ class Org:
         if self.rate_limiter is not None:
             self.rate_limiter.acquire()
 
-    def _record_human_action(self, action: str, payload: Any) -> None:
+    def _record_human_action(self, action: str, payload: Any, *, actor: str | None = None) -> None:
         """记录人类操作在输入序列中的位置，并推进输入序号。"""
         self.recorder.record_human_action(
             action=action,
             payload=payload,
             after_seq=self.recorder.current_seq(),
+            actor=actor,
         )
         self.recorder.next_input_seq()
 
@@ -572,6 +575,7 @@ class Org:
         self._record_human_action(
             "submit",
             {"goal": goal, "acceptance": acceptance, "to": to},
+            actor=actor,
         )
         task = self.tasks.create(
             task_id=self.ids.next_task(),
@@ -599,7 +603,7 @@ class Org:
         return task.id
 
     def _cancel(self, task_id: str, *, actor: str = HUMAN) -> None:
-        self._record_human_action("cancel", {"task": task_id})
+        self._record_human_action("cancel", {"task": task_id}, actor=actor)
         cancelled = self.tasks.cancel(task_id)
         for task in cancelled:
             self._notify(task.assignee, task.observation("task_cancelled"))
@@ -615,6 +619,7 @@ class Org:
         self._record_human_action(
             "takeover",
             {"task": task_id, "decision": decision, "payload": payload},
+            actor=actor,
         )
         task = self.tasks.get(task_id)
         if task.state in TERMINAL_TASK_STATES:
@@ -643,7 +648,7 @@ class Org:
         self._publish_snapshot()
 
     def _publish(self, channel: str, body: Any, *, actor: str = HUMAN) -> None:
-        self._record_human_action("publish", {"channel": channel, "body": body})
+        self._record_human_action("publish", {"channel": channel, "body": body}, actor=actor)
         self.bus.publish(channel, body)
         self.membership.record(actor, ACTION_PUBLISH, channel)
         self._publish_snapshot()

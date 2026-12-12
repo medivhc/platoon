@@ -149,6 +149,11 @@ members:
     role: member
 """
 
+MEMBERSHIP_TURNS = """\
+pm:
+  - {action: deliver, status: success, artifact: member-task-1}
+"""
+
 
 @dataclass(frozen=True)
 class Installed:
@@ -1329,3 +1334,74 @@ def test_audit_cli_traces_membership_actions(installed: Installed, tmp_path: Pat
         cwd=tmp_path,
         code="permission_denied",
     )
+
+
+def test_member_submit_task_and_owner_audit_journey(installed: Installed, tmp_path: Path) -> None:
+    """组织角色 E2E：member 以自己身份下发任务，任务归属、审计与回放都保留该成员（F-MEMBER-001/005）。"""
+    org = _write(tmp_path / "members-org.yaml", MEMBERSHIP_ORG)
+    turns = _write(tmp_path / "members-turns.yaml", MEMBERSHIP_TURNS)
+    rec = tmp_path / "recordings"
+    recording = tmp_path / "member-run.json"
+
+    result = _run(
+        [
+            str(installed.platoon),
+            "run",
+            str(org),
+            "--script",
+            str(turns),
+            "--record-dir",
+            str(rec),
+            "--submit",
+            "整理组织角色权限矩阵",
+            "--acceptance",
+            "任务归属与审计都落到 carol",
+            "--to",
+            "pm",
+            "--as",
+            "carol",
+            "--wait",
+            "5",
+            "--wait-state",
+            "delivered",
+            "--export",
+            str(recording),
+            "--json",
+        ],
+        cwd=tmp_path,
+    )
+    assert result.returncode == 0, _output(result)
+    task = json.loads(result.stdout)
+    assert task["state"] == "delivered"
+    assert task["issuer"] == "carol"
+    assert task["assignee"] == "pm"
+    assert task["result"] == {"artifact": "member-task-1"}
+    assert recording.is_file(), "成员下发任务后没有导出录制"
+
+    # owner 能读到这次提交；普通 member 没有审计权限。
+    entries = _membership_json(
+        installed,
+        ["audit", str(org), "--as", "alice", "--record-dir", str(rec), "--json"],
+        cwd=tmp_path,
+    )
+    submits = [entry for entry in entries if entry["action"] == "task.submit"]
+    assert len(submits) == 1
+    assert submits[0]["actor"] == "carol"
+    assert submits[0]["target"] == task["id"]
+    assert submits[0]["outcome"] == "ok"
+    _membership_denied(
+        installed,
+        ["audit", str(org), "--as", "carol", "--record-dir", str(rec), "--json"],
+        cwd=tmp_path,
+        code="permission_denied",
+    )
+
+    replay = _run(
+        [str(installed.platoon), "replay", str(recording), "--json"],
+        cwd=tmp_path,
+    )
+    assert replay.returncode == 0, _output(replay)
+    summary = json.loads(replay.stdout)
+    assert summary["verified"] is True
+    assert summary["tasks"][task["id"]]["issuer"] == "carol"
+    assert summary["tasks"][task["id"]]["state"] == "delivered"

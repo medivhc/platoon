@@ -117,14 +117,17 @@ class Recorder:
         action: str,
         payload: Any,
         after_seq: int | None = None,
+        actor: str | None = None,
     ) -> None:
-        self._human_actions.append(
-            {
-                "action": action,
-                "payload": copy.deepcopy(payload),
-                "after_seq": self._seq if after_seq is None else after_seq,
-            }
-        )
+        entry = {
+            "action": action,
+            "payload": copy.deepcopy(payload),
+            "after_seq": self._seq if after_seq is None else after_seq,
+        }
+        # 成员身份必须一起录下来，否则回放会退化成默认 owner，任务归属随之分叉。
+        if actor is not None:
+            entry["actor"] = actor
+        self._human_actions.append(entry)
 
     def snapshot(self) -> dict[str, Any]:
         return {

@@ -113,17 +113,24 @@ class Replayer:
         actual = org.recorder.snapshot()
         _compare("messages", list(self.recording.get("messages") or []), actual["messages"])
         _compare("task_events", list(self.recording.get("task_events") or []), actual["task_events"])
-        expected_actions = [_action_key(action) for action in self.recording.get("human_actions") or []]
-        actual_actions = [_action_key(action) for action in actual["human_actions"]]
-        _compare("human_actions", expected_actions, actual_actions)
+        expected_actions = list(self.recording.get("human_actions") or [])
+        actual_actions = list(actual["human_actions"])
+        _compare_human_actions(expected_actions, actual_actions)
 
 
-def _action_key(action: dict[str, Any]) -> dict[str, Any]:
-    return {
-        "action": action.get("action"),
-        "payload": copy.deepcopy(action.get("payload")),
-        "after_seq": action.get("after_seq"),
-    }
+def _compare_human_actions(expected: list[Any], actual: list[Any]) -> None:
+    """比较人类操作；``actor`` 是后加字段，旧录制没有时只比较动作本身。"""
+    limit = min(len(expected), len(actual))
+    for index in range(limit):
+        want = expected[index]
+        got = actual[index]
+        for field in ("action", "payload", "after_seq"):
+            if want.get(field) != got.get(field):
+                raise _diverged(f"human_actions 在第 {index} 项分叉：录制 {want!r}，回放 {got!r}")
+        if "actor" in want and want.get("actor") != got.get("actor"):
+            raise _diverged(f"human_actions 在第 {index} 项分叉：录制 {want!r}，回放 {got!r}")
+    if len(expected) != len(actual):
+        raise _diverged(f"human_actions 长度不一致：录制 {len(expected)}，回放 {len(actual)}")
 
 
 def _compare(kind: str, expected: list[Any], actual: list[Any]) -> None:

@@ -1,0 +1,197 @@
+"""W18 渠道接入：HTTP / webhook 触发任务（F-COMM-004）。
+
+用真实子进程启动 ``platoon serve``，再通过 HTTP 访问，验证外部系统看到的行为。
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import select
+import signal
+import subprocess
+import sys
+import time
+from pathlib import Path
+from typing import Any
+from urllib.error import HTTPError
+from urllib.request import Request, urlopen
+
+import pytest
+
+REPO = Path(__file__).resolve().parents[2]
+SRC = REPO / "src"
+TOKEN = "w18-secret"
+
+SPEC = """\
+org: http-demo
+roles:
+  pm:
+    reports_to: null
+    budget: 1000
+    model: scripted
+rate_limit:
+  max_requests: 1
+  window_s: 60
+"""
+
+SCRIPT = """\
+pm:
+  - {action: deliver, status: success, artifact: http-1}
+"""
+
+pytestmark = pytest.mark.v2
+
+
+def _request(
+    url: str,
+    *,
+    method: str = "GET",
+    payload: dict[str, Any] | None = None,
+    token: str | None = TOKEN,
+    raw: bytes | None = None,
+) -> tuple[int, dict[str, Any]]:
+    data = raw if raw is not None else (json.dumps(payload).encode("utf-8") if payload is not None else None)
+    headers = {"Content-Type": "application/json"}
+    if token is not None:
+        headers["Authorization"] = f"Bearer {token}"
+    request = Request(url, data=data, method=method, headers=headers)
+    try:
+        with urlopen(request, timeout=10) as response:
+            return response.status, json.loads(response.read())
+    except HTTPError as exc:
+        return exc.code, json.loads(exc.read())
+
+
+@pytest.fixture
+def server(tmp_path: Path):
+    spec = tmp_path / "org.yaml"
+    script = tmp_path / "script.yaml"
+    record_dir = tmp_path / "recordings"
+    spec.write_text(SPEC, encoding="utf-8")
+    script.write_text(SCRIPT, encoding="utf-8")
+
+    env = os.environ.copy()
+    existing = env.get("PYTHONPATH")
+    env["PYTHONPATH"] = str(SRC) + (os.pathsep + existing if existing else "")
+    proc = subprocess.Popen(
+        [
+            sys.executable,
+            "-m",
+            "platoon",
+            "serve",
+            str(spec),
+            "--script",
+            str(script),
+            "--record-dir",
+            str(record_dir),
+            "--port",
+            "0",
+            "--token",
+            TOKEN,
+            "--json",
+        ],
+        cwd=tmp_path,
+        env=env,
+        text=True,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+    )
+    assert proc.stdout is not None
+    ready, _, _ = select.select([proc.stdout], [], [], 20)
+    if not ready:
+        proc.kill()
+        raise AssertionError(f"HTTP 服务未在 20s 内启动：{proc.stderr.read() if proc.stderr else ''}")
+    line = proc.stdout.readline()
+    if not line:
+        raise AssertionError(f"HTTP 服务启动失败：{proc.stderr.read() if proc.stderr else ''}")
+    info = json.loads(line)
+    assert info["event"] == "listening"
+    try:
+        yield info["url"]
+    finally:
+        if proc.poll() is None:
+            proc.send_signal(signal.SIGINT)
+            try:
+                proc.wait(timeout=10)
+            except subprocess.TimeoutExpired:
+                proc.kill()
+                proc.wait(timeout=10)
+
+
+@pytest.mark.feature("F-COMM-004")
+def test_F_COMM_004_health_is_public_and_usage_requires_token(server: str):
+    status, health = _request(f"{server}/health", token=None)
+    assert status == 200
+    assert health["ok"] is True
+    assert health["org"] == "http-demo"
+    assert health["roles"] == ["pm"]
+
+    status, error = _request(f"{server}/usage", token=None)
+    assert status == 401
+    assert error["error"] == "unauthorized"
+
+    status, usage = _request(f"{server}/usage")
+    assert status == 200
+    assert usage["limit"] == 1000
+    assert usage["remaining"] == 1000
+    assert usage["model_calls"] == 0
+    assert usage["spend"] == 0
+
+
+@pytest.mark.feature("F-COMM-004")
+def test_F_COMM_004_webhook_submits_task_and_task_can_be_queried(server: str):
+    status, error = _request(f"{server}/webhook", method="POST", payload={"goal": "x", "to": "nobody"})
+    assert status == 400
+    assert error["error"] == "unknown_agent"
+
+    status, error = _request(f"{server}/tasks", method="POST", payload={"goal": "", "to": "pm"})
+    assert status == 400
+    assert error["error"] == "invalid_request"
+
+    status, created = _request(
+        f"{server}/tasks",
+        method="POST",
+        payload={"goal": "通过 HTTP 交付", "acceptance": "返回任务", "to": "pm"},
+    )
+    assert status == 202
+    task_id = created["task"]
+    assert created["assignee"] == "pm"
+
+    deadline = time.monotonic() + 10
+    task = created
+    while task["state"] not in {"succeeded", "failed", "cancelled"} and time.monotonic() < deadline:
+        time.sleep(0.05)
+        status, task = _request(f"{server}/tasks/{task_id}")
+        assert status == 200
+    assert task["state"] == "succeeded"
+    assert task["result"] == {"artifact": "http-1"}
+
+    status, error = _request(f"{server}/tasks/t-missing")
+    assert status == 404
+    assert error["error"] == "unknown_task"
+
+    status, usage = _request(f"{server}/usage?agent=pm")
+    assert status == 200
+    assert usage["agent"] == "pm"
+    assert usage["model_calls"] >= 1
+    assert usage["used"] == 0
+
+
+@pytest.mark.feature("F-COMM-004")
+def test_F_COMM_004_rate_limit_returns_429(server: str):
+    payload = {"goal": "第一次请求", "to": "pm"}
+    status, first = _request(f"{server}/tasks", method="POST", payload=payload)
+    assert status == 202
+    assert first["task"]
+
+    status, error = _request(f"{server}/tasks", method="POST", payload={"goal": "第二次请求", "to": "pm"})
+    assert status == 429
+    assert error["error"] == "rate_limited"
+
+
+@pytest.mark.feature("F-COMM-004")
+def test_F_COMM_004_unknown_route_is_404(server: str):
+    status, error = _request(f"{server}/no-such-route")
+    assert status == 404
+    assert error["error"] == "not_found"

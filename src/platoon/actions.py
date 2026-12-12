@@ -229,7 +229,7 @@ class ActionExecutor:
 
     def _spend(self, turn: Mapping[str, Any], context: ActionContext) -> ActionResult:
         amount = int(turn.get("amount", 0))
-        context.budget.charge(context.actor, amount)
+        context.budget.charge_spend(context.actor, amount)
         return _result("spend", result={"amount": amount})
 
 

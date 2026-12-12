@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import shlex
 import sys
 import time
@@ -52,6 +53,8 @@ def main(argv: list[str] | None = None) -> int:
             return _cmd_replay(args)
         if args.command == "compare":
             return _cmd_compare(args)
+        if args.command == "serve":
+            return _cmd_serve(args)
     except PlatoonError as exc:
         _print_error(exc.code, exc.reason or str(exc))
         return 2
@@ -110,6 +113,20 @@ def _build_parser() -> argparse.ArgumentParser:
     compare.add_argument("--org", dest="spec", type=Path, help="候选组织声明；默认用录制中的声明")
     compare.add_argument("--script", type=Path, help="候选 scripted 回合脚本；默认沿用录制回合")
     compare.add_argument("--json", action="store_true", help="以 JSON 输出结果")
+
+    serve = sub.add_parser("serve", help="启动 HTTP / webhook 渠道")
+    serve.add_argument("spec", type=Path)
+    serve.add_argument("--script", type=Path, help="scripted 回合脚本（YAML/JSON）")
+    serve.add_argument("--record-dir", type=Path, default=Path("recordings"))
+    serve.add_argument("--host", default="127.0.0.1", help="监听地址，默认 127.0.0.1")
+    serve.add_argument("--port", type=int, default=8080, help="监听端口；0 表示由系统分配")
+    serve.add_argument(
+        "--token",
+        default=os.environ.get("PLATOON_API_TOKEN"),
+        help="共享访问令牌；默认读取 PLATOON_API_TOKEN，未设置则不鉴权",
+    )
+    serve.add_argument("--export", type=Path, help="退出前导出录制")
+    serve.add_argument("--json", action="store_true", help="启动信息以 JSON 输出")
     return parser
 
 
@@ -166,6 +183,34 @@ def _cmd_run(args: argparse.Namespace) -> int:
         return 130
     finally:
         org.stop()
+
+
+def _cmd_serve(args: argparse.Namespace) -> int:
+    from .api import launch
+    from .httpapi import create_server
+
+    scripts = _load_scripts(args.script) if args.script is not None else {}
+    model = ScriptedFileModel(scripts)
+    args.record_dir.mkdir(parents=True, exist_ok=True)
+    org = launch(args.spec, model=model, llm=None, record_dir=args.record_dir)
+    server = create_server(org, host=args.host, port=args.port, token=args.token)
+    info = {"event": "listening", "url": server.url, "org": org.spec.name}
+    if args.json:
+        print(json.dumps(info, ensure_ascii=False))
+    else:
+        print(f"listening on {server.url}（组织：{org.spec.name}）", file=sys.stderr)
+    sys.stdout.flush()
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        pass
+    finally:
+        server.stop()
+        try:
+            _export_if_requested(org, args)
+        finally:
+            org.stop()
+    return 0
 
 
 class _ReplayGuard:
@@ -322,6 +367,8 @@ def _dispatch(org: Org, line: str, *, as_json: bool) -> bool:
             _emit(org.kb_get(_need(rest, "kb <key>")), as_json)
         elif command == "budget":
             _emit(org.budget(rest[0] if rest else None), as_json)
+        elif command == "usage":
+            _emit(org.usage(rest[0] if rest else None), as_json)
         elif command == "supervisor":
             _emit(org.supervisor(), as_json)
         elif command == "violations":
@@ -434,6 +481,7 @@ _HELP = """\
   received <agent>           查看 agent 收到的频道消息
   kb <key>                   读取共享知识
   budget [agent]             查询预算
+  usage [agent]              查询预算与用量明细
   supervisor                 监督状态
   violations <agent>         违规次数
   export <path>              导出录制

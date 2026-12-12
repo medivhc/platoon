@@ -124,6 +124,7 @@ class AgentRunner:
                 self._invalid_count = 0
             elif self._role.model == "scripted":
                 turn = self._model.next_turn(self._name, observation)
+                self._budget.charge_model(self._name, 0)
                 self._record_model_call(observation, turn)
             else:
                 outcome, turn = self._llm_turn(target_task, observation)
@@ -169,6 +170,7 @@ class AgentRunner:
         except Exception as exc:
             # 启动检查之后模型服务仍可能中断。此时让当前任务失败并通知发起方，
             # 但保留调度线程和组织，避免一次模型故障拖垮整个运行。
+            self._budget.charge_model(self._name, 0)
             if self._recorder is not None:
                 self._recorder.record_model_call(
                     role=self._name,
@@ -183,7 +185,7 @@ class AgentRunner:
             else:
                 self._fail_tasks(REASON_MODEL_UNAVAILABLE)
             return "stop", None
-        self._budget.charge(self._name, attempt.cost)
+        self._budget.charge_model(self._name, attempt.cost)
         if self._recorder is not None:
             self._recorder.record_model_call(
                 role=self._name,

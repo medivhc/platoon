@@ -3,6 +3,10 @@
 Platoon 核心是纯 Python，跨平台差异集中在解释器位置、shell 引号规则、路径分隔符、信号与
 文件权限。本页说明各平台能做什么、怎么安装、和 Linux 有什么差异，以及 CI 如何验证。
 
+> 最近一次本机可执行的跨平台冒烟与状态表见
+> [跨平台冒烟（2026-12）](cross-platform.md)：Linux 全量、Termux arm64 实测，
+> Windows/macOS 的覆盖边界与复现命令。
+
 > 相关：[安装教程](tutorial/01-install.md)、[发布工程](RELEASE.md)、[HTTP / webhook 渠道](USER-GUIDE.md)、
 > [CI 工作流](../.github/workflows/ci.yml)。
 

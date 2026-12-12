@@ -139,6 +139,7 @@ uv run --extra dev -p 3.13 pytest tests/ -q
 - W17 发布验收证据：[`docs/acceptance/w17-release.md`](acceptance/w17-release.md)；
 - W18 真实干净环境安装与 HTTP / 用量验收：[`docs/acceptance/w18-install-real.md`](acceptance/w18-install-real.md)；
 - P15 发布检查单复验：[`docs/acceptance/p15-release-audit.md`](acceptance/p15-release-audit.md)；
+- P25 发布候选审计：[`docs/release-audit.md`](release-audit.md)；
 - `CHANGELOG.md` 保留精炼变更摘要并链接 release notes；
 - 发布提交通过全部门槛后创建 annotated tag：
 

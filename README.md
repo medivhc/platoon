@@ -7,7 +7,7 @@
 > 发布包包含一键安装、安装后 smoke、单命令脚本、示例回放、版本一致性检查与干净环境安装验证，
 > 以及请求限流、崩溃自动恢复、滚动升级与回滚工具。
 
-> 仓库按 spec-driven TDD 推进，当前 `249 passed, 4 skipped`，MVP 功能点覆盖 `44/44`。
+> 仓库按 spec-driven TDD 推进，当前 `257 passed, 4 skipped`，MVP 功能点覆盖 `44/44`。
 
 ## 5 分钟快速上手
 
@@ -116,6 +116,7 @@ python scripts/rolling_upgrade.py status --root /srv/platoon --json  # 升级/�
 - [W53 CLI 功能点契约](docs/acceptance/w53-cli.md)：校验、运行、查询、人工操作、录制回放与退出码证据
 - [P15 发布检查单复验](docs/acceptance/p15-release-audit.md)：三 Python 版本、构建、干净安装与安装后 smoke 证据
 - [P18 发布审计](docs/acceptance/p18-release-audit.md)：新基线安装 → CLI → 回放链路、README 可执行性与遗留 TODO 清点
+- [P25 发布候选审计](docs/release-audit.md)：版本/入口、构建安装、发布清单与文档计数复验
 - [发布工程](docs/RELEASE.md)：版本校验、构建、一键安装、安装后 smoke 与一键验收
 - [P14 P3 阶段二错误恢复补强](docs/acceptance/p14-p3-loop.md)：录制版本/必需字段校验、错误注入与修复后回放证据
 - [P11 发布端到端验收](docs/acceptance/p11-release-e2e.md)：录制 → 回放 → 错误恢复的当前证据

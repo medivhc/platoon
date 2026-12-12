@@ -1,14 +1,34 @@
-# Platoon v1.0 GA 发布检查清单
+# Platoon 发布检查清单（v1.0 GA 与后续候选）
 
-> 最近复验：2026-12-12，分支 `p18-release-audit`（基线 `main@fff73af`，不修改 `main`）
-> 验收环境：Linux 5.15 x86_64；uv 0.8.2；Python 3.12.11 / 3.12.16（P15 的 3.11/3.12/3.13 矩阵保留为历史证据）
-> 结论：**通过**。安装 → CLI → 回放全链路、README 快速上手与文档链接已复验；发现并修复
-> 解释器自动检测、README HTTP 示例路径与发布检查依赖说明等问题。完整证据见
-> [`docs/acceptance/p18-release-audit.md`](acceptance/p18-release-audit.md)。
+> 最近复验：2026-12-13，分支 `p25-release-candidate`（基线 `main@3e18c93`，不修改 `main`）
+> 验收环境：Linux x86_64；Python 3.13.5；pytest 9.2.0；ruff 0.17.7；mypy 2.4.1
+> 结论：**通过**。版本元数据、控制台/模块入口、构建、干净 venv 安装、安装后 smoke 与端到端
+> 发布验收均通过；README / 用户指南的测试计数已同步。完整证据见
+> [`docs/release-audit.md`](release-audit.md)。
 >
-> 历史记录：P15 与 p12 的测试数量保留为历史快照，不再代表当前 main；最新数字以第 0 节为准。
+> 历史记录：P18、P15 与 p12 的数字保留为历史快照，不再代表当前 main；最新数字以第 0 节为准。
 
-## 0. P18 复验结果（2026-12-12）
+## 0. P25 发布候选复验结果（2026-12-13）
+
+| # | 检查项 | 命令 | 实际结果 | 结论 |
+| --- | --- | --- | --- | --- |
+| 0.1 | 全量测试（3.13） | `.venv/bin/python -m pytest -q` | `257 passed, 4 skipped` | 通过 |
+| 0.2 | Lint | `.venv/bin/ruff check .` | `All checks passed!` | 通过 |
+| 0.3 | 格式 | `.venv/bin/ruff format --check .` | `162 files already formatted` | 通过 |
+| 0.4 | 类型检查 | `.venv/bin/mypy` | `Success: no issues found in 39 source files` | 通过 |
+| 0.5 | 可追溯性 | `.venv/bin/python tools/check_trace.py` | 78 个功能点，MVP 44/44 | 通过 |
+| 0.6 | 版本一致性 | `.venv/bin/python tools/check_version.py` | `version: 1.0.0`，三处一致 | 通过 |
+| 0.7 | 构建 | `.venv/bin/python -m build` | sdist + wheel 成功 | 通过 |
+| 0.8 | 干净 venv 安装 | `.venv/bin/python scripts/verify_release.py --json` | 5/5 检查通过 | 通过 |
+| 0.9 | 一键安装 + smoke | `./install.sh --wheel dist/platoon-1.0.0-py3-none-any.whl ...` | `init → turn → task → replay` 4/4 | 通过 |
+| 0.10 | 一键发布验收 | `.venv/bin/python scripts/e2e_release.py --json` | 10/10 通过 | 通过 |
+| 0.11 | README 链接 | 本地 Markdown 链接检查 | 70 个文件，0 个失效链接 | 通过 |
+
+说明：本次门槛使用 Python 3.13.5。本机 PATH 只有 `python3=3.8.10`，一键安装 smoke 显式传入
+`--python .venv/bin/python`；4 个跳过项为 3 条 Windows/PowerShell 专用用例和 1 条
+“`platoon.api` 已存在”的自检，均为预期跳过。
+
+### P18 复验结果（历史记录，2026-12-12）
 
 | # | 检查项 | 命令 | 实际结果 | 结论 |
 | --- | --- | --- | --- | --- |
@@ -30,7 +50,7 @@
 
 说明：本次轻验收使用 Python 3.12（安装 smoke 为 3.12.11，测试 / 构建为 3.12.16）；
 P15 的三版本矩阵（3.11 / 3.12 / 3.13）仍作为历史证据保留。
-唯一跳过项仍是 `tests/harness_selftest` 中“`platoon.api` 已存在”的自检，属于预期跳过。
+当时唯一跳过项是 `tests/harness_selftest` 中“`platoon.api` 已存在”的自检，属于预期跳过。
 
 ### P15 复验结果（历史记录）
 
@@ -53,7 +73,7 @@ P15 的三版本矩阵（3.11 / 3.12 / 3.13）仍作为历史证据保留。
 [`docs/RELEASE.md`](RELEASE.md) 使用 `uv run --extra dev -p <版本> ...`。裸命令会因找不到 pytest
 失败，不是产品缺陷。
 
-唯一跳过项仍是 `tests/harness_selftest` 中“`platoon.api` 已存在”的自检，属于预期跳过。
+当时唯一跳过项是 `tests/harness_selftest` 中“`platoon.api` 已存在”的自检，属于预期跳过。
 
 ## 1. 质量门槛（p12 历史记录）
 
@@ -165,22 +185,23 @@ python scripts/e2e_release.py --report /tmp/opencode/p12-e2e.md --json
 
 ## 6. 发布签核
 
-本分支内可完成项：
+本分支内可完成项（P25，Python 3.13.5）：
 
-- [x] 3.11 / 3.12 / 3.13 全量测试通过
+- [x] 全量测试 `257 passed, 4 skipped`（3.11 / 3.12 矩阵沿用 P15 与 CI 历史证据）
 - [x] lint、格式、类型检查通过
-- [x] `check_trace.py` 覆盖 `35/35`
+- [x] `check_trace.py` 覆盖 `44/44`
 - [x] `check_version.py` 三处版本一致
 - [x] sdist / wheel 构建成功
 - [x] 全新 venv 安装 wheel 并跑通 `run → replay`
-- [x] 一键发布验收 10/10
+- [x] 一键安装 smoke 4/4、一键发布验收 10/10
 - [x] 限流、崩溃恢复、滚动升级与回滚用例通过
 - [x] README、用户指南、变更日志、发布工程与功能文档同步
 
 由协调者/负责人执行的外部发布动作：
 
 - [ ] 在 `main` 合入本分支并确认 CI 绿
-- [ ] 打 `v1.0.0` tag
+- [ ] 若发布 `Unreleased` 增量，先提升版本号（建议 `1.1.0`）并补 release notes
+- [ ] 打新版本 tag（`v1.0.0` 已指向历史提交 `a2b71ae`，不能复用）
 - [ ] 上传 PyPI
 - [ ] 创建 GitHub Release 并附本清单与验收报告
 

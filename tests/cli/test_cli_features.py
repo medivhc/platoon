@@ -285,3 +285,15 @@ def test_invalid_script_is_a_local_error(tmp_path: Path) -> None:
     assert result.returncode == 1
     assert "cli_error" in result.stderr
     assert "Traceback" not in result.stderr
+
+
+@pytest.mark.feature("F-MEMBER-001")
+def test_dispatch_tolerates_an_org_without_membership(capsys: pytest.CaptureFixture[str]) -> None:
+    """Shell dispatch 不能假设 org 一定有 membership；旧 stub / 合并分支仍可用。"""
+
+    class _StubOrg:
+        def agents(self) -> list[dict[str, Any]]:
+            return [{"role": "pm"}]
+
+    assert cli._dispatch(_StubOrg(), "agents", as_json=True) is True  # type: ignore[arg-type]
+    assert '"role": "pm"' in capsys.readouterr().out

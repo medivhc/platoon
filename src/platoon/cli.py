@@ -502,8 +502,15 @@ class _ShellState:
         self.actor = actor
 
 
+def _default_actor(org: Org) -> str:
+    """返回默认成员；兼容没有 ``membership`` 的旧 stub/合并分支。"""
+
+    membership = getattr(org, "membership", None)
+    return getattr(membership, "default_actor", None) or "human"
+
+
 def _repl(org: Org, *, as_json: bool, actor: str | None = None) -> int:
-    state = _ShellState(actor or org.membership.default_actor)
+    state = _ShellState(actor or _default_actor(org))
     while True:
         if sys.stdin.isatty():
             try:
@@ -559,7 +566,7 @@ def _dispatch(
     state: _ShellState | None = None,
 ) -> bool:
     if state is None:
-        state = _ShellState(actor or org.membership.default_actor)
+        state = _ShellState(actor or _default_actor(org))
     current = state.actor
     try:
         tokens = split_command_line(line)

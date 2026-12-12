@@ -42,6 +42,13 @@
   `revoke` / `remove` / `role` / `audit` / `permissions` 命令与 shell 成员命令。
   见 [`docs/acceptance/w81-org-roles.md`](docs/acceptance/w81-org-roles.md)。
 
+### 改进
+
+- CLI 用户体验：`platoon --help` 按“组织与任务 / 录制与回放 / 渠道”分组并给出常用示例与退出码表，
+  每个子命令的 `--help` 末尾附可直接运行的示例；错误信息在稳定错误码与原因后追加
+  `提示：...` 修复建议，参数错误会指向对应子命令的帮助；退出码集中为常量，保持
+  `0/1/2/3/130` 契约不变。见 [`docs/acceptance/p16-ux-polish.md`](docs/acceptance/p16-ux-polish.md)。
+
 ### 修复
 
 - 回放保留任务提交成员（W-82）：`human_actions` 记录提交 / 取消 / 接管 / 发布时的成员身份，

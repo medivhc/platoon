@@ -160,3 +160,14 @@
 - Then 若指定了 `--export`，先导出录制
 - And 组织被优雅停止
 - And 进程以退出码 130 结束
+
+### P3-CLI-05 回放分叉与修复
+
+- Given 一份由 `platoon run --submit ... --export` 导出的合法录制
+- When 篡改 `task_events` 后执行 `platoon replay`
+- Then 退出码为 2，stderr 以 `replay_diverged` 开头并指出 `task_events`
+- When 把同一文件改成非法 JSON 后执行 `platoon replay`
+- Then 退出码为 2，stderr 以 `invalid_recording` 开头且没有 traceback
+- When 把同一文件恢复为原始内容后再次执行 `platoon replay`
+- Then 退出码为 0，输出 `verified: true`
+- And 不需要重启进程或清理临时目录

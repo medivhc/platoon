@@ -3,4 +3,4 @@
 公开接口在 ``platoon.api`` 中提供，命令行入口在 ``platoon.cli``。
 """
 
-__version__ = "0.0.1"
+__version__ = "1.0.0"

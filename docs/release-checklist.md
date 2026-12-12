@@ -1,20 +1,37 @@
 # Platoon v1.0 GA 发布检查清单
 
-> 验收日期：2026-12-12
-> 验收分支：`p12-ga-hardening`（基于 `p11-release-e2e`，不修改 `main`）
-> 验收环境：Linux 5.15，Python 3.12.11（另测 3.11.13 / 3.13.5），`pip install -e ".[dev]"`
-> 结论：**通过**。本清单中的命令均在本分支真实执行，结果如下。
+> 最近复验：2026-12-12，分支 `p15-release-audit`（基线 `main@dd3fea5`，不修改 `main`）
+> 验收环境：Linux 5.15 x86_64；uv 0.8.2；Python 3.11.13 / 3.12.11 / 3.13.5
+> 结论：**通过**。第 1–3 节已在 P15 分支真实重跑，完整证据见
+> [`docs/acceptance/p15-release-audit.md`](acceptance/p15-release-audit.md)。
 >
-> 后续 W17 发布分支在本清单基础上补充了一键安装、安装后 `init → turn → task → replay` smoke 与
-> `v1.0.0` tag，最新证据见 [`docs/acceptance/w17-release.md`](acceptance/w17-release.md)；本清单
-> 保留 p12 GA 时点的测试数量。
->
-> W18 后重建：`p12-ga-hardening` 已从包含 p12 合入的 `main@b70c64f` 重建；F-SUP-006（限流）、
-> F-SUP-007（崩溃恢复）、F-REL-001（滚动升级/回滚）均已随 `35e8beb` 落地。重建只修复发布守护测试
-> 对开发机残留旧 `platoon` 的依赖；`PLATOON_PENDING=xfail pytest tests/` 结果为
-> `155 passed, 1 skipped`。安装后 smoke 仍不传 `--source`，仓库测试使用 `--source`。
+> 历史记录：下方第 1–5 节保留 p12 GA 初验与 W18 重建时点的测试数量，不再代表当前 main；
+> 最新数字以本节表格为准。
 
-## 1. 质量门槛
+## 0. P15 复验结果（2026-12-12）
+
+| # | 检查项 | 命令 | 实际结果 | 结论 |
+| --- | --- | --- | --- | --- |
+| 0.1 | 全量测试（3.11） | `PLATOON_PENDING=xfail uv run --extra dev -p 3.11 pytest tests/ -q` | `207 passed, 1 skipped` | 通过 |
+| 0.2 | 全量测试（3.12） | `PLATOON_PENDING=xfail uv run --extra dev -p 3.12 pytest tests/ -q` | `207 passed, 1 skipped` | 通过 |
+| 0.3 | 全量测试（3.13） | `PLATOON_PENDING=xfail uv run --extra dev -p 3.13 pytest tests/ -q` | `207 passed, 1 skipped` | 通过 |
+| 0.4 | Lint | `uv run --extra dev -p 3.13 ruff check .` | `All checks passed!` | 通过 |
+| 0.5 | 格式 | `uv run --extra dev -p 3.13 ruff format --check .` | `149 files already formatted` | 通过 |
+| 0.6 | 类型检查 | `uv run --extra dev -p 3.13 mypy` | `Success: no issues found in 38 source files` | 通过 |
+| 0.7 | 可追溯性 | `uv run --extra dev -p 3.13 python tools/check_trace.py` | `MVP 35/35`（69 个功能点） | 通过 |
+| 0.8 | 版本一致性 | `uv run --extra dev -p 3.13 python tools/check_version.py` | `version: 1.0.0`，三处来源一致 | 通过 |
+| 0.9 | 构建 sdist 与 wheel | `uv run --extra dev -p 3.13 python -m build` | `platoon-1.0.0.tar.gz`、`platoon-1.0.0-py3-none-any.whl` | 通过 |
+| 0.10 | wheel 在全新 venv 安装 | `uv run --extra dev -p 3.13 python scripts/verify_release.py --json` | 5/5 检查通过 | 通过 |
+| 0.11 | 安装后 smoke（不传 `--source`） | `scripts/smoke_e2e.py --platoon <venv>/bin/platoon --python <venv>/bin/python --json` | `init → turn → task → replay` 4/4 | 通过 |
+| 0.12 | GA 加固用例 | `pytest ... -k F_SUP_006` / `-k F_SUP_007` / `tests/release/test_rolling_upgrade.py` | `2 + 1 + 2 = 5 passed` | 通过 |
+
+说明：`uv run -p <版本> pytest` 只安装运行时依赖，pytest/ruff/mypy 来自 `dev` extra；因此按
+[`docs/RELEASE.md`](RELEASE.md) 使用 `uv run --extra dev -p <版本> ...`。裸命令会因找不到 pytest
+失败，不是产品缺陷。
+
+唯一跳过项仍是 `tests/harness_selftest` 中“`platoon.api` 已存在”的自检，属于预期跳过。
+
+## 1. 质量门槛（p12 历史记录）
 
 | # | 检查项 | 命令 | 实际结果 | 结论 |
 | --- | --- | --- | --- | --- |
@@ -29,7 +46,7 @@
 
 唯一跳过项是 `tests/harness_selftest` 中“`platoon.api` 尚不存在”的自检，属于预期跳过，不是失败。
 
-## 2. 构建与干净安装
+## 2. 构建与干净安装（p12 历史记录）
 
 | # | 检查项 | 命令 | 实际结果 | 结论 |
 | --- | --- | --- | --- | --- |
@@ -46,7 +63,7 @@ dist/platoon-1.0.0-py3-none-any.whl   58,332 bytes
 dist/platoon-1.0.0.tar.gz            475,442 bytes
 ```
 
-## 3. GA 加固验收
+## 3. GA 加固验收（p12 历史记录）
 
 ### 3.1 请求限流（F-SUP-006）
 
@@ -100,7 +117,7 @@ python scripts/rolling_upgrade.py status --root <部署目录> --json
 
 GA 加固相关用例合计：`5 passed`。
 
-## 4. 端到端发布验收
+## 4. 端到端发布验收（p12 历史记录）
 
 ```bash
 python scripts/e2e_release.py --report /tmp/opencode/p12-e2e.md --json

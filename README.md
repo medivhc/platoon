@@ -6,7 +6,7 @@
 > 状态：**1.0.0 已发布**。MVP 35 个功能点全部实现；CLI 提供运行、录制、确定性回放与回放对比；
 > 发布包包含一键安装、安装后 smoke、单命令脚本、示例回放、版本一致性检查与干净环境安装验证，
 > 以及请求限流、崩溃自动恢复、滚动升级与回滚工具。
-> 仓库按 spec-driven TDD 推进，当前 `162 passed, 1 skipped`，MVP 功能点覆盖 `35/35`。
+> 仓库按 spec-driven TDD 推进，当前 `207 passed, 1 skipped`，MVP 功能点覆盖 `35/35`。
 
 ## 5 分钟快速上手
 
@@ -87,6 +87,7 @@ python scripts/rolling_upgrade.py status --root /srv/platoon --json  # 升级/�
 - [v1.0.0 发布说明](docs/release-notes/v1.0.0.md)：亮点、一键安装、smoke、升级与已知边界
 - [W17 v1.0.0 发布验收](docs/acceptance/w17-release.md)：tag、构建、安装、smoke 与质量门槛证据
 - [W18 真实干净环境安装](docs/acceptance/w18-install-real.md)：全新 venv、安装 smoke、HTTP 渠道与用量明细
+- [P15 发布检查单复验](docs/acceptance/p15-release-audit.md)：三 Python 版本、构建、干净安装与安装后 smoke 证据
 - [发布工程](docs/RELEASE.md)：版本校验、构建、一键安装、安装后 smoke 与一键验收
 - [P14 P3 阶段二错误恢复补强](docs/acceptance/p14-p3-loop.md)：录制版本/必需字段校验、错误注入与修复后回放证据
 - [P11 发布端到端验收](docs/acceptance/p11-release-e2e.md)：录制 → 回放 → 错误恢复的当前证据

@@ -1,5 +1,8 @@
 # P11 多 Python 版本测试证据
 
+> 历史记录：本文件是 P11 时点的测试矩阵，测试数量不再代表当前 main；
+> 最新复验见 [`p15-release-audit.md`](p15-release-audit.md)。
+>
 > 验收日期：2026-12-12
 > 分支：`p11-release-e2e`（基线 `main@4905f81`）
 > 环境：Linux x86_64，uv 管理的隔离环境

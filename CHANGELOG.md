@@ -36,11 +36,15 @@
 - 新增 4 条已安装 CLI 的 P3 闭环验收：`run --submit --export` → `replay`、分叉/损坏录制与
   修复后重放、真实 `Ctrl-C` 导出并退出 130、`--submit` 缺少 `--to` 的启动前校验。见
   [`docs/acceptance/p3-stage2.md`](docs/acceptance/p3-stage2.md) 第 8 节。
+- P22 补测已安装 CLI 的发布/停止与人工接管回放；CLI 错误恢复增加版本缺失后修复、模型调用
+  元素损坏、人类操作 `after_seq` 越界与未知 `--task` 的稳定错误码断言。见
+  [`docs/acceptance/p3-stage2.md`](docs/acceptance/p3-stage2.md) 第 9 节。
 
 ### 文档
 
 - 同步 `FEATURES.md`、`docs/DESIGN.md`、`docs/USER-GUIDE.md`、`docs/QUICKSTART.md`、
   `docs/specs/stage2-scenarios.md` 与 P14 验收清单；刷新阶段二验收清单的当前证据。
+- P22 在阶段二验收清单补充 CLI 回放旅程、错误恢复门槛与未补缺口，并同步用户视角验收清单。
 - `docs/VISION.md` 路线图功能点数量同步为当前 `FEATURES.md`：MVP 44、V2 27、后续 7。
 
 

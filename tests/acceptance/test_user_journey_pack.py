@@ -95,6 +95,43 @@ pm:
   - {action: deliver, status: success, artifact: p3-loop-1}
 """
 
+TAKEOVER_ORG = """\
+org: journey-takeover
+roles:
+  pm:
+    reports_to: null
+    budget: 1000
+    model: scripted
+  dev:
+    reports_to: pm
+    budget: 1000
+    model: scripted
+"""
+
+TAKEOVER_TURNS = """\
+pm:
+  - {action: delegate, to: dev, goal: 写代码, acceptance: 能跑}
+  - {action: wait}
+  - {action: reject, reason: 第一次打回}
+  - {action: wait}
+  - {action: reject, reason: 第二次打回}
+  - {action: wait}
+  - {action: reject, reason: 第三次打回}
+  - {action: wait}
+  - {action: accept}
+  - {action: deliver, status: success, artifact: release-2}
+dev:
+  - {action: deliver, status: success, artifact: login-v1}
+  - {action: deliver, status: success, artifact: login-v2}
+  - {action: deliver, status: success, artifact: login-v3}
+  - {action: deliver, status: success, artifact: login-v4}
+"""
+
+WAIT_TURNS = """\
+pm:
+  - {action: wait}
+"""
+
 
 @dataclass(frozen=True)
 class Installed:
@@ -580,6 +617,98 @@ def test_cli_submit_without_to_fails_before_launch(installed: Installed, tmp_pat
     assert result.returncode == 2, _output(result)
     assert "--to" in result.stderr
     assert not record_dir.exists()
+
+
+def test_cli_replay_publish_and_stop_journey(installed: Installed, tmp_path: Path) -> None:
+    """已安装 CLI：发布与停止都在录制位置注入，回放后任务状态一致。"""
+    org = _write(tmp_path / "p3-actions-org.yaml", P3_ORG)
+    turns = _write(tmp_path / "p3-actions-turns.yaml", WAIT_TURNS)
+    recording = tmp_path / "p3-actions-run.json"
+
+    with _repl(
+        installed,
+        [
+            "run",
+            str(org),
+            "--script",
+            str(turns),
+            "--record-dir",
+            str(tmp_path / "p3-actions-recordings"),
+            "--export",
+            str(recording),
+            "--json",
+        ],
+        cwd=tmp_path,
+    ) as session:
+        created = session.command("submit --to pm --acceptance 可以回放 发布后停止")
+        task_id = created["task"]
+        _wait_task(session, task_id, lambda task: task["state"] in {"accepted", "running"})
+        published = session.command("publish org/eng/pm/build hello")
+        assert published == {"published": "org/eng/pm/build"}
+        session.send("stop")
+        code = session.proc.wait(timeout=10)
+
+    assert code == 0
+    assert recording.is_file(), "发布/停止后没有导出录制"
+    data = json.loads(recording.read_text(encoding="utf-8"))
+    assert [action["action"] for action in data["human_actions"]] == ["submit", "publish", "stop"]
+    assert data["tasks"][task_id]["state"] == "cancelled"
+
+    replay = _run(
+        [str(installed.platoon), "replay", str(recording), "--json"],
+        cwd=tmp_path,
+    )
+    assert replay.returncode == 0, _output(replay)
+    summary = json.loads(replay.stdout)
+    assert summary["verified"] is True
+    assert summary["tasks"][task_id]["state"] == "cancelled"
+
+
+def test_cli_replay_takeover_journey(installed: Installed, tmp_path: Path) -> None:
+    """已安装 CLI：人工接管在中段注入，回放后打回次数与最终结果一致。"""
+    org = _write(tmp_path / "p3-takeover-org.yaml", TAKEOVER_ORG)
+    turns = _write(tmp_path / "p3-takeover-turns.yaml", TAKEOVER_TURNS)
+    recording = tmp_path / "p3-takeover-run.json"
+
+    with _repl(
+        installed,
+        [
+            "run",
+            str(org),
+            "--script",
+            str(turns),
+            "--record-dir",
+            str(tmp_path / "p3-takeover-recordings"),
+            "--export",
+            str(recording),
+            "--json",
+        ],
+        cwd=tmp_path,
+    ) as session:
+        created = session.command("submit --to pm --acceptance 可以登录 交付登录功能")
+        root_id = created["task"]
+        delegated = _wait_task(session, root_id, lambda task: bool(task["children"]))
+        child_id = delegated["children"][0]
+        _wait_task(session, child_id, lambda task: task["state"] == "awaiting_human")
+        session.command(f"takeover {child_id} continue 按打回意见修复")
+        _wait_task(session, root_id, lambda task: task["state"] == "succeeded")
+        session.send("quit")
+
+    assert recording.is_file(), "人工接管后没有导出录制"
+    data = json.loads(recording.read_text(encoding="utf-8"))
+    assert [action["action"] for action in data["human_actions"]] == ["submit", "takeover"]
+    assert data["tasks"][child_id]["rejections"] == 3
+
+    replay = _run(
+        [str(installed.platoon), "replay", str(recording), "--json"],
+        cwd=tmp_path,
+    )
+    assert replay.returncode == 0, _output(replay)
+    summary = json.loads(replay.stdout)
+    assert summary["verified"] is True
+    assert summary["tasks"][root_id]["state"] == "succeeded"
+    assert summary["tasks"][child_id]["state"] == "succeeded"
+    assert summary["tasks"][child_id]["rejections"] == 3
 
 
 def test_http_channel_journey(installed: Installed, tmp_path: Path) -> None:

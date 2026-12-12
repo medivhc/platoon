@@ -21,7 +21,9 @@ python3 --version
 # 期望输出 Python 3.11.x、3.12.x 或 3.13.x
 ```
 
-如果本机 `python3` 低于 3.11，请先升级，或用 pyenv、uv 等工具切换到 3.11+。
+如果本机 `python3` 低于 3.11，请用 `./install.sh --python python3.13` 指定一个 3.11+
+解释器（`python3.13` 可换成 `python3.12` / `python3.11`；已有旧版本创建的 `.venv` 时先
+`rm -rf .venv`），或先用 pyenv、uv 切换到 3.11+。
 版本不够时安装会直接失败，不会生成半可用的环境。
 
 ---

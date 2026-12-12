@@ -20,8 +20,9 @@ python3 --version        # 期望 3.11+；低于 3.11 就不要继续用它
 command -v python3.13 || command -v python3.12 || command -v python3.11
 ```
 
-如果 `python3` 低于 3.11，请把下面命令里的 `python3` 换成检测到的 `python3.13` /
-`python3.12` / `python3.11`，或用 pyenv、uv 切换到 3.11+。用低版本创建 venv 后，
+如果 `python3` 低于 3.11，请用 `./install.sh --python python3.13` 指定检测到的
+`python3.13` / `python3.12` / `python3.11`（也可以先 `export PLATOON_PYTHON=python3.13`；
+已有旧版本创建的 `.venv` 时先 `rm -rf .venv`），或用 pyenv、uv 切换到 3.11+。用低版本创建 venv 后，
 安装失败信息通常只会提示找不到 `setuptools` 或 pip 无法进行 editable 安装，不容易看出
 根因是解释器太旧。
 
@@ -173,9 +174,12 @@ curl -s localhost:8080/health
 curl -s -X POST localhost:8080/tasks \
   -H "Authorization: Bearer secret" -H 'Content-Type: application/json' \
   -d '{"goal":"交付登录功能","acceptance":"可以登录","to":"pm"}'
-curl -s localhost:8080/tasks/t1
+curl -s -H "Authorization: Bearer secret" localhost:8080/tasks/t1
 curl -s -H "Authorization: Bearer secret" localhost:8080/usage
 ```
+
+除 `/health` 外都要带令牌。若不需要鉴权，启动时不要设置 `PLATOON_API_TOKEN`，也不要传
+`--token ""`；空字符串会被当成空令牌，反而让请求返回 `401`。
 
 完整路由、鉴权与错误码见[用户指南 8.2](USER-GUIDE.md#82-http--webhook-渠道已实现)。
 

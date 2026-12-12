@@ -126,13 +126,15 @@ uv run --extra dev -p 3.12 pytest tests/ -q
 uv run --extra dev -p 3.13 pytest tests/ -q
 ```
 
-当前结果见 [`docs/acceptance/p11-python-matrix.md`](acceptance/p11-python-matrix.md)。
+当前结果见 [`docs/acceptance/p15-release-audit.md`](acceptance/p15-release-audit.md)
+（历史 P11 矩阵见 [`p11-python-matrix.md`](acceptance/p11-python-matrix.md)）。
 
 ## 7. Release notes 与 tag
 
 - 对外发布说明：[`docs/release-notes/v1.0.0.md`](release-notes/v1.0.0.md)；
 - W17 发布验收证据：[`docs/acceptance/w17-release.md`](acceptance/w17-release.md)；
 - W18 真实干净环境安装与 HTTP / 用量验收：[`docs/acceptance/w18-install-real.md`](acceptance/w18-install-real.md)；
+- P15 发布检查单复验：[`docs/acceptance/p15-release-audit.md`](acceptance/p15-release-audit.md)；
 - `CHANGELOG.md` 保留精炼变更摘要并链接 release notes；
 - 发布提交通过全部门槛后创建 annotated tag：
 

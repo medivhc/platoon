@@ -55,6 +55,10 @@
 - P25 发布候选审计：新增 [`docs/release-audit.md`](docs/release-audit.md)，复验版本/入口、构建、
   干净安装、安装后 smoke 与发布清单，并把 README / 用户指南的测试计数同步为
   `257 passed, 4 skipped`。
+- W-71 开源协议对比：新增 [`docs/license-comparison.md`](docs/license-comparison.md)，
+  对比 Apache-2.0 / MIT / BSD-3-Clause / MPL-2.0 / GPL-3.0（附 AGPL-3.0 参照），
+  结合 platoon 现状给出“保持 Apache-2.0、暂不双许可、不加限制性附加条款”的结论与
+  治理清单；`docs/research/license.md` 保留为初稿快照并互相链接。
 
 
 ## [1.0.0] - 2026-12-12

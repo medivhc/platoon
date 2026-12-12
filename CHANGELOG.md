@@ -19,6 +19,9 @@
 
 ### 修复
 
+- `install.sh` 在默认 `python3` 低于 3.11 时自动尝试 `python3.13` / `python3.12` / `python3.11`；
+  失败信息补充 `--python` 与 `PLATOON_PYTHON` 用法。`scripts/_common.sh` 同步自动探测，
+  与 QUICKSTART 的说明保持一致。
 - 录制读取不再把缺失的 `version` 静默当作当前版本；版本缺失、类型错误或未来版本都以
   `invalid_recording` 拒绝。
 - `messages` / `task_events` / `model_calls` 成为显式必需列表；消息字段、模型调用的
@@ -30,14 +33,15 @@
 - 新增三条真实用户旅程验收：`./install.sh` 安装 → 启动 → 执行 scripted 回合 → 取消 → 回放、
   HTTP 渠道提交与查询、CLI 预算与用量明细。用例只通过安装后的 `platoon` 子进程工作，
   任何一条失败都会让测试套件变红。
-- 新增 4 条已安装 CLI 的 P3 闭环验收：`run --submit --export` → `replay`、分叉/损坏录制与
-  修复后重放、真实 `Ctrl-C` 导出并退出 130、`--submit` 缺少 `--to` 的启动前校验。见
-  [`docs/acceptance/p3-stage2.md`](docs/acceptance/p3-stage2.md) 第 8 节。
 
 ### 文档
 
 - 同步 `FEATURES.md`、`docs/DESIGN.md`、`docs/USER-GUIDE.md`、`docs/QUICKSTART.md`、
-  `docs/specs/stage2-scenarios.md` 与 P14 验收清单；刷新阶段二验收清单的当前证据。
+  `docs/specs/stage2-scenarios.md` 与 P14 验收清单。
+- P18 发布审计：README / QUICKSTART / RELEASE / 教程补充解释器指定与发布依赖说明，HTTP 示例改用
+  `examples/demo/` 下真实文件；发布检查单同步到当前基线（`219 passed`、78 个功能点、MVP 44/44），
+  修复 P11 Python 矩阵的 CI 链接。证据见
+  [`docs/acceptance/p18-release-audit.md`](docs/acceptance/p18-release-audit.md)。
 
 
 ## [1.0.0] - 2026-12-12

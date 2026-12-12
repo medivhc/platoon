@@ -20,8 +20,9 @@ python3 --version        # 期望 3.11+；低于 3.11 就不要继续用它
 command -v python3.13 || command -v python3.12 || command -v python3.11
 ```
 
-如果 `python3` 低于 3.11，请把下面命令里的 `python3` 换成检测到的 `python3.13` /
-`python3.12` / `python3.11`，或用 pyenv、uv 切换到 3.11+。用低版本创建 venv 后，
+如果 `python3` 低于 3.11，`./install.sh` 会自动尝试 `python3.13` / `python3.12` /
+`python3.11`；都不可用时用 `--python` 或 `PLATOON_PYTHON` 指定实际路径。手动创建 venv 时，
+请直接用检测到的版本化命令（例如 `python3.12 -m venv .venv`）。用低版本创建 venv 后，
 安装失败信息通常只会提示找不到 `setuptools` 或 pip 无法进行 editable 安装，不容易看出
 根因是解释器太旧。
 
@@ -33,6 +34,9 @@ command -v python3.13 || command -v python3.12 || command -v python3.11
 
 ```bash
 ./install.sh
+# 默认 python3 低于 3.11 且找不到 python3.13/3.12/3.11 时，显式指定：
+# ./install.sh --python python3.12
+# PLATOON_PYTHON=python3.12 ./install.sh
 source .venv/bin/activate          # Windows: .venv\Scripts\activate
 platoon --version
 # platoon 1.0.0

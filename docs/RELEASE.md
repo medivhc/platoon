@@ -1,6 +1,7 @@
 # Platoon 1.0 发布工程
 
-本文说明如何校验版本、构建 1.0 包、在干净环境验证 wheel，并跑完发布前的端到端验收。
+本文说明如何校验版本、一键安装、构建 1.0 包、在干净环境验证 wheel、完成安装后 smoke，并跑完
+发布前的端到端验收。
 
 ## 1. 版本策略
 
@@ -22,7 +23,49 @@ python tools/check_version.py
 
 不一致时脚本返回 1，并列出各来源的实际版本。CI 的 Lint 任务会执行这项检查。
 
-## 2. 构建
+## 2. 一键安装与安装后 smoke
+
+仓库根目录提供 `install.sh`，把「创建 venv → pip 安装 → 验证入口 → smoke e2e」收敛为一条命令：
+
+```bash
+./install.sh
+```
+
+常用选项：
+
+```bash
+./install.sh --dev                                        # 可编辑安装 + 开发依赖
+./install.sh --venv /opt/platoon-venv                     # 自定义虚拟环境
+./install.sh --wheel dist/platoon-1.0.0-py3-none-any.whl  # 从 wheel 安装
+./install.sh --no-smoke                                   # 只安装
+./install.sh --report docs/acceptance/w17-install-smoke.md
+./install.sh --json                                       # 最后输出 JSON 摘要
+```
+
+安装脚本会验证：
+
+1. 解释器版本 >= 3.11；
+2. `platoon --version` 与 `python -m platoon --version` 都输出 `platoon 1.0.0`；
+3. 可选地执行安装后 smoke。
+
+安装后 smoke 由 `scripts/smoke_e2e.py` 驱动，只通过真实 CLI 子进程工作：
+
+| 阶段 | 验证内容 |
+| --- | --- |
+| `init` | 生成组织声明与回合脚本；`platoon validate`、控制台入口、模块入口可用 |
+| `turn` | pm / dev / qa 的 scripted 回合执行，导出录制 |
+| `task` | 根任务 `t1` 成功，`children=[t2, t3]`，结果 `{"artifact": "release-1"}` |
+| `replay` | 确定性回放 `verified=true`，单任务过滤只输出 `t1` |
+
+单独运行：
+
+```bash
+python scripts/smoke_e2e.py
+python scripts/smoke_e2e.py --platoon .venv/bin/platoon --python .venv/bin/python --json
+python scripts/smoke_e2e.py --report docs/acceptance/w17-install-smoke.md
+```
+
+## 3. 构建
 
 ```bash
 python -m build
@@ -35,10 +78,10 @@ dist/platoon-1.0.0.tar.gz
 dist/platoon-1.0.0-py3-none-any.whl
 ```
 
-sdist 通过 `MANIFEST.in` 带上 CHANGELOG、文档、示例、脚本、测试与发布工具。构建依赖 `build>=1`，
-已包含在 `.[dev]` 中。
+sdist 通过 `MANIFEST.in` 带上 CHANGELOG、release notes、文档、示例、脚本、测试与发布工具。构建依赖
+`build>=1`，已包含在 `.[dev]` 中。
 
-## 3. 干净环境安装验证
+## 4. 干净环境安装验证
 
 ```bash
 python scripts/verify_release.py
@@ -53,7 +96,7 @@ python scripts/verify_release.py
 
 全部通过时返回 0。`--json` 输出机器可读摘要，`--dist` 可指定其他产物目录。
 
-## 4. 一键端到端验收
+## 5. 一键端到端验收
 
 ```bash
 python scripts/e2e_release.py
@@ -69,7 +112,7 @@ python scripts/e2e_release.py
 默认报告写到 [`docs/acceptance/p11-release-e2e.md`](acceptance/p11-release-e2e.md)。`--skip-runtime`
 可跳过 pytest 用例，`--json` 输出汇总。
 
-## 5. 多 Python 版本
+## 6. 多 Python 版本
 
 CI 在 Python 3.11 / 3.12 / 3.13 上跑全量 pytest。本地等价命令：
 
@@ -81,7 +124,23 @@ uv run --extra dev -p 3.13 pytest tests/ -q
 
 当前结果见 [`docs/acceptance/p11-python-matrix.md`](acceptance/p11-python-matrix.md)。
 
-## 6. 发布前清单
+## 7. Release notes 与 tag
+
+- 对外发布说明：[`docs/release-notes/v1.0.0.md`](release-notes/v1.0.0.md)；
+- W17 发布验收证据：[`docs/acceptance/w17-release.md`](acceptance/w17-release.md)；
+- `CHANGELOG.md` 保留精炼变更摘要并链接 release notes；
+- 发布提交通过全部门槛后创建 annotated tag：
+
+```bash
+git tag -a v1.0.0 -m "Platoon v1.0.0"
+git push origin w17-release
+git push origin v1.0.0
+```
+
+合入 `main` 前由协调者确认 tag 指向的发布提交与合入方式；`main` 由协调者更新，发布分支不直接
+修改 `main`。
+
+## 8. 发布前清单
 
 - [ ] `python tools/check_version.py` 通过
 - [ ] `pytest` 在 3.11 / 3.12 / 3.13 全绿
@@ -89,18 +148,20 @@ uv run --extra dev -p 3.13 pytest tests/ -q
 - [ ] `python tools/check_trace.py` 输出 `MVP 35/35`
 - [ ] `python -m build` 生成 sdist 与 wheel
 - [ ] `python scripts/verify_release.py` 在干净 venv 通过
+- [ ] `./install.sh` 在干净 venv 安装并通过 `init → turn → task → replay`
 - [ ] `python scripts/e2e_release.py` 通过并更新验收报告
 - [ ] `pytest tests/release/test_rolling_upgrade.py` 覆盖升级、自动回滚与手动回滚
-- [ ] `CHANGELOG.md`、README 与用户指南的版本/测试数量一致
+- [ ] `CHANGELOG.md`、release notes、README 与用户指南的版本/测试数量一致
 - [ ] 逐项完成 [v1.0 GA 发布检查清单](release-checklist.md)
 
-## 7. 滚动升级
+## 9. 滚动升级
 
 生产部署使用 [`scripts/rolling_upgrade.py`](ROLLING-UPGRADE.md) 逐节点升级；每个节点切换前做
 健康检查，任一节点失败会自动回滚已切换节点。完整用法、目录布局与回滚验证见
 [滚动升级与回滚](ROLLING-UPGRADE.md)。
 
-## 8. 范围说明
+## 10. 范围说明
 
-1.0 只保证源码包与 wheel 可构建、可安装、可验收；上传 PyPI、打 tag 与创建 GitHub Release
-由协调者执行。真实云模型适配器、Zenoh 通信层与 V2 回放对比之外的能力不在本版本范围内。
+1.0 保证源码包与 wheel 可构建、可安装、可验收，并提供一键安装、安装后 smoke、release notes 与
+tag。上传 PyPI 与创建 GitHub Release 页面由协调者在合入 `main` 后执行。真实云模型适配器、Zenoh
+通信层与 V2 回放对比之外的能力不在本版本范围内。

@@ -23,12 +23,22 @@ python3 --version        # 应显示 3.11+
 
 ## 1. 安装（约 1 分钟）
 
+一条命令完成 venv、pip 安装、入口校验和安装后 smoke：
+
 ```bash
-python3 -m venv .venv
+./install.sh
 source .venv/bin/activate          # Windows: .venv\Scripts\activate
-python -m pip install -e .
 platoon --version
 # platoon 1.0.0
+```
+
+`install.sh` 会依次验证 `init → turn → task → replay`：组织声明可校验、scripted 回合能运行、
+根任务 `t1` 成功交付 `release-1`、录制可确定性回放。只想手动安装时：
+
+```bash
+python3 -m venv .venv
+source .venv/bin/activate
+python -m pip install -e ".[dev]"
 ```
 
 没有安装也可以用 `PYTHONPATH=src python3 -m platoon ...` 代替 `platoon ...`；`./scripts/` 下的

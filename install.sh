@@ -1,0 +1,197 @@
+#!/usr/bin/env bash
+# Platoon 1.0 一键安装：创建 venv → pip 安装 → 验证入口 → 安装后 smoke e2e。
+#
+#   ./install.sh
+#   ./install.sh --venv /opt/platoon-venv
+#   ./install.sh --dev                  # 可编辑安装并带开发依赖
+#   ./install.sh --wheel dist/platoon-1.0.0-py3-none-any.whl
+#   ./install.sh --no-smoke
+#   ./install.sh --report docs/acceptance/w17-install-smoke.md --json
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+VENV="${PLATOON_VENV:-$ROOT/.venv}"
+PYTHON_BIN="${PLATOON_PYTHON:-python3}"
+DEV=0
+SMOKE=1
+WHEEL=""
+REPORT=""
+JSON=0
+
+usage() {
+  cat <<'EOF'
+用法：./install.sh [选项]
+
+选项：
+  --venv PATH      虚拟环境目录（默认 ./.venv，或 $PLATOON_VENV）
+  --python CMD     用于创建 venv 的 Python（默认 python3，或 $PLATOON_PYTHON）
+  --dev            可编辑安装并安装开发依赖（pytest / ruff / mypy 等）
+  --wheel PATH     从已有 wheel 安装，而不是从源码构建
+  --no-smoke       安装后不运行 init → turn → task → replay smoke
+  --report PATH    把 smoke 的 Markdown 报告写到指定路径
+  --json           smoke 成功时向 stdout 输出 JSON 摘要；安装日志走 stderr
+  -h, --help       显示帮助
+
+示例：
+  ./install.sh
+  ./install.sh --dev --report /tmp/platoon-install-smoke.md
+  ./install.sh --wheel dist/platoon-1.0.0-py3-none-any.whl
+
+安装完成后：
+  source .venv/bin/activate
+  platoon --version
+EOF
+}
+
+log() {
+  if [ "$JSON" = 1 ]; then
+    printf '%s\n' "$*" >&2
+  else
+    printf '%s\n' "$*"
+  fi
+}
+
+die() {
+  printf '错误：%s\n' "$*" >&2
+  exit 1
+}
+
+while [ "$#" -gt 0 ]; do
+  case "$1" in
+    --venv)
+      [ "$#" -ge 2 ] || die "--venv 缺少路径"
+      VENV="$2"
+      shift 2
+      ;;
+    --python)
+      [ "$#" -ge 2 ] || die "--python 缺少命令"
+      PYTHON_BIN="$2"
+      shift 2
+      ;;
+    --dev)
+      DEV=1
+      shift
+      ;;
+    --wheel)
+      [ "$#" -ge 2 ] || die "--wheel 缺少路径"
+      WHEEL="$2"
+      shift 2
+      ;;
+    --no-smoke)
+      SMOKE=0
+      shift
+      ;;
+    --report)
+      [ "$#" -ge 2 ] || die "--report 缺少路径"
+      REPORT="$2"
+      shift 2
+      ;;
+    --json)
+      JSON=1
+      shift
+      ;;
+    -h|--help)
+      usage
+      exit 0
+      ;;
+    *)
+      die "未知参数：$1（用 --help 查看用法）"
+      ;;
+  esac
+done
+
+command -v "$PYTHON_BIN" >/dev/null 2>&1 || die "找不到 Python：$PYTHON_BIN"
+"$PYTHON_BIN" -c 'import sys; raise SystemExit(0 if sys.version_info >= (3, 11) else 1)' \
+  || die "Platoon 需要 Python 3.11+，当前为 $("$PYTHON_BIN" --version 2>&1)"
+
+case "$(uname -s)" in
+  MINGW*|MSYS*|CYGWIN*) BIN_DIR="$VENV/Scripts"; EXE=".exe" ;;
+  *) BIN_DIR="$VENV/bin"; EXE="" ;;
+esac
+VENV_PY="$BIN_DIR/python$EXE"
+VENV_PLATOON="$BIN_DIR/platoon$EXE"
+
+if [ -n "$WHEEL" ] && [ "$DEV" = 1 ]; then
+  die "--wheel 与 --dev 不能同时使用"
+fi
+if [ -n "$WHEEL" ] && [ ! -f "$WHEEL" ]; then
+  die "wheel 不存在：$WHEEL"
+fi
+
+log "==> 仓库：$ROOT"
+log "==> 虚拟环境：$VENV"
+if [ ! -x "$VENV_PY" ]; then
+  log "==> 创建 venv（$("$PYTHON_BIN" --version 2>&1)）"
+  "$PYTHON_BIN" -m venv "$VENV"
+else
+  log "==> 复用已有 venv"
+fi
+[ -x "$VENV_PY" ] || die "venv 创建失败：$VENV_PY 不存在"
+
+log "==> 升级 pip"
+"$VENV_PY" -m pip install --quiet --disable-pip-version-check --upgrade pip \
+  || log "    警告：pip 升级失败，继续使用现有 pip"
+
+if [ -n "$WHEEL" ]; then
+  log "==> pip install wheel：$WHEEL"
+  "$VENV_PY" -m pip install --quiet --disable-pip-version-check "$WHEEL"
+elif [ "$DEV" = 1 ]; then
+  log "==> pip install -e \".[dev]\""
+  "$VENV_PY" -m pip install --quiet --disable-pip-version-check -e "$ROOT[dev]"
+else
+  log "==> pip install ."
+  "$VENV_PY" -m pip install --quiet --disable-pip-version-check "$ROOT"
+fi
+
+EXPECTED_VERSION="$(
+  "$VENV_PY" - "$ROOT/pyproject.toml" <<'PY' 2>/dev/null || true
+import sys
+import tomllib
+
+with open(sys.argv[1], "rb") as handle:
+    print(tomllib.load(handle)["project"]["version"])
+PY
+)"
+
+log "==> 验证控制台入口与模块入口"
+CONSOLE_VERSION="$("$VENV_PLATOON" --version)"
+MODULE_VERSION="$("$VENV_PY" -m platoon --version)"
+if [ -n "$EXPECTED_VERSION" ]; then
+  [ "$CONSOLE_VERSION" = "platoon $EXPECTED_VERSION" ] \
+    || die "控制台入口版本不符：$CONSOLE_VERSION（期望 platoon $EXPECTED_VERSION）"
+  [ "$MODULE_VERSION" = "platoon $EXPECTED_VERSION" ] \
+    || die "模块入口版本不符：$MODULE_VERSION（期望 platoon $EXPECTED_VERSION）"
+fi
+log "    $CONSOLE_VERSION"
+log "    $MODULE_VERSION"
+
+if [ "$SMOKE" = 0 ]; then
+  if [ "$JSON" = 1 ]; then
+    printf '{"ok":true,"version":"%s","venv":"%s","smoke":false}\n' \
+      "${EXPECTED_VERSION:-unknown}" "$VENV"
+  else
+    log ""
+    log "安装完成（已跳过 smoke）。启用环境："
+    log "  source \"$BIN_DIR/activate\""
+    log "  platoon --version"
+  fi
+  exit 0
+fi
+
+SMOKE_ARGS=(--platoon "$VENV_PLATOON" --python "$VENV_PY")
+if [ -n "$REPORT" ]; then
+  SMOKE_ARGS+=(--report "$REPORT")
+fi
+if [ "$JSON" = 1 ]; then
+  SMOKE_ARGS+=(--json)
+fi
+
+log "==> 安装后 smoke：init → turn → task → replay"
+"$VENV_PY" "$ROOT/scripts/smoke_e2e.py" "${SMOKE_ARGS[@]}"
+
+if [ "$JSON" = 0 ]; then
+  log ""
+  log "安装完成。启用环境："
+  log "  source \"$BIN_DIR/activate\""
+  log "  platoon --version"
+fi

@@ -101,6 +101,10 @@
   新增 6.5 节记录审计持久化导致的端到端吞吐退化、根因与后续建议；README / 用户指南的测试
   计数同步为 `317 passed, 4 skipped`，功能点 83 个 / MVP 49。见
   [`docs/acceptance/p29-bench-docs.md`](docs/acceptance/p29-bench-docs.md)。
+- P30 文档站迭代：用户指南新增 [6.4 组织角色与权限](docs/USER-GUIDE.md#64-组织角色与权限成员--邀请--审计)
+  章节，覆盖成员声明、owner/admin/member 权限矩阵、邀请 → 接受 → 改角色 → 移除、越权错误码
+  与审计查询的示例命令和真实输出；README / 用户指南测试计数同步为
+  `322 passed, 4 skipped`。见 [`docs/acceptance/p30-docsite.md`](docs/acceptance/p30-docsite.md)。
 
 
 ## [1.0.0] - 2026-12-12

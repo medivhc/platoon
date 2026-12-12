@@ -7,6 +7,7 @@
 from __future__ import annotations
 
 import json
+import tempfile
 
 import pytest
 
@@ -96,6 +97,21 @@ def test_pipeline_benchmark_covers_dispatch_actions_state_and_recording() -> Non
     for row in results:
         assert row.samples_ms
         assert all(value >= 0 for value in row.samples_ms)
+
+
+def test_pipeline_benchmark_isolates_org_state_from_shared_temp(
+    monkeypatch: pytest.MonkeyPatch, tmp_path
+) -> None:
+    """Org 持久化不能污染固定 /tmp 路径；遗留或损坏的成员状态不应影响基准。"""
+    legacy = tmp_path / "platoon-bench-org-snapshot"
+    legacy.mkdir()
+    (legacy / "members.json").write_text("{not-json", encoding="utf-8")
+    monkeypatch.setattr(tempfile, "gettempdir", lambda: str(tmp_path))
+
+    results = bench_pipeline.run(repeat=1, snapshot_sizes=(1,))
+
+    assert {row.scenario for row in results} >= {"snapshot-publish"}
+    assert all(row.samples_ms for row in results)
 
 
 def test_e2e_quick_run_is_consistent_and_stage_breakdown_adds_up() -> None:

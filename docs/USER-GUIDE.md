@@ -79,9 +79,9 @@ python tools/check_trace.py              # 可追溯性：每个 [MVP] 功能点
 在当前分支上的预期结果（与本指南编写时一致）：
 
 ```text
-278 passed, 4 skipped                   # 不设置 PLATOON_PENDING
-278 passed, 4 skipped                   # PLATOON_PENDING=xfail
-功能点 78 个，其中 MVP 44 个；已有测试覆盖的 MVP：44/44
+313 passed, 4 skipped                   # 不设置 PLATOON_PENDING
+313 passed, 4 skipped                   # PLATOON_PENDING=xfail
+功能点 83 个，其中 MVP 49 个；已有测试覆盖的 MVP：49/49
 ```
 
 > 所有 MVP 功能点均已实现，当前没有 xfailed 用例。`PLATOON_PENDING=xfail` 仍保留：将来新增功能、先写失败用例时，它会把 `NotImplementedError` 记为 xfail，其它失败照常让流水线变红。
@@ -146,6 +146,7 @@ rate_limit:                 # 可选：60 秒内最多 60 次变更请求
 | `roles.<name>.subscribe` | 否 | 频道 key 表达式列表，默认 `[]` |
 | `roles.<name>.tools` | 否 | 工具名列表，默认 `[]`；只接受 `read_file` / `write_file` / `run_tests` |
 | `roles.<name>.duty` | 否 | 职责描述，字符串或 `null` |
+| `members` | 否 | 人类成员映射；每项含 `role`（`owner` / `admin` / `member`）与可选的 `display_name`；省略时补一个 `human` owner |
 | `knowledge` | 否 | 共享知识映射，每项含 `owner`（必须是已定义角色）与 `value`（任意 YAML 值） |
 | `supervision.heartbeat_timeout_s` | 否 | 心跳超时秒数，正数，默认 `0.5` |
 | `supervision.max_rejections` | 否 | 打回上限，默认 `2` |
@@ -170,6 +171,7 @@ rate_limit:                 # 可选：60 秒内最多 60 次变更请求
 - `reports_to` 指向未定义角色，或汇报关系成环（错误里会打印 `a -> b -> a`）；
 - `budget` 为负数或布尔值；`model` 为空；
 - `tools` 含未知工具名；
+- `members` 为空映射、成员名与角色名冲突、角色不是 `owner` / `admin` / `member`，或没有任何 owner；
 - `knowledge.<key>.owner` 不是已定义角色；
 - `workspace.repo` 不是目录、不是已有至少一个提交的 git 仓库。
 
@@ -215,21 +217,28 @@ finally:
 | --- | --- | --- |
 | `agents()` | 可用 | 返回 `{name: {role, reports_to, state, model, duty}}` |
 | `tree()` | 可用 | 返回 `{name: "human", children: [...]}` 的汇报树，节点带 `state` |
-| `submit(goal, acceptance, to)` | 可用 | 人类下发任务，返回 `task_id`；`to` 必须是已声明角色，否则 `unknown_agent` |
+| `submit(goal, acceptance, to, *, actor=None)` | 可用 | 成员下发任务，返回 `task_id`；`to` 必须是已声明角色，否则 `unknown_agent`；`issuer` 记录实际成员 |
 | `task(task_id)` | 可用 | 返回任务快照（见 7.1） |
-| `cancel(task_id)` | 可用 | 递归取消任务及其未结束子任务 |
-| `publish(channel, body)` | 可用 | 人类向频道发布消息 |
+| `cancel(task_id, *, actor=None)` | 可用 | 递归取消任务及其未结束子任务；member 只能取消自己发起的任务 |
+| `publish(channel, body, *, actor=None)` | 可用 | 成员向频道发布消息 |
 | `received(agent)` | 可用 | 返回该 agent 收到过的 `[{channel, body}]` |
 | `kb_get(key)` | 可用 | 返回 `{value, version, owner}`；不存在抛 `kb_not_found` |
 | `budget(agent=None)` | 可用 | 返回 `{used, limit}`；不传 agent 返回全组织合计；未知 agent 抛 `unknown_agent` |
 | `usage(agent=None)` | 可用 | 预算与用量明细：`used/limit/remaining/model_calls/model_cost/spend/utilization` |
 | `stop()` | 可用 | 幂等；取消所有未结束任务并把 agent 置为 `exited` |
 | `supervisor()` | 可用 | 返回 `{state, reason, task, events}` |
-| `takeover(task_id, decision, payload)` | 可用 | 对 `awaiting_human` 任务执行 `continue` / `deliver` / `cancel` |
+| `takeover(task_id, decision, payload, *, actor=None)` | 可用 | 对 `awaiting_human` 任务执行 `continue` / `deliver` / `cancel` |
 | `approvals()` | 可用 | 返回所有等待人工接管的任务快照，按任务创建顺序排列 |
 | `violations(agent)` | 可用 | 返回违规次数 |
 | `export_recording(path)` | 可用 | 在调度线程上取一致视图并导出 JSON 录制 |
 | `tasks_snapshot()` | 额外 | 返回全部任务快照，CLI 的 `tasks` 命令使用 |
+
+多成员组织额外提供：`members(actor=None)`、`member(name, actor=None)`、`whoami(actor=None)`、
+`invite_member(name, role, actor=None, ttl_seconds=None)`、`accept_invitation(token, actor=None)`、
+`revoke_invitation(token, actor=None)`、`remove_member(name, actor=None)`、
+`set_member_role(name, role, actor=None)`、`invitations(actor=None, status=None)`、
+`audit_log(actor=None, action=None, actor_filter=None, target=None, outcome=None, since=None, limit=None)`
+与 `permission_matrix(actor=None)`。所有 `actor` 省略时使用第一个 owner（旧组织为 `human`）。
 
 > 任务快照里的 `result` 在"带工作区"场景会包含可 `git apply` 的统一 diff（`change` 字段）。
 
@@ -284,6 +293,16 @@ platoon serve org.yaml --script demo-turns.yaml --port 8080 --token "$PLATOON_AP
 
 # 交互式 shell 内查询用量明细
 usage pm
+
+# 组织成员与审计（不需要启动组织）
+platoon members org.yaml --record-dir recordings --json
+platoon invite org.yaml dave --role member --as alice --record-dir recordings --json
+platoon accept org.yaml inv_xxx --record-dir recordings --json
+platoon invitations org.yaml --status pending --record-dir recordings --json
+platoon role org.yaml bob admin --as alice --record-dir recordings --json
+platoon remove org.yaml carol --as bob --record-dir recordings --json
+platoon audit org.yaml --as alice --action member.invite --outcome ok --limit 10 --json
+platoon permissions org.yaml --json
 ```
 
 - CLI 命令与输出对应 `FEATURES.md` 第 15 节的 F-CLI-001 ～ F-CLI-009；场景见
@@ -305,7 +324,9 @@ usage pm
   有差异仍以退出码 `0` 返回，便于脚本读取；录制非法才是 `invalid_recording`（退出码 2）。
 - 交互式 shell 提供 `agents`、`tree`、`tasks`、`task <id>`、`submit`、`cancel`、`takeover`、
   `publish`、`received`、`kb`、`budget`、`usage`、`supervisor`、`violations`、`approvals`、
-  `export`、`recording`、`stop`。`approvals` 直接列出等待人工接管的任务，省去逐个查询。
+  `export`、`recording`、`stop`；以及成员命令 `whoami`、`members`、`member`、`invite`、`invitations`、
+  `accept`、`revoke`、`remove`、`role`、`permissions`、`audit` 和切换身份的 `su <member>`。
+  `approvals` 直接列出等待人工接管的任务，`run --as <member>` 可直接以指定成员进入 shell。
   输入 `help` 查看完整列表；从管道读取命令时同样可用。
 - `serve` 启动 HTTP 渠道：`POST /tasks`（或 `/webhook`）下发任务、`GET /tasks/<id>` 查询任务、
   `GET /usage[?agent=...]` 查询用量、`GET /health` 健康检查。`--port 0` 由系统分配端口，
@@ -571,8 +592,12 @@ python tools/check_trace.py      # 确认你引用的功能点 ID 真实存在
 - 发布与运维：`scripts/rehearse_release.py` 一键发布演练（quick / standard / full），
   `scripts/rolling_upgrade.py` 逐节点升级、健康检查、失败自动回滚与手动回滚
 - agent 生命周期：`standby` ↔ `active`，暂停 `suspended`，停止后 `exited`
+- 多成员组织：`members` 声明、owner/admin/member 权限矩阵、`inv_...` token 邀请/接受/撤销、
+  成员移除与角色变更、最后 owner 保护、按成员记录任务发起者，以及持久化审计日志
+  （`record_dir/members.json`，重启与并发命令安全）
 - CLI：`platoon validate`、`platoon run`、`platoon replay`、`platoon compare`、`platoon serve`、
-  交互式 shell、`--submit` / `--wait` / `--export` / `--json`，以及稳定退出码和 `Ctrl-C` 优雅收尾
+  成员命令 `members` / `invitations` / `invite` / `accept` / `revoke` / `remove` / `role` / `audit` /
+  `permissions`、交互式 shell、`--submit` / `--wait` / `--export` / `--json`，以及稳定退出码和 `Ctrl-C` 优雅收尾
 
 ### 尚未实现（面向完整产品的后续工作）
 

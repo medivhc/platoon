@@ -248,9 +248,12 @@ def _prepare_publish(number: int) -> Callable[[], None]:
     return operation
 
 
-def _prepare_org_snapshot(number: int, *, cache: str = "cold") -> Callable[[], None]:
+def _prepare_org_snapshot(number: int, *, root: Path, cache: str = "cold") -> Callable[[], None]:
     spec = parse_spec(build_spec_data(8))
-    record_dir = Path(tempfile.gettempdir()) / "platoon-bench-org-snapshot"
+    # W-81 的 Org 会把成员/审计状态写到 record_dir/members.json。基准必须为每个样本
+    # 使用独立的临时目录，不能复用固定的 /tmp 路径，否则上一次运行的成员状态（甚至
+    # 其他用户的文件权限）会污染下一次基准并让 smoke 随机失败。
+    record_dir = Path(tempfile.mkdtemp(prefix="org-", dir=root))
     org = Org(spec, model=_NullModel(), llm=None, record_dir=record_dir)
     for index in range(number):
         task = _create(org.tasks, f"t{index}")
@@ -358,21 +361,24 @@ def run(*, repeat: int = 30, snapshot_sizes: tuple[int, ...] = (10, 100, 1000)) 
         )
     )
 
-    for tasks in snapshot_sizes:
-        for cache in ("cold", "warm"):
-            results.append(
-                result(
-                    "pipeline",
-                    "snapshot-publish",
-                    measure_prepared(
-                        lambda size, mode=cache: _prepare_org_snapshot(size, cache=mode),
-                        repeat=repeat,
-                        number=tasks,
-                        ops_per_sample=1,
-                    ),
-                    params={"tasks": tasks, "cache": cache},
+    with tempfile.TemporaryDirectory(prefix="platoon-bench-org-snapshot-") as snapshot_root:
+        for tasks in snapshot_sizes:
+            for cache in ("cold", "warm"):
+                results.append(
+                    result(
+                        "pipeline",
+                        "snapshot-publish",
+                        measure_prepared(
+                            lambda size, mode=cache: _prepare_org_snapshot(
+                                size, root=Path(snapshot_root), cache=mode
+                            ),
+                            repeat=repeat,
+                            number=tasks,
+                            ops_per_sample=1,
+                        ),
+                        params={"tasks": tasks, "cache": cache},
+                    )
                 )
-            )
 
     with tempfile.TemporaryDirectory(prefix="platoon-bench-export-") as tmp:
         directory = Path(tmp)

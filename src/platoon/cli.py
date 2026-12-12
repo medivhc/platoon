@@ -77,6 +77,24 @@ def main(argv: list[str] | None = None) -> int:
             return _cmd_compare(args)
         if args.command == "serve":
             return _cmd_serve(args)
+        if args.command == "members":
+            return _cmd_members(args)
+        if args.command == "invitations":
+            return _cmd_invitations(args)
+        if args.command == "invite":
+            return _cmd_invite(args)
+        if args.command == "accept":
+            return _cmd_accept(args)
+        if args.command == "revoke":
+            return _cmd_revoke(args)
+        if args.command == "remove":
+            return _cmd_remove(args)
+        if args.command == "role":
+            return _cmd_role(args)
+        if args.command == "audit":
+            return _cmd_audit(args)
+        if args.command == "permissions":
+            return _cmd_permissions(args)
     except PlatoonError as exc:
         _print_error(exc.code, exc.reason or str(exc))
         return 2
@@ -91,6 +109,14 @@ def main(argv: list[str] | None = None) -> int:
 
         shutdown()
     return 1
+
+
+def _add_membership_args(parser: argparse.ArgumentParser, *, json_flag: bool = True) -> None:
+    parser.add_argument("spec", type=Path, help="组织声明")
+    parser.add_argument("--record-dir", type=Path, default=Path("recordings"))
+    parser.add_argument("--as", dest="actor", metavar="MEMBER", help="以哪个成员身份执行")
+    if json_flag:
+        parser.add_argument("--json", action="store_true", help="以 JSON 输出结果")
 
 
 def _build_parser() -> argparse.ArgumentParser:
@@ -119,6 +145,7 @@ def _build_parser() -> argparse.ArgumentParser:
     )
     run.add_argument("--export", type=Path, help="退出前导出录制")
     run.add_argument("--json", action="store_true", help="以 JSON 输出结果")
+    run.add_argument("--as", dest="actor", metavar="MEMBER", help="以哪个成员身份进入 shell")
 
     replay = sub.add_parser("replay", help="确定性回放一份录制")
     replay.add_argument("recording", type=Path)
@@ -150,6 +177,49 @@ def _build_parser() -> argparse.ArgumentParser:
     )
     serve.add_argument("--export", type=Path, help="退出前导出录制")
     serve.add_argument("--json", action="store_true", help="启动信息以 JSON 输出")
+
+    members = sub.add_parser("members", help="列出组织成员")
+    _add_membership_args(members)
+
+    invitations = sub.add_parser("invitations", help="列出成员邀请")
+    _add_membership_args(invitations)
+    invitations.add_argument("--status", choices=["pending", "accepted", "revoked", "expired"])
+
+    invite = sub.add_parser("invite", help="邀请一名成员")
+    _add_membership_args(invite)
+    invite.add_argument("name", help="被邀请成员名")
+    invite.add_argument("--role", default="member", choices=["owner", "admin", "member"])
+    invite.add_argument("--ttl", type=float, default=None, metavar="SECONDS", help="邀请有效期秒数")
+
+    accept = sub.add_parser("accept", help="接受成员邀请")
+    _add_membership_args(accept)
+    accept.add_argument("token", help="邀请 token")
+
+    revoke = sub.add_parser("revoke", help="撤销成员邀请")
+    _add_membership_args(revoke)
+    revoke.add_argument("token", help="邀请 token")
+
+    remove = sub.add_parser("remove", help="移除成员")
+    _add_membership_args(remove)
+    remove.add_argument("name", help="成员名")
+
+    role = sub.add_parser("role", help="修改成员角色（仅 owner）")
+    _add_membership_args(role)
+    role.add_argument("name", help="成员名")
+    role.add_argument("role", choices=["owner", "admin", "member"])
+
+    audit = sub.add_parser("audit", help="查询审计日志（仅 owner/admin）")
+    _add_membership_args(audit)
+    audit.add_argument("--action", dest="action_filter", help="按动作过滤")
+    audit.add_argument("--actor", dest="actor_filter", help="按操作成员过滤")
+    audit.add_argument("--target", help="按目标过滤")
+    audit.add_argument("--outcome", choices=["ok", "denied", "rejected"], help="按结果过滤")
+    audit.add_argument("--since", help="只显示该 ISO 时间之后的条目")
+    audit.add_argument("--limit", type=int, help="最多返回最近 N 条")
+
+    permissions = sub.add_parser("permissions", help="显示角色权限矩阵")
+    _add_membership_args(permissions)
+
     return parser
 
 
@@ -160,6 +230,7 @@ def _cmd_validate(args: argparse.Namespace) -> int:
     summary = {
         "org": spec.name,
         "roles": list(spec.roles),
+        "members": list(spec.members),
         "knowledge": list(spec.knowledge),
         "workspace": str(spec.workspace.repo) if spec.workspace is not None else None,
     }
@@ -181,7 +252,7 @@ def _cmd_run(args: argparse.Namespace) -> int:
     org = launch(args.spec, model=model, llm=None, record_dir=args.record_dir)
     try:
         if args.submit:
-            task_id = org.submit(args.submit, args.acceptance, args.to)
+            task_id = org.submit(args.submit, args.acceptance, args.to, actor=args.actor)
             wait_seconds = 5.0 if args.wait is None else args.wait
             states = set(args.wait_states or _TERMINAL)
             if wait_seconds > 0 and not _wait_for_state(
@@ -196,10 +267,10 @@ def _cmd_run(args: argparse.Namespace) -> int:
             return 0
 
         if not sys.stdin.isatty():
-            code = _repl(org, as_json=args.json)
+            code = _repl(org, as_json=args.json, actor=args.actor)
         else:
             _print_banner(org)
-            code = _repl(org, as_json=args.json)
+            code = _repl(org, as_json=args.json, actor=args.actor)
         _export_if_requested(org, args)
         return code
     except KeyboardInterrupt:
@@ -235,6 +306,87 @@ def _cmd_serve(args: argparse.Namespace) -> int:
             _export_if_requested(org, args)
         finally:
             org.stop()
+    return 0
+
+
+def _membership_registry(spec_path: Path, record_dir: Path):
+    from .membership import MemberRegistry
+    from .spec import load_spec
+
+    spec = load_spec(spec_path)
+    seed = {
+        name: {"role": member.role, "display_name": member.display_name}
+        for name, member in spec.members.items()
+    }
+    return spec, MemberRegistry(seed, store=Path(record_dir) / "members.json")
+
+
+def _cmd_members(args: argparse.Namespace) -> int:
+    _, registry = _membership_registry(args.spec, args.record_dir)
+    _emit(registry.members(actor=args.actor), args.json)
+    return 0
+
+
+def _cmd_invitations(args: argparse.Namespace) -> int:
+    _, registry = _membership_registry(args.spec, args.record_dir)
+    _emit(registry.list_invitations(actor=args.actor, status=args.status), args.json)
+    return 0
+
+
+def _cmd_invite(args: argparse.Namespace) -> int:
+    _, registry = _membership_registry(args.spec, args.record_dir)
+    invitation = registry.invite(
+        args.name,
+        args.role,
+        actor=args.actor,
+        ttl_seconds=args.ttl,
+    )
+    _emit(invitation, args.json)
+    return 0
+
+
+def _cmd_accept(args: argparse.Namespace) -> int:
+    _, registry = _membership_registry(args.spec, args.record_dir)
+    _emit(registry.accept_invitation(args.token, actor=args.actor), args.json)
+    return 0
+
+
+def _cmd_revoke(args: argparse.Namespace) -> int:
+    _, registry = _membership_registry(args.spec, args.record_dir)
+    _emit(registry.revoke_invitation(args.token, actor=args.actor), args.json)
+    return 0
+
+
+def _cmd_remove(args: argparse.Namespace) -> int:
+    _, registry = _membership_registry(args.spec, args.record_dir)
+    _emit(registry.remove(args.name, actor=args.actor), args.json)
+    return 0
+
+
+def _cmd_role(args: argparse.Namespace) -> int:
+    _, registry = _membership_registry(args.spec, args.record_dir)
+    _emit(registry.set_role(args.name, args.role, actor=args.actor), args.json)
+    return 0
+
+
+def _cmd_audit(args: argparse.Namespace) -> int:
+    _, registry = _membership_registry(args.spec, args.record_dir)
+    entries = registry.audit_log(
+        actor=args.actor,
+        action=args.action_filter,
+        actor_filter=args.actor_filter,
+        target=args.target,
+        outcome=args.outcome,
+        since=args.since,
+        limit=args.limit,
+    )
+    _emit(entries, args.json)
+    return 0
+
+
+def _cmd_permissions(args: argparse.Namespace) -> int:
+    _, registry = _membership_registry(args.spec, args.record_dir)
+    _emit(registry.permission_matrix(actor=args.actor), args.json)
     return 0
 
 
@@ -343,11 +495,26 @@ def _print_banner(org: Org) -> None:
     print("输入 help 查看命令，quit 退出。")
 
 
-def _repl(org: Org, *, as_json: bool) -> int:
+class _ShellState:
+    """交互式 shell 的当前成员；``su`` 只改变这个状态，不影响组织。"""
+
+    def __init__(self, actor: str) -> None:
+        self.actor = actor
+
+
+def _default_actor(org: Org) -> str:
+    """返回默认成员；兼容没有 ``membership`` 的旧 stub/合并分支。"""
+
+    membership = getattr(org, "membership", None)
+    return getattr(membership, "default_actor", None) or "human"
+
+
+def _repl(org: Org, *, as_json: bool, actor: str | None = None) -> int:
+    state = _ShellState(actor or _default_actor(org))
     while True:
         if sys.stdin.isatty():
             try:
-                line = input("platoon> ")
+                line = input(f"{state.actor}> ")
             except EOFError:
                 return 0
         else:
@@ -357,12 +524,50 @@ def _repl(org: Org, *, as_json: bool) -> int:
         line = line.strip()
         if not line or line.startswith("#"):
             continue
-        keep_going = _dispatch(org, line, as_json=as_json)
-        if not keep_going:
+        if not _dispatch(org, line, as_json=as_json, state=state):
             return 0
 
 
-def _dispatch(org: Org, line: str, *, as_json: bool) -> bool:
+def _parse_audit_filters(tokens: list[str]) -> dict[str, Any]:
+    mapping = {
+        "--action": "action",
+        "--actor": "actor_filter",
+        "--target": "target",
+        "--outcome": "outcome",
+        "--since": "since",
+        "--limit": "limit",
+    }
+    filters: dict[str, Any] = {}
+    index = 0
+    while index < len(tokens):
+        option = tokens[index]
+        if option not in mapping or index + 1 >= len(tokens):
+            raise ValueError(
+                "用法：audit [--action A] [--actor M] [--target T] "
+                "[--outcome ok|denied|rejected] [--since ISO] [--limit N]"
+            )
+        value: Any = tokens[index + 1]
+        if option == "--limit":
+            try:
+                value = int(value)
+            except ValueError as exc:
+                raise ValueError("--limit 必须是正整数") from exc
+        filters[mapping[option]] = value
+        index += 2
+    return filters
+
+
+def _dispatch(
+    org: Org,
+    line: str,
+    *,
+    as_json: bool,
+    actor: str | None = None,
+    state: _ShellState | None = None,
+) -> bool:
+    if state is None:
+        state = _ShellState(actor or _default_actor(org))
+    current = state.actor
     try:
         tokens = split_command_line(line)
     except ValueError as exc:
@@ -382,6 +587,38 @@ def _dispatch(org: Org, line: str, *, as_json: bool) -> bool:
             return True
         if command == "approvals":
             _emit(org.approvals(), as_json)
+        elif command == "su":
+            target = _need(rest, "su <member>")
+            org.member(target, actor=current)
+            state.actor = target
+            return True
+        elif command == "whoami":
+            _emit(org.whoami(actor=current), as_json)
+        elif command == "members":
+            _emit(org.members(actor=current), as_json)
+        elif command == "member":
+            _emit(org.member(_need(rest, "member <name>"), actor=current), as_json)
+        elif command == "invitations":
+            status = rest[0] if rest else None
+            _emit(org.invitations(actor=current, status=status), as_json)
+        elif command == "invite":
+            name = _need(rest, "invite <name> [owner|admin|member]")
+            role = rest[1] if len(rest) > 1 else "member"
+            _emit(org.invite_member(name, role, actor=current), as_json)
+        elif command == "accept":
+            _emit(org.accept_invitation(_need(rest, "accept <token>")), as_json)
+        elif command == "revoke":
+            _emit(org.revoke_invitation(_need(rest, "revoke <token>"), actor=current), as_json)
+        elif command == "remove":
+            _emit(org.remove_member(_need(rest, "remove <name>"), actor=current), as_json)
+        elif command == "role":
+            if len(rest) < 2:
+                raise ValueError("用法：role <name> <owner|admin|member>")
+            _emit(org.set_member_role(rest[0], rest[1], actor=current), as_json)
+        elif command == "permissions":
+            _emit(org.permission_matrix(actor=current), as_json)
+        elif command == "audit":
+            _emit(org.audit_log(actor=current, **_parse_audit_filters(rest)), as_json)
         elif command == "agents":
             _emit(org.agents(), as_json)
         elif command == "tree":
@@ -392,10 +629,10 @@ def _dispatch(org: Org, line: str, *, as_json: bool) -> bool:
             _emit(org.task(_need(rest, "task <id>")), as_json)
         elif command == "submit":
             goal, acceptance, to = _parse_submit(rest)
-            task_id = org.submit(goal, acceptance, to)
+            task_id = org.submit(goal, acceptance, to, actor=current)
             _emit({"task": task_id, **org.task(task_id)}, as_json)
         elif command == "cancel":
-            org.cancel(_need(rest, "cancel <id>"))
+            org.cancel(_need(rest, "cancel <id>"), actor=current)
             _emit({"cancelled": rest[0]}, as_json)
         elif command == "takeover":
             if len(rest) < 2:
@@ -403,12 +640,12 @@ def _dispatch(org: Org, line: str, *, as_json: bool) -> bool:
             payload: Any = None
             if len(rest) > 2:
                 payload = _maybe_json(" ".join(rest[2:]))
-            org.takeover(rest[0], rest[1], payload)
+            org.takeover(rest[0], rest[1], payload, actor=current)
             _emit(org.task(rest[0]), as_json)
         elif command == "publish":
             if len(rest) < 2:
                 raise ValueError("用法：publish <channel> <json-or-text>")
-            org.publish(rest[0], _maybe_json(" ".join(rest[1:])))
+            org.publish(rest[0], _maybe_json(" ".join(rest[1:])), actor=current)
             _emit({"published": rest[0]}, as_json)
         elif command == "received":
             _emit(org.received(_need(rest, "received <agent>")), as_json)
@@ -534,6 +771,19 @@ _HELP = """\
   supervisor                 监督状态
   violations <agent>         违规次数
   approvals                  等待人工接管的任务
+  whoami                     当前成员与角色
+  members                    成员列表
+  member <name>              成员详情
+  invite <name> [role]       邀请成员（owner/admin）
+  invitations [status]       邀请列表（owner/admin）
+  accept <token>             接受邀请
+  revoke <token>             撤销邀请（owner/admin）
+  remove <name>              移除成员（owner/admin）
+  role <name> <role>         修改成员角色（仅 owner）
+  permissions                角色权限矩阵
+  su <member>                切换当前成员
+  audit [--action A] [--actor M] [--target T] [--outcome O] [--since ISO] [--limit N]
+                             查询审计日志（owner/admin）
   export <path>              导出录制
   recording <path>           读取录制摘要
   stop / quit                停止组织并退出

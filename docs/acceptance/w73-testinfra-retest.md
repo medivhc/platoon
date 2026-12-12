@@ -58,7 +58,6 @@
 
 ### 3. 加固后的 soak（本分支）
 
-<!-- SOAK_RESULTS -->
 | 项 | 值 |
 | --- | --- |
 | 运行次数 | 20 |
@@ -66,15 +65,13 @@
 | 失败 / 报错 / 不一致 / 缺失 | 0 / 0 / 0 / 0 |
 | 单次耗时 | 14.18–15.78s |
 | 总耗时 | 292.8s |
-| 报告 | `/tmp/opencode/w73-soak-final.md`（含代码版本、平台、`PLATOON_PENDING=xfail`、时间缩放与最慢用例） |
+| 报告 | 本次运行生成（未入库），含代码版本、平台、`PLATOON_PENDING=xfail`、时间缩放与最慢用例 |
 
 同一分支在加失败证据之前的中间复测中曾捕获到 1 次失败（20 次中的第 18 次，
 `255 passed, 4 skipped` → `254 passed, 4 skipped, failed 1`）。失败用例正是上面的
 `test_F_REC_003_a_compare_without_changes_reports_no_differences`，与基线观察一致；说明
 该竞态仍会在整套用例的特定时序下出现，加固后的工具能稳定把它记录为「失败 + 结果不一致」，
 不会因 JUnit 或退出码处理而被漏掉。
-
-<!-- /SOAK_RESULTS -->
 
 ## 超时评估
 

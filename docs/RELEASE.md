@@ -65,6 +65,10 @@ python scripts/smoke_e2e.py --platoon .venv/bin/platoon --python .venv/bin/pytho
 python scripts/smoke_e2e.py --report docs/acceptance/w17-install-smoke.md
 ```
 
+仓库内的发布守护测试使用 `python scripts/smoke_e2e.py --source --json`：它把 `src` 放进子进程
+`PYTHONPATH`，因此不依赖开发机是否装过 Platoon；安装后验收不要加 `--source`，否则可能掩盖
+安装产物本身的问题。
+
 ## 3. 构建
 
 ```bash

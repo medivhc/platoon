@@ -122,6 +122,30 @@ sources: pyproject.toml, src/platoon/__init__.py, CHANGELOG.md
 
 跳过项仍为既有的 3 个 Windows/PowerShell 用例与 1 个 harness 自检用例，与 W-81 无关。
 
+### P28 合并后复验（2026-12-13）
+
+`w81-org-roles` 已 rebase 到 `origin/main@4d7bfd2`（包含 P28 用户旅程硬化）。冲突集中在
+`README.md`、`docs/USER-GUIDE.md` 与 `src/platoon/cli.py`，按“保留成员权限命令 + 保留
+`approvals` / 审批提示 / 回放计数”的方式合并。
+
+bench 失败根因是 `bench_pipeline` 把 `Org.record_dir` 固定到
+`/tmp/platoon-bench-org-snapshot`。W-81 的 `Org` 会在该目录写入 `members.json`，遗留状态或
+其他用户的文件权限会污染下一次基准，连带影响 pipeline 覆盖与 CLI 输出两个 smoke 用例。
+修复方式：每次 benchmark run 使用独立的 `TemporaryDirectory`，每个样本再分配独立子目录，
+并在 `tests/bench/test_bench_smoke.py` 增加“遗留损坏成员状态不影响基准”的回归用例。
+
+```text
+$ PLATOON_PENDING=xfail .venv/bin/python -m pytest -q
+313 passed, 4 skipped in 25.15s
+
+$ PLATOON_PENDING=xfail .venv/bin/python -m pytest tests/bench/test_bench_smoke.py -q
+8 passed in 0.21s
+```
+
+其中两个 bench smoke 用例已专门复验：
+`test_pipeline_benchmark_covers_dispatch_actions_state_and_recording` 与
+`test_cli_writes_markdown_and_json_outputs` 均通过。
+
 ## 兼容性说明
 
 - 未声明 `members` 的组织仍有 owner `human`；所有旧测试与录制回放保持通过。

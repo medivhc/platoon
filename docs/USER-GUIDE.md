@@ -79,8 +79,8 @@ python tools/check_trace.py              # 可追溯性：每个 [MVP] 功能点
 在当前分支上的预期结果（与本指南编写时一致）：
 
 ```text
-302 passed, 4 skipped                   # 不设置 PLATOON_PENDING
-302 passed, 4 skipped                   # PLATOON_PENDING=xfail
+313 passed, 4 skipped                   # 不设置 PLATOON_PENDING
+313 passed, 4 skipped                   # PLATOON_PENDING=xfail
 功能点 83 个，其中 MVP 49 个；已有测试覆盖的 MVP：49/49
 ```
 

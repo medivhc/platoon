@@ -592,7 +592,7 @@ def _dispatch(
             org.member(target, actor=current)
             state.actor = target
             return True
-        if command == "whoami":
+        elif command == "whoami":
             _emit(org.whoami(actor=current), as_json)
         elif command == "members":
             _emit(org.members(actor=current), as_json)

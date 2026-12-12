@@ -16,6 +16,7 @@
   `export` / `recording` / `replay` / `compare` 及稳定退出码写进 `FEATURES.md`，补齐场景与
   自动化用例；`platoon validate --json` 输出机器可读摘要。见
   [`docs/acceptance/w53-cli.md`](docs/acceptance/w53-cli.md)。
+
 ### 修复
 
 - 录制读取不再把缺失的 `version` 静默当作当前版本；版本缺失、类型错误或未来版本都以
@@ -29,7 +30,7 @@
 - 同步 `FEATURES.md`、`docs/DESIGN.md`、`docs/USER-GUIDE.md`、`docs/QUICKSTART.md`、
   `docs/specs/stage2-scenarios.md` 与 P14 验收清单。
 
-<<<<<<< HEAD
+
 ## [1.0.0] - 2026-12-12
 
 首个稳定版本。MVP 35 个功能点全部实现，支持 Python 3.11 / 3.12 / 3.13。完整说明、安装方式、

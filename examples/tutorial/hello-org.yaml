@@ -1,0 +1,7 @@
+# 教程「首个任务」使用的最小组织：一个直接向人类汇报的执行角色。
+org: hello
+roles:
+  dev:
+    reports_to: null
+    budget: 10000
+    model: scripted

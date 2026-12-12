@@ -45,6 +45,7 @@ python scripts/e2e_release.py     # 一键验收并更新 docs/acceptance/p11-re
 
 ## 文档
 
+- [新手教程](docs/tutorial/README.md)：安装 → 首个任务 → 验收闭环三篇，附 [FAQ](docs/tutorial/FAQ.md)
 - [5 分钟快速上手](docs/QUICKSTART.md)：安装、单命令 demo、回放、取消与清理
 - [tracekit 接入与埋点](docs/TRACING.md)：开启 NDJSON 事件、pipeline/派工/验收事件与查询命令
 - [变更日志](CHANGELOG.md)：1.0.0 的对外变更、发布与已知边界

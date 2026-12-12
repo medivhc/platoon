@@ -1,0 +1,14 @@
+# 教程「验收闭环」使用的组织：PM 向人类汇报，dev 向 PM 汇报。
+org: rework
+roles:
+  pm:
+    reports_to: null
+    budget: 10000
+    model: scripted
+  dev:
+    reports_to: pm
+    budget: 10000
+    model: scripted
+supervision:
+  # 同一份交付最多被打回 2 次；第 3 次打回会转入 awaiting_human。
+  max_rejections: 2

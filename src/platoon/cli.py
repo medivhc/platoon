@@ -61,6 +61,10 @@ def main(argv: list[str] | None = None) -> int:
     except (OSError, ValueError) as exc:
         _print_error("cli_error", str(exc))
         return 1
+    finally:
+        from .tracing import shutdown
+
+        shutdown()
     return 1
 
 

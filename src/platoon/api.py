@@ -14,6 +14,33 @@ from .org import Org
 from .recorder import Recording
 from .recorder import load_recording as _load_recording
 from .spec import load_spec
+from .tracing import ensure_configured
+
+
+def configure_tracing(
+    directory: Path | str | None = None,
+    *,
+    service: str | None = None,
+    enabled: bool | None = None,
+) -> None:
+    """显式初始化 tracekit（测试/嵌入式调用）；生产通常用 PLATOON_TRACE_* 环境变量。"""
+    from .tracing import configure
+
+    configure(directory, service=service, enabled=enabled)
+
+
+def shutdown_tracing() -> None:
+    """flush 并关闭 tracekit；进程退出前调用一次，重复调用安全。"""
+    from .tracing import shutdown
+
+    shutdown()
+
+
+def flush_tracing() -> None:
+    """把已产生的事件刷到 NDJSON，但不关闭 tracer。"""
+    from .tracing import flush
+
+    flush()
 
 
 def launch(
@@ -24,6 +51,7 @@ def launch(
     record_dir: Path,
 ) -> Org:
     """读取声明、校验、检查模型，然后启动组织。"""
+    ensure_configured()
     spec = load_spec(spec_path)
     unsupported = sorted({role.model for role in spec.roles.values() if role.model != "scripted"})
     for model_name in unsupported:
@@ -46,6 +74,7 @@ def launch(
 
 def replay(recording: Path, *, model: Any) -> Org:
     """同步重放一份录制，返回时已到达录制终点。"""
+    ensure_configured()
     from .replay import Replayer
 
     return Replayer(_load_recording(recording), model=model).run()

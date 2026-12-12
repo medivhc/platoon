@@ -23,6 +23,8 @@ from .ids import Ids
 from .kb import KnowledgeBase
 from .task import Task, TaskTable
 from .tools import call_tool
+from .tracing import emit as trace_emit
+from .tracing import stage_end, stage_start
 from .workspace import Workspace
 
 Notify = Callable[[str, dict[str, Any]], None]
@@ -87,16 +89,27 @@ class ActionExecutor:
         if target not in context.subordinates:
             return _result("delegate", ok=False, error=ERR_NOT_DIRECT_SUBORDINATE)
 
+        goal = str(turn.get("goal", ""))
+        started = stage_start("dispatch", parent=parent.id, to=target)
         child = context.tasks.create(
             task_id=context.ids.next_task(),
             issuer=context.actor,
             assignee=target,
-            goal=str(turn.get("goal", "")),
+            goal=goal,
             acceptance=str(turn.get("acceptance", "")),
             parent=parent.id,
         )
         context.tasks.add_child(parent.id, child.id)
+        trace_emit(
+            "task.dispatch",
+            task=child.id,
+            parent=parent.id,
+            source=context.actor,
+            target=target,
+            goal_len=len(goal),
+        )
         context.notify(child.assignee, child.observation("task_assigned"))
+        stage_end("dispatch", started, task=child.id, to=target)
         return _result("delegate", result={"task": child.snapshot()})
 
     def _report(self, turn: Mapping[str, Any], context: ActionContext) -> ActionResult:
@@ -135,19 +148,40 @@ class ActionExecutor:
         if task.state != "delivered" or task.issuer != context.actor:
             raise InternalError(f"{context.actor} 不能打回任务 {task.id}")
         reason = str(turn.get("reason", ""))
+        started = stage_start("acceptance", task=task.id, by=context.actor)
         rejected = context.tasks.reject(task.id, reason, max_rejections=context.max_rejections)
         if rejected.state == "awaiting_human":
             if context.on_task_state is not None:
                 context.on_task_state(rejected)
         else:
             context.notify(rejected.assignee, rejected.observation("task_rejected", reason=reason))
+        trace_emit(
+            "acceptance.result",
+            level="warn",
+            task=rejected.id,
+            result="rejected",
+            by=context.actor,
+            rejections=rejected.rejections,
+            next_state=rejected.state,
+            reason=reason[:160],
+        )
+        stage_end("acceptance", started, task=rejected.id, result="rejected", next_state=rejected.state)
         return _result("reject", result={"task": rejected.snapshot()})
 
     def _accept(self, turn: Mapping[str, Any], context: ActionContext) -> ActionResult:
         task = _require_task(context)
         if task.state != "delivered" or task.issuer != context.actor:
             raise InternalError(f"{context.actor} 不能验收任务 {task.id}")
+        started = stage_start("acceptance", task=task.id, by=context.actor)
         context.tasks.transition(task.id, "succeeded")
+        trace_emit(
+            "acceptance.result",
+            task=task.id,
+            result="accepted",
+            by=context.actor,
+            rejections=task.rejections,
+        )
+        stage_end("acceptance", started, task=task.id, result="accepted")
         return _result("accept", result={"task": task.snapshot()})
 
     def _call_tool(self, turn: Mapping[str, Any], context: ActionContext) -> ActionResult:

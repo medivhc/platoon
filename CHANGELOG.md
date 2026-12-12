@@ -27,6 +27,9 @@
   全量测试、构建、干净安装、安装 smoke 与端到端验收收敛为 `quick` / `standard` / `full` 三档，
   支持 `--only` / `--skip` / `--dry-run` / `--json` / `--report`，失败保留输出尾部并返回非零。
   见 [`docs/acceptance/w80-release-rehearsal.md`](docs/acceptance/w80-release-rehearsal.md)。
+- Shell 发布演练入口（P31）：新增 `scripts/release-drill.sh`，一条命令完成 vet → test →
+  build/打包 → 安装/冒烟，并在 Markdown 检查单中追加构建产物 SHA-256、工作树状态与仍需人工
+  执行的外部发布动作。见 [`docs/acceptance/p31-release-drill.md`](docs/acceptance/p31-release-drill.md)。
 - 多成员组织（W-81）：组织声明新增可选 `members`，支持 owner / admin / member 权限矩阵、
   `inv_...` token 邀请与撤销、成员移除、角色变更与最后 owner 保护；任务、取消、接管与发布
   可指定成员身份，审计日志按动作/成员/目标/结果/时间/数量查询并持久化到
@@ -53,6 +56,8 @@
 
 ### 测试
 
+- P31 新增 5 条 Shell 发布演练守护：帮助与可执行性、`--dry-run` 不落盘、检查单生成、
+  `--json` stdout 可解析、未知步骤返回 2。完整演练 11/11 通过，全量 `327 passed, 4 skipped`。
 - W-73 稳定性复测：在 v1.0 代码上连续运行全套用例 20 次（独立 basetemp / JUnit XML /
   `PYTHONHASHSEED`），结果一致；复测同时复现并定位了 `compare()` 的偶发竞态（产品侧，
   已记录在报告里待单独修复）。`tools/check_stability.py` 现在默认沿用
@@ -83,6 +88,8 @@
 
 ### 文档
 
+- P31 Shell 发布演练：README / `docs/RELEASE.md` / 用户指南增加 `scripts/release-drill.sh`
+  入口与检查单说明，新增 [`docs/acceptance/p31-release-drill.md`](docs/acceptance/p31-release-drill.md)。
 - 同步 `FEATURES.md`、`docs/DESIGN.md`、`docs/USER-GUIDE.md`、`docs/QUICKSTART.md`、
   `docs/specs/stage2-scenarios.md` 与 P14 验收清单；刷新阶段二验收清单的当前证据。
 - P22 在阶段二验收清单补充 CLI 回放旅程、错误恢复门槛与未补缺口，并同步用户视角验收清单。

@@ -182,9 +182,16 @@ tag。上传 PyPI 与创建 GitHub Release 页面由协调者在合入 `main` �
 ## 11. 一键发布演练（W-80）
 
 P25/P26 的发布清单原本需要逐条手工执行。`scripts/rehearse_release.py` 把同样的门槛收敛成一条
-可重复、可存档的命令，并逐步记录命令、耗时、退出码与失败输出尾部。
+可重复、可存档的命令，并逐步记录命令、耗时、退出码与失败输出尾部。`scripts/release-drill.sh`
+是同一能力的 shell 入口，额外把构建产物 SHA-256 和仍需人工执行的外部动作追加到检查单。
 
 ```bash
+# Shell 入口（推荐）：默认 full，输出 release-drill.md
+scripts/release-drill.sh
+scripts/release-drill.sh --quick
+scripts/release-drill.sh --report docs/acceptance/release-drill.md
+
+# Python 入口
 # 快速门槛：版本、可追溯性、lint、格式、类型、全量测试
 python scripts/rehearse_release.py --profile quick
 

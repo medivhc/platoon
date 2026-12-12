@@ -13,6 +13,8 @@ from typing import Any
 
 import yaml
 
+from .timing import scaled
+
 
 @dataclass
 class OrgSpec:
@@ -22,8 +24,9 @@ class OrgSpec:
     workspace: dict[str, str] | None = None
     supervision: dict[str, Any] = field(
         default_factory=lambda: {
-            # 测试里把时间阈值压到很短，避免用例变慢
-            "heartbeat_timeout_s": 0.5,
+            # 测试里把时间阈值压到很短，避免用例变慢；慢机器可用
+            # PLATOON_TEST_TIME_SCALE 统一放大。
+            "heartbeat_timeout_s": scaled(0.5),
             "max_rejections": 2,
             "max_violations": 2,
             "max_invalid_outputs": 2,

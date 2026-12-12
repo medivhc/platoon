@@ -12,9 +12,11 @@ from tests.e2e.harness import (
     expect_error,
     load_api,
     mvp_org,
+    stop_org,
     turn,
     wait_until,
 )
+from tests.e2e.harness.harness import POLL_INTERVAL_MAX, next_poll_interval
 
 
 def test_mvp_org_spec_round_trips_through_yaml(tmp_path):
@@ -114,3 +116,54 @@ def test_expect_error_fails_on_wrong_code_or_no_error():
         expect_error(_raise(_Coded("other")), "kb_not_found")
     with pytest.raises(AssertionError, match="没有抛出"):
         expect_error(lambda: None, "kb_not_found")
+
+
+def test_poll_interval_backs_off_to_the_cap():
+    assert next_poll_interval(0.001) == 0.002
+    assert next_poll_interval(0.01) == 0.02
+    assert next_poll_interval(0.02) == POLL_INTERVAL_MAX
+
+
+def test_poll_interval_rejects_non_positive_values():
+    with pytest.raises(ValueError, match="轮询间隔"):
+        next_poll_interval(0)
+
+
+def test_stop_org_closes_a_scheduler_left_running_by_a_replayed_stop():
+    calls: list[str] = []
+
+    class Scheduler:
+        def is_running(self):
+            return True
+
+        def stop(self):
+            calls.append("scheduler.stop")
+
+    class Org:
+        scheduler = Scheduler()
+
+        def stop(self):
+            calls.append("org.stop")
+
+    stop_org(Org())
+    assert calls == ["org.stop", "scheduler.stop"]
+
+
+def test_stop_org_leaves_an_already_stopped_scheduler_alone():
+    calls: list[str] = []
+
+    class Scheduler:
+        def is_running(self):
+            return False
+
+        def stop(self):
+            calls.append("scheduler.stop")
+
+    class Org:
+        scheduler = Scheduler()
+
+        def stop(self):
+            calls.append("org.stop")
+
+    stop_org(Org())
+    assert calls == ["org.stop"]

@@ -15,6 +15,8 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any, Protocol, TypeVar
 
+from .timing import scaled
+
 T = TypeVar("T")
 
 # ---------------------------------------------------------------------------
@@ -167,8 +169,21 @@ def load_api() -> PlatoonAPI:
 # 测试侧的便利封装
 # ---------------------------------------------------------------------------
 # 默认等待上限。CI 机器可能被多个任务挤占，5 秒对一次「启动组织 → 调度器执行」
-# 并不宽裕；按协调手册 P-04，统一放宽到 10 秒。用例显式传入的 timeout 仍然优先。
+# 并不宽裕；按协调手册 P-04，统一放宽到 10 秒。实际值会再乘以
+# PLATOON_TEST_TIME_SCALE，慢机器可在不改用例的情况下整体放大。
 DEFAULT_TIMEOUT = 10.0
+
+# 轮询间隔从 1ms 起步，按 2 倍退避到 20ms。多数操作在第一次或第二次探测就完成，
+# 1ms 起步能显著加快收敛；长等待又不会退化成忙等。
+POLL_INTERVAL_START = 0.001
+POLL_INTERVAL_MAX = 0.02
+
+
+def next_poll_interval(current: float, *, cap: float = POLL_INTERVAL_MAX) -> float:
+    """下一次轮询的间隔：倍增至 cap 后保持不变。"""
+    if current <= 0:
+        raise ValueError(f"轮询间隔必须为正数：{current!r}")
+    return min(cap, current * 2)
 
 
 def wait_until(
@@ -176,10 +191,11 @@ def wait_until(
     predicate: Callable[[T], bool],
     *,
     timeout: float = DEFAULT_TIMEOUT,
-    interval: float = 0.02,
+    interval: float = POLL_INTERVAL_START,
     what: str = "条件",
 ) -> T:
     """轮询直到 predicate 成立；超时则以最后一次观察值报错，便于定位。"""
+    timeout = scaled(timeout)
     deadline = time.monotonic() + timeout
     polls = 0
     last = probe()
@@ -190,6 +206,7 @@ def wait_until(
             raise AssertionError(f"等待{what}超时（{timeout}s，轮询 {polls} 次），最后观察到：{last!r}")
         # 最后一段不要睡过 deadline，否则反馈会变慢。
         time.sleep(min(interval, remaining))
+        interval = next_poll_interval(interval)
         last = probe()
         polls += 1
     return last
@@ -216,6 +233,7 @@ def expect_error(fn: Callable[[], Any], code: str) -> BaseException:
 
 def stays(probe: Callable[[], T], predicate: Callable[[T], bool], *, duration: float = 0.3) -> T:
     """在一段时间内持续满足条件（用于断言"不会发生"）。"""
+    duration = scaled(duration)
     deadline = time.monotonic() + duration
     last = probe()
     while time.monotonic() < deadline:
@@ -224,6 +242,24 @@ def stays(probe: Callable[[], T], predicate: Callable[[T], bool], *, duration: f
         last = probe()
     assert predicate(last), f"条件在 {duration}s 内被打破，观察到：{last!r}"
     return last
+
+
+def stop_org(org: OrgHandle) -> None:
+    """停止测试组织，并确保底层调度线程真的退出。
+
+    ``Org.stop()`` 在组织已经被录制中的 ``stop`` 动作标记为停止时会提前返回。
+    对回放句柄来说，这意味着调度线程可能仍在运行，后续用例会看到残留线程。
+    这里在公开 ``stop()`` 之后补一次幂等的调度器关闭；只用于测试清理，不改变
+    被测系统的公开行为。
+    """
+    try:
+        org.stop()
+    finally:
+        scheduler = getattr(org, "scheduler", None)
+        stop = getattr(scheduler, "stop", None)
+        is_running = getattr(scheduler, "is_running", None)
+        if callable(stop) and (not callable(is_running) or is_running()):
+            stop()
 
 
 class OrgHarness:

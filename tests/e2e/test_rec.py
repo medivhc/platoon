@@ -12,6 +12,7 @@ from tests.e2e.harness import (
     WAIT,
     ScriptedModel,
     expect_error,
+    stop_org,
     turn,
 )
 
@@ -73,7 +74,7 @@ def test_F_REC_002_a_replay_reproduces_the_same_outcome(api, launch, model, tmp_
     try:
         assert _snapshot(replayed, task_ids) == original
     finally:
-        replayed.stop()
+        stop_org(replayed)
 
 
 @pytest.mark.feature("F-REC-002")
@@ -87,7 +88,7 @@ def test_F_REC_002_b_replay_never_calls_the_model(api, launch, model, tmp_path):
     try:
         assert untouched.calls == []
     finally:
-        replayed.stop()
+        stop_org(replayed)
 
 
 @pytest.mark.feature("F-REC-002")
@@ -115,7 +116,7 @@ def test_F_REC_002_c_replay_reproduces_a_cancelled_run(api, launch, model, tmp_p
             (a["action"], a["after_seq"]) for a in recorded["human_actions"]
         ]
     finally:
-        replayed.stop()
+        stop_org(replayed)
 
 
 @pytest.mark.feature("F-REC-002")
@@ -162,7 +163,7 @@ def test_F_REC_002_d_replay_reproduces_a_human_takeover(api, launch, model, tmp_
             (a["action"], a["after_seq"]) for a in recorded["human_actions"]
         ]
     finally:
-        replayed.stop()
+        stop_org(replayed)
 
 
 @pytest.mark.feature("F-REC-002")
@@ -181,7 +182,7 @@ def test_F_REC_002_g_replay_handles_a_recording_exported_mid_run(api, launch, mo
     try:
         assert _snapshot(replayed, [root, child["id"]]) == original
     finally:
-        replayed.stop()
+        stop_org(replayed)
 
 
 @pytest.mark.feature("F-REC-002")
@@ -232,7 +233,7 @@ def test_F_REC_002_h_replay_reproduces_a_publish(api, launch, model, tmp_path):
             (a["action"], a["after_seq"]) for a in recorded["human_actions"]
         ]
     finally:
-        replayed.stop()
+        stop_org(replayed)
 
 
 @pytest.mark.feature("F-REC-002")
@@ -261,7 +262,7 @@ def test_F_REC_002_i_replay_reproduces_a_human_stop(api, launch, model, tmp_path
             (a["action"], a["after_seq"]) for a in recorded["human_actions"]
         ]
     finally:
-        replayed.stop()
+        stop_org(replayed)
 
 
 @pytest.mark.feature("F-REC-002")

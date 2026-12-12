@@ -111,6 +111,7 @@ class Replayer:
             raise _diverged(f"回放产生了录制中不存在的 {replay_model.misses} 次模型调用（首个角色 {role}）")
 
         actual = org.recorder.snapshot()
+        _compare("messages", list(self.recording.get("messages") or []), actual["messages"])
         _compare("task_events", list(self.recording.get("task_events") or []), actual["task_events"])
         expected_actions = [_action_key(action) for action in self.recording.get("human_actions") or []]
         actual_actions = [_action_key(action) for action in actual["human_actions"]]

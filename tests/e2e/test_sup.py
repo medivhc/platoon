@@ -98,6 +98,20 @@ def test_F_SUP_003_a_degraded_task_waits_for_a_human(launch, model):
 
 
 @pytest.mark.feature("F-SUP-003")
+def test_F_SUP_003_e_org_lists_the_tasks_waiting_for_approval(launch, model):
+    """``org.approvals()`` 只返回等待人工接管的任务，且结果是独立快照。"""
+    org = launch()
+    t = _rejected_three_times(org, model)
+    waiting = org.approvals()
+    assert [task["id"] for task in waiting] == [t["id"]]
+    assert waiting[0]["state"] == "awaiting_human"
+    assert waiting[0]["rejections"] == 3
+
+    waiting[0]["state"] = "tampered"
+    assert org.approvals()[0]["state"] == "awaiting_human"
+
+
+@pytest.mark.feature("F-SUP-003")
 def test_F_SUP_003_b_human_can_continue_with_an_instruction(launch, model):
     org = launch()
     t = _rejected_three_times(org, model, dev_extra=[deliver_ok("login_v4.py")], pm_extra=[turn("accept")])

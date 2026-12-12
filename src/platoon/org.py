@@ -39,6 +39,11 @@ from .workspace import WorkspaceManager
 HUMAN = "human"
 
 
+def _task_order(task_id: str) -> tuple[int, str]:
+    suffix = task_id[1:] if task_id.startswith("t") else task_id
+    return (int(suffix), task_id) if suffix.isdigit() else (1 << 60, task_id)
+
+
 class Org:
     """一个运行中（或已停止）的组织。"""
 
@@ -187,6 +192,16 @@ class Org:
 
     def violations(self, agent: str) -> int:
         return int(self._snapshot["violations"].get(agent, 0))
+
+    def approvals(self) -> list[dict[str, Any]]:
+        """返回所有等待人工接管的任务，按任务创建顺序排列。"""
+        waiting = [
+            copy.deepcopy(task)
+            for task in self._snapshot["tasks"].values()
+            if task.get("state") == "awaiting_human"
+        ]
+        waiting.sort(key=lambda task: _task_order(str(task.get("id", ""))))
+        return waiting
 
     # ---- 频道、知识、预算 ----------------------------------------------
     def publish(self, channel: str, body: Any) -> None:
@@ -350,16 +365,15 @@ class Org:
             raise PlatoonError(ERR_INVALID_RECORDING, reason=f"回放遇到未知人类操作：{kind!r}")
 
     def _notify(self, target: str, event: dict[str, Any]) -> None:
-        if not self.replay:
-            task = event.get("task")
-            task_id = task.get("id") if isinstance(task, dict) else None
-            self.recorder.record_message(
-                source=_event_source(event),
-                target=target,
-                event=str(event.get("event", "")),
-                task=task_id,
-                payload=event,
-            )
+        task = event.get("task")
+        task_id = task.get("id") if isinstance(task, dict) else None
+        self.recorder.record_message(
+            source=_event_source(event),
+            target=target,
+            event=str(event.get("event", "")),
+            task=task_id,
+            payload=event,
+        )
         self.scheduler.post_event({"target": target, "payload": event})
 
     def _publish_snapshot(self) -> None:

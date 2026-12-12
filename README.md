@@ -7,7 +7,7 @@
 > 发布包包含一键安装、安装后 smoke、单命令脚本、示例回放、版本一致性检查与干净环境安装验证，
 > 以及请求限流、崩溃自动恢复、滚动升级与回滚工具。
 
-> 仓库按 spec-driven TDD 推进，当前 `269 passed, 4 skipped`，MVP 功能点覆盖 `44/44`。
+> 仓库按 spec-driven TDD 推进，当前 `277 passed, 4 skipped`，MVP 功能点覆盖 `44/44`。
 
 ## 5 分钟快速上手
 
@@ -17,6 +17,7 @@
 
 ```bash
 ./install.sh          # 创建 .venv、安装包、验证入口并跑 init → turn → task → replay smoke
+# ./install.sh --reuse  # 复用已安装的 .venv，跳过 pip；离线或重复运行更快
 # 默认 python3 低于 3.11 且版本化命令不在 PATH 时，改用：
 # ./install.sh --python python3.12
 # PLATOON_PYTHON=python3.12 ./install.sh

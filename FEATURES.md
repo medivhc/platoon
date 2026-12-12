@@ -127,7 +127,7 @@ agent（不含人类成员，见 F-HUMAN-003）在设定时间内没有任何存
 同一任务被打回的次数超过阈值时，该任务进入"降级"状态，停止自动重试，并通知监督者。
 
 ### F-SUP-003 人工接管 [MVP]
-任务进入降级状态后，人类可以：给出指示后继续、直接交付人工结果、或取消该任务。在人类做出选择前，该任务不再自动推进。
+任务进入降级状态后，人类可以：给出指示后继续、直接交付人工结果、或取消该任务。在人类做出选择前，该任务不再自动推进。`Org.approvals()` 与交互式 `approvals` 命令列出所有等待人工接管的任务，便于发现审批阻塞。
 
 ### F-SUP-004 越权行为拦截 [MVP]
 agent 试图执行其权限之外的操作（如调用未授权的工具）时，操作被拦截，并记录一次违规；违规次数超过阈值时，该 agent 被暂停并通知监督者。
@@ -311,11 +311,12 @@ agent 每次决策时都能看到：当前任务的目标与验收标准、此�
 ### F-CLI-003 下发目标并等待结果 [MVP]
 用户可以在 `platoon run` 上用 `--submit` / `--acceptance` / `--to` 下发目标，用 `--wait` 和可重复的
 `--wait-state` 等待指定状态，并直接得到任务快照。缺少 `--to` 等参数错误在启动组织之前失败；等待超时以
-退出码 `3` 结束，并仍可导出请求的录制。
+退出码 `3` 结束，并仍可导出请求的录制。若超时时有任务在等待人工审批，stderr 给出 `approval_required`
+提示、任务 ID 与 `approvals` / `takeover` 后续命令。
 
 ### F-CLI-004 查询组织、任务与监督状态 [MVP]
 交互式 shell 可以查询 `agents`、`tree`、`tasks`、`task <id>`、`budget`、`usage`、`supervisor`、
-`violations`、`kb` 与 `received`。查询不改变组织状态；`--json` 让所有查询输出机器可读 JSON。
+`violations`、`approvals`、`kb` 与 `received`。查询不改变组织状态；`--json` 让所有查询输出机器可读 JSON。
 
 ### F-CLI-005 人工接管、取消与发布 [MVP]
 交互式 shell 可以执行 `submit`、`cancel`、`takeover` 与 `publish`，语义与 `platoon.api` 的人类操作一致。

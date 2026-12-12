@@ -562,7 +562,8 @@ python tools/check_trace.py      # 确认你引用的功能点 ID 真实存在
 - 运行期错误恢复：模型调用失败时任务以 `model_unavailable` 失败并通知发起方，组织继续运行
 - GA 加固：外部变更请求限流（`rate_limit` / `rate_limited`）、agent 单轮崩溃捕获与自动重启
   （`agent_crashed` + `agent_restarted` 事件）、调度线程异常兜底
-- 发布与运维：`scripts/rolling_upgrade.py` 逐节点升级、健康检查、失败自动回滚与手动回滚
+- 发布与运维：`scripts/rehearse_release.py` 一键发布演练（quick / standard / full），
+  `scripts/rolling_upgrade.py` 逐节点升级、健康检查、失败自动回滚与手动回滚
 - agent 生命周期：`standby` ↔ `active`，暂停 `suspended`，停止后 `exited`
 - CLI：`platoon validate`、`platoon run`、`platoon replay`、`platoon compare`、`platoon serve`、
   交互式 shell、`--submit` / `--wait` / `--export` / `--json`，以及稳定退出码和 `Ctrl-C` 优雅收尾

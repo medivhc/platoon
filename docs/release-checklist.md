@@ -1,14 +1,32 @@
 # Platoon 发布检查清单（v1.0 GA 与后续候选）
 
-> 最近复验：2026-12-13，分支 `p25-release-candidate`（基线 `main@3e18c93`，不修改 `main`）
+> 最近复验：2026-12-13，分支 `w80-phase2`（基线 `main@c1986ab`，不修改 `main`）
 > 验收环境：Linux x86_64；Python 3.13.5；pytest 9.2.0；ruff 0.17.7；mypy 2.4.1
-> 结论：**通过**。版本元数据、控制台/模块入口、构建、干净 venv 安装、安装后 smoke 与端到端
-> 发布验收均通过；README / 用户指南的测试计数已同步。完整证据见
-> [`docs/release-audit.md`](release-audit.md)。
+> 结论：**通过**。新增一键发布演练脚本，`full` 配置 11/11 通过；三版本全量测试
+> `268 passed, 4 skipped`。完整证据见
+> [`docs/acceptance/w80-release-rehearsal.md`](acceptance/w80-release-rehearsal.md)。
 >
-> 历史记录：P18、P15 与 p12 的数字保留为历史快照，不再代表当前 main；最新数字以第 0 节为准。
+> 历史记录：P25、P18、P15 与 p12 的数字保留为历史快照，不再代表当前 main；最新数字以第 0 节为准。
 
-## 0. P25 发布候选复验结果（2026-12-13）
+## 0. W-80 一键发布演练结果（2026-12-13）
+
+| # | 检查项 | 命令 | 实际结果 | 结论 |
+| --- | --- | --- | --- | --- |
+| 0.1 | 完整发布演练 | `python scripts/rehearse_release.py --report /tmp/opencode/w80-rehearsal.md --json` | 11/11 通过，退出码 0 | 通过 |
+| 0.2 | 全量测试（3.11） | `uv run --extra dev -p 3.11 python -m pytest -q` | `268 passed, 4 skipped` | 通过 |
+| 0.3 | 全量测试（3.12） | `uv run --extra dev -p 3.12 python -m pytest -q` | `268 passed, 4 skipped` | 通过 |
+| 0.4 | 全量测试（3.13） | `uv run --extra dev -p 3.13 python -m pytest -q` | `268 passed, 4 skipped` | 通过 |
+| 0.5 | 演练脚本守护 | `pytest tests/release/test_release_rehearsal.py -q` | `11 passed` | 通过 |
+| 0.6 | 计划与筛选 | `--list` / `--only version,trace` / `--skip e2e` | 11 个计划步骤；子集按序执行 | 通过 |
+| 0.7 | 失败路径 | 伪造解释器退出 7、0.2s 超时、`--fail-fast` | `failed` / `timeout` / `skipped` 均保留证据 | 通过 |
+| 0.8 | 报告产物 | `--report` / `--json` | Markdown 步骤表、失败尾部与 JSON 摘要 | 通过 |
+
+说明：完整演练的顺序为 `version → trace → lint → format → types → tests → build → wheel →
+smoke → install → e2e`；`install` 在 POSIX 上创建临时 venv，不污染仓库 `.venv`。演练会移除
+`PLATOON_PENDING`，因此未实现用例不会被记成 xfail。4 个跳过项仍是 3 条 Windows/PowerShell
+专用用例和 1 条“`platoon.api` 已存在”的自检。
+
+## 0.1 P25 发布候选复验结果（历史记录，2026-12-13）
 
 | # | 检查项 | 命令 | 实际结果 | 结论 |
 | --- | --- | --- | --- | --- |

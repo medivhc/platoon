@@ -42,8 +42,15 @@ class RunResult:
     counts: Counter[str] = field(default_factory=Counter)
     cases: dict[str, str] = field(default_factory=dict)
     durations: dict[str, float] = field(default_factory=dict)
+    case_messages: dict[str, str] = field(default_factory=dict)
     stdout: str = ""
     stderr: str = ""
+
+
+def _element_message(element: ET.Element) -> str:
+    """把 ``<failure>`` / ``<error>`` 的消息与正文合并成一段可读文本。"""
+    parts = [element.get("message", "").strip(), (element.text or "").strip()]
+    return "\n".join(part for part in parts if part)
 
 
 def _parse_junit(path: Path, index: int, hash_seed: str, returncode: int) -> RunResult:
@@ -53,10 +60,14 @@ def _parse_junit(path: Path, index: int, hash_seed: str, returncode: int) -> Run
     result = RunResult(index=index, hash_seed=hash_seed, returncode=returncode, duration_s=duration)
     for case in root.iter("testcase"):
         name = f"{case.get('classname', '')}::{case.get('name', '')}"
-        if case.find("failure") is not None:
+        failure = case.find("failure")
+        error = case.find("error")
+        if failure is not None:
             status = "failed"
-        elif case.find("error") is not None:
+            result.case_messages[name] = _element_message(failure)
+        elif error is not None:
             status = "error"
+            result.case_messages[name] = _element_message(error)
         elif case.find("skipped") is not None:
             skipped = case.find("skipped")
             kind = skipped.get("type", "") if skipped is not None else ""
@@ -177,6 +188,21 @@ def _slowest_cases(runs: list[RunResult], limit: int = 10) -> list[tuple[float, 
     return sorted(((duration, case) for case, duration in worst.items()), reverse=True)[:limit]
 
 
+def _failing_runs(runs: list[RunResult]) -> list[RunResult]:
+    """返回有失败用例或非零退出的运行，用于提取证据。"""
+    return [
+        run
+        for run in runs
+        if run.returncode != 0 or any(status in ("failed", "error") for status in run.cases.values())
+    ]
+
+
+def _run_excerpt(run: RunResult, limit: int = 4000) -> str:
+    """合并一次运行的 stdout/stderr 尾部，便于在报告里直接看到失败原因。"""
+    output = "\n".join(part for part in (run.stdout.strip(), run.stderr.strip()) if part)
+    return output[-limit:]
+
+
 def _git_revision() -> str:
     """返回当前代码版本；git 不可用时返回 unknown，不影响报告生成。"""
     try:
@@ -271,6 +297,29 @@ def _write_report(
             lines += [f"- `{item}`" for item in items]
         else:
             lines.append("无。")
+    lines += ["", "## 失败详情", ""]
+    details: dict[str, str] = {}
+    for run in runs:
+        for case, message in run.case_messages.items():
+            details.setdefault(case, message)
+    if details:
+        for case, message in details.items():
+            lines += [f"### `{case}`", "", "```text", message.strip()[:4000], "```", ""]
+    else:
+        lines.append("无。")
+    failures = _failing_runs(runs)
+    if failures:
+        lines += ["", "## 失败运行输出（尾部）", ""]
+        for run in failures:
+            excerpt = _run_excerpt(run) or "（没有捕获到输出）"
+            lines += [
+                f"### 第 {run.index:02d} 次（退出码 {run.returncode}）",
+                "",
+                "```text",
+                excerpt,
+                "```",
+                "",
+            ]
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text("\n".join(lines) + "\n", encoding="utf-8")
 

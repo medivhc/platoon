@@ -71,6 +71,22 @@ def test_analyse_reports_failures_inconsistencies_and_missing_cases(tmp_path: Pa
     assert missing == ["m::extra", "m::gone"]
 
 
+def test_parse_junit_keeps_failure_details(tmp_path: Path):
+    result = _run(
+        tmp_path,
+        1,
+        _xml(
+            '<testcase classname="m" name="bad">'
+            '<failure message="断言失败">Traceback line</failure>'
+            "</testcase>"
+        ),
+    )
+
+    assert result.cases["m::bad"] == "failed"
+    assert "断言失败" in result.case_messages["m::bad"]
+    assert "Traceback line" in result.case_messages["m::bad"]
+
+
 def test_report_lists_each_run_and_problem(tmp_path: Path):
     runs = [
         _run(tmp_path, 1, _xml(_case("ok"), _case("bad"))),
@@ -93,6 +109,7 @@ def test_report_lists_each_run_and_problem(tmp_path: Path):
     assert "# 测试稳定性报告" in text
     assert "| 01 | 1 | 通过 |" in text
     assert "`m::bad`" in text
+    assert "## 失败详情" in text
     assert "## 结果不一致" in text
     assert "## 部分运行缺失" in text
 
@@ -118,6 +135,29 @@ def test_bad_exits_flags_nonzero_status_without_failed_cases(tmp_path: Path):
 
     # 有失败用例时已由 _analyse 报告，不要重复；只有“JUnit 全绿但进程非零退出”才单独标记。
     assert check_stability._bad_exits([ok, bad_exit, failed_case]) == [2]
+
+
+def test_report_includes_failure_output_excerpt(tmp_path: Path):
+    run = _run(tmp_path, 1, _xml(_case("bad", "failure")))
+    run.returncode = 1
+    run.stdout = "E   AssertionError: changed is False\nshort test summary"
+    report = tmp_path / "stability.md"
+
+    check_stability._write_report(
+        report,
+        runs=[run],
+        failed=["m::bad"],
+        inconsistent=[],
+        missing=[],
+        command="python -m pytest -q",
+        total_duration=1.0,
+    )
+
+    text = report.read_text(encoding="utf-8")
+    assert "发现需要处理的问题。" in text
+    assert "## 失败运行输出（尾部）" in text
+    assert "### 第 01 次（退出码 1）" in text
+    assert "AssertionError: changed is False" in text
 
 
 def test_report_includes_environment_and_slowest_cases(tmp_path: Path):

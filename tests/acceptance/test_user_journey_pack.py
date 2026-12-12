@@ -796,3 +796,247 @@ def test_budget_detail_journey(installed: Installed, tmp_path: Path) -> None:
 
         assert session.command("budget pm") == {"used": 40, "limit": 100}
         session.send("quit")
+
+
+CHANNEL_ORG = """\
+org: journey-channels
+roles:
+  pm:
+    reports_to: null
+    budget: 1000
+    model: scripted
+    subscribe: ["org/**"]
+  dev:
+    reports_to: pm
+    budget: 1000
+    model: scripted
+    subscribe: ["org/eng/dev/**"]
+  qa:
+    reports_to: pm
+    budget: 1000
+    model: scripted
+    subscribe: ["org/eng/qa/*"]
+  watcher:
+    reports_to: pm
+    budget: 1000
+    model: scripted
+    subscribe: ["org/*/metrics"]
+"""
+
+EXHAUST_ORG = """\
+org: journey-budget-exhaust
+roles:
+  dev:
+    reports_to: null
+    budget: 100
+    model: scripted
+"""
+
+EXHAUST_TURNS = """\
+dev:
+  - {action: spend, amount: 60}
+  - {action: spend, amount: 40}
+  - {action: deliver, status: success, artifact: should-not-run}
+"""
+
+TEAM_BUDGET_ORG = """\
+org: journey-team-budget
+roles:
+  pm:
+    reports_to: null
+    budget: 50
+    model: scripted
+  dev:
+    reports_to: pm
+    budget: 100
+    model: scripted
+  qa:
+    reports_to: pm
+    budget: 100
+    model: scripted
+"""
+
+TEAM_BUDGET_TURNS = """\
+pm:
+  - {action: spend, amount: 10}
+  - {action: delegate, to: dev, goal: 写代码, acceptance: 能跑}
+  - {action: wait}
+  - {action: accept}
+  - {action: deliver, status: success, artifact: coordination-1}
+dev:
+  - {action: spend, amount: 60}
+  - {action: deliver, status: success, artifact: login-1}
+"""
+
+
+def test_channel_routing_and_wildcards_journey(installed: Installed, tmp_path: Path) -> None:
+    """用户从 CLI 发布消息，按订阅表达式查看谁收到，并确认发布不会创建任务。"""
+    org = _write(tmp_path / "channels-org.yaml", CHANNEL_ORG)
+
+    with _repl(
+        installed,
+        [
+            "run",
+            str(org),
+            "--record-dir",
+            str(tmp_path / "recordings"),
+            "--json",
+        ],
+        cwd=tmp_path,
+    ) as session:
+        assert session.command("publish org/eng/dev/build '{\"ok\": true}'") == {
+            "published": "org/eng/dev/build"
+        }
+        assert session.command("received dev") == [{"channel": "org/eng/dev/build", "body": {"ok": True}}]
+        assert session.command("received qa") == []
+        assert session.command("received watcher") == []
+
+        session.command("publish org/eng/qa/report '{\"passed\": 12}'")
+        assert session.command("received qa") == [{"channel": "org/eng/qa/report", "body": {"passed": 12}}]
+
+        session.command("publish org/eng/metrics '{\"n\": 1}'")
+        session.command("publish org/metrics '{\"n\": 2}'")
+        assert session.command("received watcher") == [{"channel": "org/eng/metrics", "body": {"n": 1}}]
+
+        # pm 订阅 org/**，四条消息全部收到；dev 只收到自己的那条。
+        assert [item["channel"] for item in session.command("received pm")] == [
+            "org/eng/dev/build",
+            "org/eng/qa/report",
+            "org/eng/metrics",
+            "org/metrics",
+        ]
+        assert [item["channel"] for item in session.command("received dev")] == ["org/eng/dev/build"]
+        # 频道消息只是投递，不触发 agent 回合，也不产生任务。
+        assert session.command("tasks") == {}
+        session.send("quit")
+
+
+def test_budget_exhaustion_over_http_journey(installed: Installed, tmp_path: Path) -> None:
+    """外部系统经 HTTP 提交任务，预算耗尽后任务失败且用量明细可查询。"""
+    org = _write(tmp_path / "exhaust-org.yaml", EXHAUST_ORG)
+    turns = _write(tmp_path / "exhaust-turns.yaml", EXHAUST_TURNS)
+
+    with _serve(
+        installed,
+        [
+            str(org),
+            "--script",
+            str(turns),
+            "--record-dir",
+            str(tmp_path / "recordings"),
+            "--port",
+            "0",
+            "--token",
+            TOKEN,
+            "--json",
+        ],
+        cwd=tmp_path,
+    ) as url:
+        status, created = _request(
+            f"{url}/tasks",
+            method="POST",
+            payload={"goal": "花光预算", "acceptance": "不应完成", "to": "dev"},
+        )
+        assert status == 202, created
+        failed = _wait_http_task(url, created["task"])
+        assert failed["state"] == "failed"
+        assert failed["failure_reason"] == "budget_exhausted"
+        assert failed["result"] is None
+
+        status, usage = _request(f"{url}/usage?agent=dev")
+        assert status == 200
+        assert usage["used"] == 100
+        assert usage["limit"] == 100
+        assert usage["remaining"] == 0
+        assert usage["spend"] == 100
+        assert usage["model_calls"] == 2
+        assert usage["model_cost"] == 0
+        assert usage["utilization"] == pytest.approx(1.0)
+
+        # /budget 是 /usage 的兼容别名，同样返回明细；未知 agent 是稳定错误码。
+        status, alias = _request(f"{url}/budget?agent=dev")
+        assert status == 200
+        assert alias["used"] == 100
+        assert alias["spend"] == 100
+        status, error = _request(f"{url}/usage?agent=nobody")
+        assert status == 400
+        assert error["error"] == "unknown_agent"
+
+        # 预算已耗尽时再次提交不会消耗新的模型调用，任务直接失败。
+        status, again = _request(
+            f"{url}/tasks",
+            method="POST",
+            payload={"goal": "再试一次", "acceptance": "也不应完成", "to": "dev"},
+        )
+        assert status == 202, again
+        second = _wait_http_task(url, again["task"])
+        assert second["state"] == "failed"
+        assert second["failure_reason"] == "budget_exhausted"
+        status, after = _request(f"{url}/usage?agent=dev")
+        assert status == 200
+        assert after["model_calls"] == 2
+        assert after["used"] == 100
+
+
+def test_team_budget_usage_and_replay_journey(installed: Installed, tmp_path: Path) -> None:
+    """人类 → pm → dev：spend 与模型调用计入各角色和全组织，导出后可回放。"""
+    org = _write(tmp_path / "team-org.yaml", TEAM_BUDGET_ORG)
+    turns = _write(tmp_path / "team-turns.yaml", TEAM_BUDGET_TURNS)
+    recording = tmp_path / "team-run.json"
+
+    with _repl(
+        installed,
+        [
+            "run",
+            str(org),
+            "--script",
+            str(turns),
+            "--record-dir",
+            str(tmp_path / "recordings"),
+            "--export",
+            str(recording),
+            "--json",
+        ],
+        cwd=tmp_path,
+    ) as session:
+        created = session.command("submit --to pm --acceptance 可以登录 交付登录功能")
+        root_id = created["task"]
+        root = _wait_task(session, root_id, lambda item: item["state"] == "succeeded")
+        assert root["children"]
+        child_id = root["children"][0]
+        child = session.command(f"task {child_id}")
+        assert child["state"] == "succeeded"
+        assert child["result"] == {"artifact": "login-1"}
+
+        assert session.command("budget pm") == {"used": 10, "limit": 50}
+        assert session.command("budget dev") == {"used": 60, "limit": 100}
+        assert session.command("budget qa") == {"used": 0, "limit": 100}
+        assert session.command("budget") == {"used": 70, "limit": 250}
+
+        dev = session.command("usage dev")
+        assert dev["used"] == 60
+        assert dev["limit"] == 100
+        assert dev["remaining"] == 40
+        assert dev["spend"] == 60
+        assert dev["model_calls"] == 2
+        assert dev["model_cost"] == 0
+        assert dev["utilization"] == pytest.approx(0.6)
+
+        total = session.command("usage")
+        assert total["used"] == 70
+        assert total["limit"] == 250
+        assert total["remaining"] == 180
+        assert total["spend"] == 70
+        assert total["model_calls"] == 7
+        assert total["utilization"] == pytest.approx(0.28)
+        session.send("quit")
+
+    assert recording.is_file(), "预算旅程没有导出录制"
+    replay = _run(
+        [str(installed.platoon), "replay", str(recording), "--json"],
+        cwd=tmp_path,
+    )
+    assert replay.returncode == 0, _output(replay)
+    summary = json.loads(replay.stdout)
+    assert summary["verified"] is True
+    assert summary["tasks"][root_id]["state"] == "succeeded"

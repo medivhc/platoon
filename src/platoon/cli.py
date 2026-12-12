@@ -17,16 +17,35 @@ from . import __version__
 from .errors import (
     ACTION_NAMES,
     ERR_FILE_NOT_FOUND,
+    ERR_INVALID_MEMBER,
+    ERR_INVALID_MEMBERSHIP,
     ERR_INVALID_ORG_SPEC,
     ERR_INVALID_RECORDING,
+    ERR_INVALID_REQUEST,
+    ERR_INVALID_ROLE,
     ERR_INVALID_STATE,
+    ERR_INVITATION_EXISTS,
+    ERR_INVITATION_EXPIRED,
+    ERR_INVITATION_NOT_FOUND,
+    ERR_INVITATION_NOT_PENDING,
     ERR_KB_NOT_FOUND,
+    ERR_KB_NOT_OWNER,
+    ERR_LAST_OWNER,
+    ERR_MEMBER_EXISTS,
+    ERR_MEMBER_NOT_FOUND,
     ERR_MODEL_UNAVAILABLE,
+    ERR_NOT_DIRECT_SUBORDINATE,
+    ERR_NOT_FOUND,
+    ERR_OUTSIDE_WORKSPACE,
+    ERR_PERMISSION_DENIED,
+    ERR_RATE_LIMITED,
     ERR_REPLAY_DIVERGED,
     ERR_TASK_ALREADY_ENDED,
     ERR_TOOL_NOT_ALLOWED,
+    ERR_UNAUTHORIZED,
     ERR_UNKNOWN_AGENT,
     ERR_UNKNOWN_TASK,
+    ERR_WORKSPACE_NOT_CONFIGURED,
     TASK_STATES,
     PlatoonError,
 )
@@ -61,6 +80,31 @@ _ERROR_HINTS: dict[str, str] = {
     ERR_INVALID_STATE: "在 shell 中执行 `task <id>` 查看当前状态，再选择允许的操作。",
     ERR_TASK_ALREADY_ENDED: "终态任务不能再操作；如需继续，请重新提交任务。",
     ERR_TOOL_NOT_ALLOWED: "把该工具加入组织声明的 tools 白名单，然后重启组织。",
+    ERR_NOT_DIRECT_SUBORDINATE: "只能委派给自己的直接下级；检查组织声明里的 reports_to 层级。",
+    ERR_KB_NOT_OWNER: "共享知识只有 owner 可写；请 owner 更新，或换用 owner 身份。",
+    ERR_OUTSIDE_WORKSPACE: "工具路径必须位于 workspace.repo 内；改用相对路径并避免 `..` 越界。",
+    ERR_RATE_LIMITED: "请求超过 rate_limit；降低频率，或调大 max_requests / window_s 后重启组织。",
+    ERR_WORKSPACE_NOT_CONFIGURED: "先在组织声明中配置 workspace.repo 与 workspace.test，再使用工具动作。",
+    ERR_PERMISSION_DENIED: "当前成员权限不足；换用 owner/admin，或运行 `platoon permissions` 查看矩阵。",
+    ERR_MEMBER_NOT_FOUND: "用 `platoon members <spec>` 查看现有成员名。",
+    ERR_MEMBER_EXISTS: "该成员已存在；用 `platoon role` 调整角色，或先 `platoon remove` 再邀请。",
+    ERR_INVALID_MEMBER: (
+        "成员名需非空、不含空白且不与角色重名，并至少保留一个 owner；用 `platoon members` 复核。"
+    ),
+    ERR_INVALID_ROLE: "成员角色只能是 owner/admin/member；运行 `platoon permissions` 查看矩阵。",
+    ERR_LAST_OWNER: "组织至少保留一名 owner；先把其他成员提升为 owner，再移除或降级当前 owner。",
+    ERR_INVITATION_NOT_FOUND: "用 `platoon invitations <spec>` 查看有效邀请 token。",
+    ERR_INVITATION_EXISTS: (
+        "该成员已有待接受邀请；用 `platoon invitations --status pending` 查看，或先 `platoon revoke`。"
+    ),
+    ERR_INVITATION_NOT_PENDING: "邀请已被接受/撤销/过期；需要时重新执行 `platoon invite`。",
+    ERR_INVITATION_EXPIRED: "邀请已过期；重新执行 `platoon invite` 生成新的 token。",
+    ERR_INVALID_MEMBERSHIP: (
+        "成员状态文件损坏；检查 `record_dir/members.json` 的 JSON 与字段，必要时从组织声明重建。"
+    ),
+    ERR_INVALID_REQUEST: "检查请求字段与类型；`platoon serve --help` 与用户指南 8.2 有请求格式示例。",
+    ERR_UNAUTHORIZED: "serve 已启用令牌鉴权；在请求头带上 `Authorization: Bearer <token>`。",
+    ERR_NOT_FOUND: "检查请求路径；`GET /health` 可用于确认服务在运行。",
 }
 
 

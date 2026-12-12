@@ -79,8 +79,8 @@ python tools/check_trace.py              # 可追溯性：每个 [MVP] 功能点
 在当前分支上的预期结果（与本指南编写时一致）：
 
 ```text
-349 passed, 4 skipped                   # 不设置 PLATOON_PENDING
-349 passed, 4 skipped                   # PLATOON_PENDING=xfail
+385 passed, 4 skipped                   # 不设置 PLATOON_PENDING
+385 passed, 4 skipped                   # PLATOON_PENDING=xfail
 功能点 83 个，其中 MVP 49 个；已有测试覆盖的 MVP：49/49
 ```
 
@@ -518,6 +518,82 @@ $ platoon audit org.yaml --as bob --action member.invite --outcome denied \
 [`acceptance/w81-org-roles.md`](acceptance/w81-org-roles.md)、
 [`acceptance/p29-bench-docs.md`](acceptance/p29-bench-docs.md)。
 
+### 6.5 CLI 错误提示与排查
+
+CLI 的错误固定为两行：第一行 `<错误码>: <原因>`，第二行 `提示：<下一步动作>`。错误码是稳定契约，
+提示文案可以随版本改进，脚本应匹配错误码而不是提示。`--json` 模式下 stdout 仍然只输出成功结果，
+错误只写 stderr；退出码见 6.3，`3` 表示 `--wait` 超时、`130` 表示人工中断。
+
+```bash
+$ platoon run org.yaml --submit 目标
+cli_error: --submit 需要同时提供 --to
+提示：运行 `platoon --help` 或对应子命令的 `--help` 查看参数格式与示例。
+
+$ platoon validate missing.yaml
+invalid_org_spec: 无法读取组织声明：[Errno 2] No such file or directory: 'missing.yaml'
+提示：检查组织声明路径是否存在，以及 YAML 缩进与必填字段；可先运行 `platoon validate <spec>` 预检。
+```
+
+动作层错误（agent 的委派、知识读写、工具调用）不会中断组织，而是以
+`{"event": "action_result", "ok": false, "error": "<code>"}` 写入事件与录制；CLI 命令层错误则直接
+打印错误码与提示。两类使用同一套错误码。
+
+**组织、模型与录制**
+
+| 错误码 | 常见触发 | 提示要点 |
+| --- | --- | --- |
+| `invalid_org_spec` | 声明缺字段、角色引用非法、文件读不到 | 检查路径、YAML 缩进与必填字段，先跑 `platoon validate <spec>` |
+| `model_unavailable` | 非 scripted 模型没有 provider / 凭据，或运行期调用失败 | 改用 `scripted`，或配置模型后重试 |
+| `invalid_recording` | 录制不是合法 JSON、缺字段或版本不支持 | 由当前版本重新 `--export` 录制 |
+| `replay_diverged` | 回放结果或人类操作位置与录制不一致 | 用导出时的同版本与配置回放，改过声明/脚本就重新导出 |
+| `file_not_found` | 工作区工具读取不存在的文件 | 检查路径，或先用 `--export` 生成文件 |
+| `outside_workspace` | 工具路径越出 `workspace.repo` | 改用相对路径，避免 `..` 越界 |
+| `workspace_not_configured` | 未配置 `workspace` 就调用工具 | 补上 `workspace.repo` 与 `workspace.test` |
+
+**任务、动作与限流**
+
+| 错误码 | 常见触发 | 提示要点 |
+| --- | --- | --- |
+| `unknown_agent` | `--to` 或录制里的角色未声明 | `platoon validate` 预检，或在 shell 用 `agents` 查看 |
+| `unknown_task` | 查询/操作不存在的任务 ID | 在 shell 用 `tasks` 查看任务 ID |
+| `not_direct_subordinate` | 委派给非直接下级（同级或上级） | 检查角色 `reports_to` 层级 |
+| `kb_not_found` | 读取不存在的共享知识键 | 确认声明里的 `knowledge` 键名，再用 `kb <key>` |
+| `kb_not_owner` | 非 owner 写入共享知识 | 由 owner 更新，或换用 owner 身份 |
+| `tool_not_allowed` | agent 调用了不在 `tools` 白名单的工具 | 把工具加入声明后重启组织 |
+| `invalid_state` | 对当前状态不允许的操作（如非法 `takeover`） | 用 `task <id>` 查看状态后重试 |
+| `task_already_ended` | 取消/接管已进入终态的任务 | 需要继续时重新提交任务 |
+| `rate_limited` | 超过组织声明的 `rate_limit` | 降低频率，或调大 `max_requests` / `window_s` 后重启 |
+
+**成员、邀请与审计**
+
+| 错误码 | 常见触发 | 提示要点 |
+| --- | --- | --- |
+| `permission_denied` | member 执行邀请、改角色、读审计等受限操作 | 换 owner/admin，或用 `platoon permissions` 查看矩阵 |
+| `member_not_found` | 操作未声明的成员 | 用 `platoon members <spec>` 查看成员名 |
+| `member_exists` | 邀请的成员已存在 | 用 `platoon role` 调整，或先 `remove` 再邀请 |
+| `invalid_member` | 成员名非法，或声明里没有 owner | 修正成员名并至少保留一个 owner |
+| `invalid_role` | 角色不是 owner/admin/member | 用 `platoon permissions` 查看允许值 |
+| `last_owner` | 移除或降级唯一 owner | 先把其他成员提升为 owner |
+| `invitation_not_found` | token 不存在 | 用 `platoon invitations` 查看有效 token |
+| `invitation_exists` | 同一成员已有待接受邀请 | 查看 `--status pending`，或先 `revoke` |
+| `invitation_not_pending` | 邀请已接受/撤销/过期 | 需要时重新 `platoon invite` |
+| `invitation_expired` | 超过 `--ttl` | 重新 `platoon invite` 生成新 token |
+| `invalid_membership` | `record_dir/members.json` 损坏或字段非法 | 检查该文件，必要时按组织声明重建 |
+
+**HTTP 渠道与本地错误**
+
+| 错误码 | 常见触发 | 提示要点 |
+| --- | --- | --- |
+| `invalid_request` | HTTP 请求体不是合法 JSON / 字段类型错误 | 对照用户指南 8.2 的请求格式 |
+| `unauthorized` | `serve --token` 下缺少或错误的 Bearer 令牌 | 带上 `Authorization: Bearer <token>` |
+| `not_found` | HTTP 路由不存在 | 检查路径，`GET /health` 可确认服务在运行 |
+| `timeout` | `--wait` 时间内未到目标状态 | 增大 `--wait`，或用 `--wait-state` 选择更早状态 |
+| `interrupted` | `Ctrl-C` | 已安全停止，重新运行即可 |
+| `cli_error` | 参数缺失、脚本格式错误、未知 shell 命令 | 按提示运行 `platoon --help` / 子命令 `--help` |
+
+维护约定：新增错误码时必须同时在 `src/platoon/cli.py` 的 `_ERROR_HINTS` 中给出可执行建议；
+`tests/cli/test_cli_error_hints.py` 会检查所有契约错误码都有提示，并覆盖每个错误码的触发路径。
+
 ---
 
 ## 7. 任务模型
@@ -610,6 +686,8 @@ Agent 的回合来自模型。当前可执行的动作：
 | `invalid_recording` | 录制不是合法 JSON、缺少 `version`、版本不支持、缺少必需列表或元素字段/人类操作非法 |
 | `replay_diverged` | 回放结果与录制不一致（任务状态或人类操作位置分叉）；`compare` 的候选运行超时或异常也用它报告 |
 | `rate_limited` | `submit` / `cancel` / `takeover` / `publish` 超过组织声明的 `rate_limit` 阈值，请求未生效 |
+
+CLI 命令层错误、对应的 `提示：...` 与排查建议见 [6.5 CLI 错误提示与排查](#65-cli-错误提示与排查)。
 
 ### 7.5 失败原因常量
 
@@ -731,7 +809,7 @@ python tools/check_trace.py      # 确认你引用的功能点 ID 真实存在
 ## 10. 当前能力边界
 
 下表是当前代码的真实状态（1.0.0 发布包 + Unreleased 增量）。完整测试全绿：
-**349 passed / 4 skipped**（不设置 `PLATOON_PENDING` 也全绿，没有 xfailed；跳过项为 Windows 专用脚本用例与 API 已存在的自检）。
+**385 passed / 4 skipped**（不设置 `PLATOON_PENDING` 也全绿，没有 xfailed；跳过项为 Windows 专用脚本用例与 API 已存在的自检）。
 
 ### 已实现
 

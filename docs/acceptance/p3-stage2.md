@@ -5,6 +5,8 @@
 后续阶段三的回放对比见 [`stage3-replay-compare.md`](stage3-replay-compare.md)。
 
 > 2026-12-12 已在 `main@a2ec974` 复验通过，当前证据见第 7 节；第 1 节保留阶段二合入时的历史快照。
+> P14 在 `main@330e812` 上补强录制读取错误恢复（版本/必需列表/元素字段/修复后回放），
+> 证据见 [`p14-p3-loop.md`](p14-p3-loop.md)。
 >
 > 验收环境：Linux x86_64、Python 3.13.7、20 核；`pyyaml 6.x`。
 > 所有命令在仓库根目录执行；未安装时用 `PYTHONPATH=src python -m platoon`。

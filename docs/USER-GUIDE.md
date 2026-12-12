@@ -232,9 +232,12 @@ finally:
 > 任务快照里的 `result` 在"带工作区"场景会包含可 `git apply` 的统一 diff（`change` 字段）。
 
 `platoon.api.replay(path, model=...)` 同步返回一个已到达录制终点的 `Org`；`model` 只用于证明
-回放没有调用模型。读取时会校验版本、列表、任务状态词表以及人类操作的动作与必需字段；未知动作、
-字段缺失或类型错误在开始回放前以 `invalid_recording` 拒绝。人类操作的 `after_seq` 越过录制终点时
-立即以 `replay_diverged` 报告，不会等待超时；其它重放结果与录制分叉同样抛 `replay_diverged`。
+回放没有调用模型。读取时会校验 `version`、三个必需列表、列表元素字段、任务状态词表以及人类操作的
+动作与必需字段：版本缺失/不支持、`messages`/`task_events`/`model_calls` 缺失、消息字段缺失、
+模型调用的 `observation`/`turn` 类型错误、人类操作未知或字段类型错误，都会在开始回放前以
+`invalid_recording` 拒绝并指出位置；`human_actions` 缺失视为没有人类操作。人类操作的 `after_seq`
+越过录制终点时立即以 `replay_diverged` 报告，不会等待超时；其它重放结果与录制分叉同样抛
+`replay_diverged`。
 
 `platoon.api.compare(path, spec=None, model=None)` 同步返回一份对比结果：用录制中的人类操作位置
 重建运行，`spec` 是候选组织声明，`model` 是候选模型；两者省略时分别沿用录制中的声明与模型回合。
@@ -281,7 +284,8 @@ platoon compare run.json --script candidate-turns.yaml
 - `--json` 让结果以 JSON 输出，便于脚本消费；`--export` 在退出前导出录制。
 - `replay` 不需要 `--script` 或模型对象：它按录制中的模型回合和人类操作位置（提交、取消、接管、
   发布、停止）重放，并自动比对任务状态事件。输出中的 `verified: true` 表示校验通过；
-  不一致时以 `replay_diverged` 失败；录制结构或人类操作非法时以 `invalid_recording` 失败。
+  不一致时以 `replay_diverged` 失败；录制结构、版本、必需列表、元素字段或人类操作非法时以
+  `invalid_recording` 失败。修复同一份录制后可直接重新回放，不需要重启或清理状态。
 - `compare` 不要求候选运行与录制一致：省略 `--org` / `--script` 时沿用录制，输出通常为无差异；
   提供候选声明或脚本后，输出任务状态、打回次数、结果、失败原因、预算与模型调用次数差异。
   有差异仍以退出码 `0` 返回，便于脚本读取；录制非法才是 `invalid_recording`（退出码 2）。
@@ -393,7 +397,7 @@ Agent 的回合来自模型。当前可执行的动作：
 | `model_unavailable` | 非 scripted 模型不可用、没有提供 `llm`，或运行期模型调用失败 |
 | `tool_not_allowed` | agent 调用了未授权的工具 |
 | `outside_workspace` | 工具路径越出该 agent 的工作副本 |
-| `invalid_recording` | 录制不是合法 JSON、版本不支持或缺少必需结构 |
+| `invalid_recording` | 录制不是合法 JSON、缺少 `version`、版本不支持、缺少必需列表或元素字段/人类操作非法 |
 | `replay_diverged` | 回放结果与录制不一致（任务状态或人类操作位置分叉）；`compare` 的候选运行超时或异常也用它报告 |
 | `rate_limited` | `submit` / `cancel` / `takeover` / `publish` 超过组织声明的 `rate_limit` 阈值，请求未生效 |
 

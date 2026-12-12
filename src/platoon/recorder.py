@@ -149,7 +149,11 @@ class Recorder:
 
 
 def load_recording(path: Path) -> Recording:
-    """读取并校验录制，返回契约要求的 messages / task_events / model_calls。"""
+    """读取并校验录制，返回契约要求的 messages / task_events / model_calls。
+
+    版本字段是回放兼容性的关键，缺失时不能假定为当前版本；契约要求的三个列表也必须显式存在。
+    ``human_actions`` 允许缺失（视为没有人类操作），以兼容只读审计或早期手工录制。
+    """
     target = Path(path)
     try:
         data = json.loads(target.read_text(encoding="utf-8"))
@@ -158,16 +162,24 @@ def load_recording(path: Path) -> Recording:
     if not isinstance(data, dict):
         raise _invalid(target, "顶层必须是 JSON 对象")
 
-    version = data.get("version", RECORDING_VERSION)
+    if "version" not in data:
+        raise _invalid(target, "缺少 version 字段")
+    version = data["version"]
     if not isinstance(version, int) or isinstance(version, bool) or version != RECORDING_VERSION:
         raise _invalid(target, f"不支持的录制版本：{version!r}（期望 {RECORDING_VERSION}）")
 
     data["version"] = version
-    for key in ("messages", "task_events", "model_calls", "human_actions"):
-        value = data.get(key, [])
+    for key in ("messages", "task_events", "model_calls"):
+        if key not in data:
+            raise _invalid(target, f"缺少必需列表 {key}")
+        value = data[key]
         if not isinstance(value, list):
             raise _invalid(target, f"{key} 必须是列表")
         data[key] = value
+    human_actions = data.get("human_actions", [])
+    if not isinstance(human_actions, list):
+        raise _invalid(target, "human_actions 必须是列表")
+    data["human_actions"] = human_actions
 
     for key in ("tasks", "budget"):
         if key in data and not isinstance(data[key], dict):
@@ -177,6 +189,14 @@ def load_recording(path: Path) -> Recording:
             if not isinstance(task_id, str) or not isinstance(snapshot, dict):
                 raise _invalid(target, "tasks 必须映射到任务快照对象")
 
+    for index, message in enumerate(data["messages"]):
+        if not isinstance(message, dict):
+            raise _invalid(target, f"messages[{index}] 必须是对象")
+        for field in ("source", "target", "event"):
+            if not isinstance(message.get(field), str):
+                raise _invalid(target, f"messages[{index}] 缺少字符串字段 {field}")
+        if message.get("task") is not None and not isinstance(message["task"], str):
+            raise _invalid(target, f"messages[{index}].task 必须是字符串或 null")
     for index, event in enumerate(data["task_events"]):
         if not isinstance(event, dict) or not isinstance(event.get("task"), str):
             raise _invalid(target, f"task_events[{index}] 缺少字符串字段 task")
@@ -189,12 +209,31 @@ def load_recording(path: Path) -> Recording:
             raise _invalid(target, f"model_calls[{index}] 缺少 role/observation/turn")
         if not isinstance(call.get("role"), str):
             raise _invalid(target, f"model_calls[{index}].role 必须是字符串")
+        if not isinstance(call.get("observation"), dict):
+            raise _invalid(target, f"model_calls[{index}].observation 必须是对象")
+        turn = call.get("turn")
+        if turn is not None and not isinstance(turn, dict):
+            raise _invalid(target, f"model_calls[{index}].turn 必须是对象或 null")
+        if "invalid" in call and not isinstance(call["invalid"], bool):
+            raise _invalid(target, f"model_calls[{index}].invalid 必须是布尔值")
+        if call.get("text") is not None and not isinstance(call["text"], str):
+            raise _invalid(target, f"model_calls[{index}].text 必须是字符串或 null")
+        if call.get("cost") is not None and (
+            not isinstance(call["cost"], int) or isinstance(call["cost"], bool)
+        ):
+            raise _invalid(target, f"model_calls[{index}].cost 必须是整数或 null")
+        if call.get("messages") is not None and not isinstance(call["messages"], list):
+            raise _invalid(target, f"model_calls[{index}].messages 必须是列表或 null")
+    previous_after_seq = -1
     for index, action in enumerate(data["human_actions"]):
         if not isinstance(action, dict) or not isinstance(action.get("action"), str):
             raise _invalid(target, f"human_actions[{index}] 缺少字符串字段 action")
         after_seq = action.get("after_seq")
         if not isinstance(after_seq, int) or isinstance(after_seq, bool) or after_seq < 0:
             raise _invalid(target, f"human_actions[{index}].after_seq 必须是非负整数")
+        if after_seq < previous_after_seq:
+            raise _invalid(target, f"human_actions[{index}].after_seq 必须按非递减顺序排列")
+        previous_after_seq = after_seq
         kind = action["action"]
         fields = _HUMAN_ACTION_FIELDS.get(kind)
         if fields is None:

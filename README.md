@@ -61,6 +61,7 @@ python scripts/rolling_upgrade.py status --root /srv/platoon --json  # 升级/�
 - [v1.0.0 发布说明](docs/release-notes/v1.0.0.md)：亮点、一键安装、smoke、升级与已知边界
 - [W17 v1.0.0 发布验收](docs/acceptance/w17-release.md)：tag、构建、安装、smoke 与质量门槛证据
 - [发布工程](docs/RELEASE.md)：版本校验、构建、一键安装、安装后 smoke 与一键验收
+- [P14 P3 阶段二错误恢复补强](docs/acceptance/p14-p3-loop.md)：录制版本/必需字段校验、错误注入与修复后回放证据
 - [P11 发布端到端验收](docs/acceptance/p11-release-e2e.md)：录制 → 回放 → 错误恢复的当前证据
 - [P11 多 Python 矩阵](docs/acceptance/p11-python-matrix.md)：3.11 / 3.12 / 3.13 测试结果
 - [P9 发布启动包验收](docs/acceptance/p9-launch-pack.md)：单命令脚本、示例回放与用户路径验收结果

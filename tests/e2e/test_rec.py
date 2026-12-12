@@ -335,3 +335,146 @@ def test_F_REC_002_l_replay_reports_a_human_action_beyond_the_recording(api, lau
 
     err = expect_error(lambda: api.replay(tampered, model=ScriptedModel()), ERR_REPLAY_DIVERGED)
     assert "after_seq=999" in str(err.reason)
+
+
+@pytest.mark.feature("F-REC-002")
+def test_F_REC_002_m_replay_rejects_a_corrupt_json_file(api, tmp_path):
+    """损坏的 JSON 文件以 invalid_recording 拒绝，不泄漏 JSON 解析器异常。"""
+    path = tmp_path / "corrupt.rec"
+    path.write_text("{not json", encoding="utf-8")
+
+    err = expect_error(lambda: api.replay(path, model=ScriptedModel()), ERR_INVALID_RECORDING)
+    assert "JSON" in str(err.reason)
+
+
+@pytest.mark.feature("F-REC-002")
+@pytest.mark.parametrize(
+    ("version", "fragment"),
+    [
+        (None, "version"),
+        (0, "版本"),
+        (2, "版本"),
+        ("1", "版本"),
+        (True, "版本"),
+    ],
+    ids=["missing", "zero", "future", "string", "bool"],
+)
+def test_F_REC_002_n_replay_rejects_an_unsupported_recording_version(
+    api, launch, model, tmp_path, version, fragment
+):
+    """版本字段缺失、类型错误或不是当前版本时，在回放前明确拒绝。"""
+    model.script("pm", turn("delegate", to="dev", goal="写代码", acceptance="能跑"), WAIT)
+    model.script("dev", WAIT)
+    org = launch()
+    root = org.submit("校验录制版本", "-", to="pm")
+    org.wait_child(root, "dev")
+    path = org.export_recording(tmp_path / "base.rec")
+
+    data = json.loads(path.read_text(encoding="utf-8"))
+    if version is None:
+        data.pop("version")
+    else:
+        data["version"] = version
+    tampered = tmp_path / "tampered.rec"
+    tampered.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+
+    err = expect_error(lambda: api.replay(tampered, model=ScriptedModel()), ERR_INVALID_RECORDING)
+    assert fragment in str(err.reason)
+
+
+@pytest.mark.feature("F-REC-002")
+@pytest.mark.parametrize("key", ["messages", "task_events", "model_calls"])
+def test_F_REC_002_o_replay_rejects_a_recording_without_required_lists(api, launch, model, tmp_path, key):
+    """契约要求的三个列表缺失时，在回放前指出缺少的键。"""
+    model.script("pm", turn("delegate", to="dev", goal="写代码", acceptance="能跑"), WAIT)
+    model.script("dev", WAIT)
+    org = launch()
+    root = org.submit("校验必需列表", "-", to="pm")
+    org.wait_child(root, "dev")
+    path = org.export_recording(tmp_path / "base.rec")
+
+    data = json.loads(path.read_text(encoding="utf-8"))
+    data.pop(key)
+    tampered = tmp_path / "tampered.rec"
+    tampered.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+
+    err = expect_error(lambda: api.replay(tampered, model=ScriptedModel()), ERR_INVALID_RECORDING)
+    assert key in str(err.reason)
+
+
+@pytest.mark.feature("F-REC-002")
+@pytest.mark.parametrize(
+    ("target", "mutation", "fragment"),
+    [
+        ("messages", [{"source": "pm"}], "messages"),
+        ("messages", ["not-an-object"], "messages"),
+        ("model_calls", {"turn": "deliver"}, "model_calls"),
+        ("model_calls", {"observation": "not-an-object"}, "model_calls"),
+        ("model_calls", {"cost": "free"}, "model_calls"),
+    ],
+    ids=[
+        "message-missing-fields",
+        "message-not-object",
+        "model-turn-type",
+        "model-observation-type",
+        "model-cost-type",
+    ],
+)
+def test_F_REC_002_p_replay_rejects_malformed_recording_elements(
+    api, launch, model, tmp_path, target, mutation, fragment
+):
+    """messages / model_calls 的元素字段损坏时，在回放前拒绝而不是静默降级。"""
+    model.script("pm", turn("delegate", to="dev", goal="写代码", acceptance="能跑"), WAIT)
+    model.script("dev", WAIT)
+    org = launch()
+    root = org.submit("校验元素字段", "-", to="pm")
+    org.wait_child(root, "dev")
+    path = org.export_recording(tmp_path / "base.rec")
+
+    data = json.loads(path.read_text(encoding="utf-8"))
+    if isinstance(mutation, list):
+        data[target] = mutation
+    else:
+        data[target][0].update(mutation)
+    tampered = tmp_path / "tampered.rec"
+    tampered.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+
+    err = expect_error(lambda: api.replay(tampered, model=ScriptedModel()), ERR_INVALID_RECORDING)
+    assert fragment in str(err.reason)
+
+
+@pytest.mark.feature("F-REC-002")
+def test_F_REC_002_q_replay_recovers_after_a_corrupt_recording_is_repaired(api, launch, model, tmp_path):
+    """错误注入后可恢复：修好同一份录制，回放仍得到原始结果。"""
+    org = launch()
+    task_ids = _full_loop(org, model)
+    original = _snapshot(org, task_ids)
+    path = org.export_recording(tmp_path / "run.rec")
+    valid = path.read_text(encoding="utf-8")
+
+    path.write_text("{broken", encoding="utf-8")
+    expect_error(lambda: api.replay(path, model=ScriptedModel()), ERR_INVALID_RECORDING)
+
+    path.write_text(valid, encoding="utf-8")
+    replayed = api.replay(path, model=ScriptedModel())
+    try:
+        assert _snapshot(replayed, task_ids) == original
+    finally:
+        replayed.stop()
+
+
+@pytest.mark.feature("F-REC-002")
+def test_F_REC_002_r_replay_allows_a_recording_without_human_actions(api, launch, tmp_path):
+    """human_actions 是可选的：缺失时视为没有人类操作，而不是损坏录制。"""
+    org = launch()
+    path = org.export_recording(tmp_path / "empty.rec")
+    data = json.loads(path.read_text(encoding="utf-8"))
+    data.pop("human_actions")
+    without_actions = tmp_path / "without-actions.rec"
+    without_actions.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+
+    replayed = api.replay(without_actions, model=ScriptedModel())
+    try:
+        assert replayed.tasks_snapshot() == {}
+    finally:
+        replayed.stop()

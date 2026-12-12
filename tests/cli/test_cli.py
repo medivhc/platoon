@@ -369,3 +369,46 @@ def test_run_interrupt_exports_recording_and_exits_130(tmp_path: Path, monkeypat
     assert code == 130
     assert fake.stopped is True
     assert recording.exists()
+
+
+def test_replay_command_reports_an_unsupported_version(tmp_path: Path) -> None:
+    recording = _exported_run(tmp_path)
+    data = json.loads(recording.read_text(encoding="utf-8"))
+    data["version"] = 999
+    tampered = tmp_path / "future.json"
+    tampered.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+
+    result = _run(["replay", str(tampered)], cwd=tmp_path)
+    assert result.returncode == 2
+    assert "invalid_recording" in result.stderr
+    assert "版本" in result.stderr
+    assert "Traceback" not in result.stderr
+
+
+def test_replay_command_reports_a_missing_required_list(tmp_path: Path) -> None:
+    recording = _exported_run(tmp_path)
+    data = json.loads(recording.read_text(encoding="utf-8"))
+    data.pop("task_events")
+    tampered = tmp_path / "missing-list.json"
+    tampered.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+
+    result = _run(["replay", str(tampered)], cwd=tmp_path)
+    assert result.returncode == 2
+    assert "invalid_recording" in result.stderr
+    assert "task_events" in result.stderr
+    assert "Traceback" not in result.stderr
+
+
+def test_replay_command_recovers_after_the_recording_is_repaired(tmp_path: Path) -> None:
+    recording = _exported_run(tmp_path)
+    valid = recording.read_text(encoding="utf-8")
+
+    recording.write_text("{broken", encoding="utf-8")
+    broken = _run(["replay", str(recording)], cwd=tmp_path)
+    assert broken.returncode == 2
+    assert "invalid_recording" in broken.stderr
+
+    recording.write_text(valid, encoding="utf-8")
+    repaired = _run(["replay", str(recording), "--json"], cwd=tmp_path)
+    assert repaired.returncode == 0, repaired.stderr
+    assert json.loads(repaired.stdout)["verified"] is True

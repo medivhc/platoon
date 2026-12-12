@@ -66,6 +66,13 @@ def test_tracing_emits_stage_dispatch_and_acceptance_events(api, launch, model, 
     }
     assert {("human", "pm"), ("pm", "dev")} <= dispatches
 
+    deliveries = {
+        (event["kv"]["by"], event["kv"]["result"], event["kv"]["next_state"])
+        for event in events
+        if event["event"] == "task.deliver"
+    }
+    assert {("dev", "success", "delivered"), ("pm", "success", "succeeded")} <= deliveries
+
     results = {event["kv"]["result"] for event in events if event["event"] == "acceptance.result"}
     assert results == {"accepted", "rejected"}
     rejected = next(
@@ -101,3 +108,82 @@ def test_tracing_honours_env_service_and_level(tmp_path, monkeypatch):
 
     events = [event for event in _read_events(trace_dir) if event["event"] == "tracing.probe"]
     assert [event["level"] for event in events] == ["warn"]
+
+
+def test_env_enabled_tracing_defaults_to_run_directory(tmp_path, monkeypatch):
+    """只开 PLATOON_TRACE=on 时，事件落到运行目录的 trace 子目录。"""
+    from platoon import tracing
+
+    tracing.shutdown()
+    monkeypatch.setenv("PLATOON_TRACE", "on")
+    monkeypatch.delenv("PLATOON_TRACE_DIR", raising=False)
+    monkeypatch.delenv("PLATOON_TRACE_PATH", raising=False)
+    trace_dir = tmp_path / "run" / "trace"
+    try:
+        tracing.configure(default_directory=trace_dir)
+        assert tracing.enabled()
+        tracer = tracing._tracer
+        assert tracer is not None
+        assert tracer.dir == str(trace_dir)
+        tracing.emit("tracing.probe")
+        tracing.flush()
+    finally:
+        tracing.shutdown()
+
+    events = [event for event in _read_events(trace_dir) if event["event"] == "tracing.probe"]
+    assert len(events) == 1
+
+
+def test_bad_trace_env_disables_tracing_without_raising(tmp_path, monkeypatch):
+    """坏掉的 trace 环境变量不能反向拖垮业务启动。"""
+    from platoon import tracing
+
+    tracing.shutdown()
+    monkeypatch.setenv("PLATOON_TRACE_DIR", str(tmp_path / "trace"))
+    monkeypatch.setenv("PLATOON_TRACE_LEVEL", "definitely-not-a-level")
+    try:
+        tracing.ensure_configured()
+        assert tracing.enabled() is False
+        # 允许修正环境变量后在同一进程内重试，而不是永久记住失败。
+        assert tracing._configured is False
+    finally:
+        tracing.shutdown()
+
+
+def test_failed_tracer_init_does_not_poison_later_configure(tmp_path, monkeypatch):
+    """tracer 初始化失败只禁用埋点，后续配置修正后仍可重新启用。"""
+    from platoon import tracing
+
+    tracing.shutdown()
+    real_tracer = tracing.Tracer
+
+    class BrokenTracer:
+        def __init__(self, *args, **kwargs):
+            raise RuntimeError("disk unavailable")
+
+    monkeypatch.setattr(tracing, "Tracer", BrokenTracer)
+    try:
+        tracing.configure(directory=tmp_path / "bad")
+        assert tracing.enabled() is False
+
+        monkeypatch.setattr(tracing, "Tracer", real_tracer)
+        tracing.configure(directory=tmp_path / "good")
+        assert tracing.enabled() is True
+    finally:
+        tracing.shutdown()
+
+
+def test_trace_path_keeps_parent_directory_over_run_default(tmp_path, monkeypatch):
+    """PLATOON_TRACE_PATH 应使用父目录，不能被运行目录默认值盖掉。"""
+    from platoon import tracing
+
+    tracing.shutdown()
+    monkeypatch.setenv("PLATOON_TRACE_PATH", str(tmp_path / "segments" / "trace.ndjson"))
+    monkeypatch.delenv("PLATOON_TRACE_DIR", raising=False)
+    try:
+        tracing.configure(default_directory=tmp_path / "should-not-be-used")
+        tracer = tracing._tracer
+        assert tracer is not None
+        assert tracer.dir == str(tmp_path / "segments")
+    finally:
+        tracing.shutdown()

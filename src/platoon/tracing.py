@@ -45,11 +45,13 @@ def configure(
     *,
     service: str | None = None,
     enabled: bool | None = None,
+    default_directory: str | os.PathLike[str] | None = None,
 ) -> None:
     """初始化进程级 tracer；重复调用只有第一次生效。
 
     - ``directory`` 显式给出时写入该目录；
     - 否则读取 ``PLATOON_TRACE_DIR`` / ``PLATOON_TRACE_PATH``；
+    - 只设置 ``PLATOON_TRACE=on`` 时使用 ``default_directory``（运行目录）；
     - 两者都没有时默认关闭（不发事件、不创建文件）；
     - ``service`` 未给出时读取 ``PLATOON_TRACE_SERVICE``，再回退到 ``platoon``。
     """
@@ -58,15 +60,15 @@ def configure(
     with _lock:
         if _configured:
             return
-        _configured = True
 
         raw_trace = os.environ.get(_TRACE_ENV, "").strip().lower()
         env_off = raw_trace in {"off", "0", "false", "no", "disabled"}
-        env_dir = os.environ.get(_TRACE_DIR_ENV) or os.environ.get(_TRACE_PATH_ENV)
+        env_dir = os.environ.get(_TRACE_DIR_ENV)
+        env_path = os.environ.get(_TRACE_PATH_ENV)
         if enabled is None:
             enabled = (
                 directory is not None
-                or bool(env_dir)
+                or bool(env_dir or env_path)
                 or raw_trace
                 in {
                     "on",
@@ -77,17 +79,30 @@ def configure(
             )
         if env_off or not enabled:
             _tracer = None
+            _configured = True
             return
 
-        resolved_service = (service or os.environ.get("PLATOON_TRACE_SERVICE") or _SERVICE).strip()
-        config = Config.from_env("PLATOON", service=resolved_service or _SERVICE)
-        if directory is not None:
-            config.dir = str(directory)
-        elif not config.dir:
-            config.dir = str(env_dir or "")
-        config.disabled = False
-        tracer = Tracer(config)
+        try:
+            resolved_service = (service or os.environ.get("PLATOON_TRACE_SERVICE") or _SERVICE).strip()
+            config = Config.from_env("PLATOON", service=resolved_service or _SERVICE)
+            if directory is not None:
+                config.dir = str(directory)
+            elif env_dir:
+                config.dir = str(env_dir)
+            elif not env_path and default_directory is not None:
+                # PLATOON_TRACE_PATH 已由 Config.from_env 解析到父目录，不能再覆盖。
+                config.dir = str(default_directory)
+            config.disabled = False
+            tracer = Tracer(config)
+        except Exception:
+            # 埋点配置错误（例如 PLATOON_TRACE_LEVEL 拼错、目录不可写）不能反向
+            # 影响业务启动：保持禁用并允许下次重试，而不是把异常抛给调用方。
+            _tracer = None
+            _configured = False
+            return
+
         _tracer = tracer
+        _configured = True
         if not _atexit_registered:
             atexit.register(shutdown)
             _atexit_registered = True
@@ -100,11 +115,15 @@ def configure(
         )
 
 
-def ensure_configured(service: str | None = None) -> None:
+def ensure_configured(
+    service: str | None = None,
+    *,
+    default_directory: str | os.PathLike[str] | None = None,
+) -> None:
     """首次进入 platoon 运行路径时按环境变量初始化；已配置则不动。"""
     if _configured:
         return
-    configure(service=service)
+    configure(service=service, default_directory=default_directory)
 
 
 def enabled() -> bool:

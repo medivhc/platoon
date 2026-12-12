@@ -51,7 +51,7 @@ def launch(
     record_dir: Path,
 ) -> Org:
     """读取声明、校验、检查模型，然后启动组织。"""
-    ensure_configured()
+    ensure_configured(default_directory=Path(record_dir) / "trace")
     spec = load_spec(spec_path)
     unsupported = sorted({role.model for role in spec.roles.values() if role.model != "scripted"})
     for model_name in unsupported:

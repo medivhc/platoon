@@ -7,6 +7,10 @@
 > 执行方式：从 `main` 取干净副本，严格按 [`docs/QUICKSTART.md`](../QUICKSTART.md) 第 0–8 节逐步执行
 > 结论：**通过**。安装、首个任务、回放、取消、错误路径、清理全部达到预期；发现 4 个摩擦点，
 > 均已修复并复验。
+>
+> W18 后重建（2026-12-12 14:30 CST）：本分支已从 `main@ba6d40f` 重建，P13 onboarding 内容随
+> `790ceeb` 保留在 main。发布守护 smoke 已使用 `scripts/smoke_e2e.py --source`，不再依赖开发机
+> 上的 platoon 安装；`PLATOON_PENDING=xfail pytest tests/` 为 `155 passed, 1 skipped`。
 
 ## 1. 验收范围
 
@@ -119,6 +123,21 @@
 
 `shellcheck` 在当前环境未安装，因此没有执行 shellcheck；脚本仅做了 `bash -n` 语法检查和实际运行验证。
 
+### 5.1 W18 后复验（2026-12-12）
+
+从 `main@ba6d40f` 重建后重新执行：
+
+| 检查 | 结果 |
+| --- | --- |
+| `PLATOON_PENDING=xfail pytest tests/` | `155 passed, 1 skipped` |
+| `pytest tests/release/test_install_release.py -q` | 5 passed |
+| `pytest tests/acceptance/test_user_journey.py -q` | 5 passed |
+| `ruff check .` / `ruff format --check .` | 通过 |
+| `mypy` | 通过，35 个源文件无问题 |
+| `python tools/check_trace.py` | 功能点 67 个，MVP 35 个，覆盖 35/35 |
+
+发布 smoke 的 2 个用例已显式使用 `--source`，因此不会命中开发机上残留的旧 `platoon` 安装。
+
 ## 6. 观察项（本次未改）
 
 - `./scripts/clean.sh` 会删除 `src/platoon.egg-info`。实测删除后 `platoon --version` 和
@@ -131,3 +150,4 @@
 
 P13 onboarding 验收**通过**。干净环境从零安装到首个任务、回放、取消、错误路径和清理均可用；
 4 个摩擦点已分别通过文档修订或脚本小修解决，并完成修复后复验。没有遗留阻断项。
+W18 后已从最新 main 重建并复验，发布 smoke 的 2 个用例通过。

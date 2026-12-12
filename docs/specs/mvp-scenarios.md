@@ -2,6 +2,7 @@
 
 > spec-driven-tdd 第 3 步：把 FEATURES.md 中 32 个 [MVP] 功能点写成人类可读的行为场景，确认后再转成测试用例。
 > 场景 ID 形如 `F-TASK-005-b`，测试用例名与之对应。
+> 本文是早期 MVP 场景快照；CLI 的 9 个 [MVP] 功能点场景见 [`cli-scenarios.md`](cli-scenarios.md)。
 
 ## 公共背景
 

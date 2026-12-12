@@ -152,7 +152,7 @@ git push origin v1.0.0
 - [ ] `python tools/check_version.py` 通过
 - [ ] `pytest` 在 3.11 / 3.12 / 3.13 全绿
 - [ ] `ruff check .`、`ruff format --check .`、`mypy` 全绿
-- [ ] `python tools/check_trace.py` 输出 `MVP 35/35`
+- [ ] `python tools/check_trace.py` 输出 `MVP 44/44`
 - [ ] `python -m build` 生成 sdist 与 wheel
 - [ ] `python scripts/verify_release.py` 在干净 venv 通过
 - [ ] `./install.sh` 在干净 venv 安装并通过 `init → turn → task → replay`

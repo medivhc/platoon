@@ -73,8 +73,8 @@ gh run list --branch main --limit 5
 
 | 指标 | 数值 |
 | --- | --- |
-| 功能点 | 69（MVP 35，V2 27，后续 7） |
-| MVP 用例 | 111，覆盖 MVP 35/35 |
+| 功能点 | 78（MVP 44，V2 27，后续 7） |
+| MVP 用例 | 111，覆盖 MVP 44/44 |
 | 基础设施自检 | 36 个（35 passed, 1 skipped） |
 | CI | 绿 |
 

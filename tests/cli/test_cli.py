@@ -11,6 +11,8 @@ import tomllib
 from pathlib import Path
 from typing import Any
 
+import pytest
+
 import platoon.cli as cli
 
 REPO = Path(__file__).resolve().parents[2]
@@ -67,6 +69,7 @@ def test_pyproject_declares_console_script() -> None:
     assert data["project"]["scripts"]["platoon"] == "platoon.cli:main"
 
 
+@pytest.mark.feature("F-CLI-009")
 def test_help_lists_run_validate_replay_and_compare(tmp_path: Path) -> None:
     result = _run(["--help"], cwd=tmp_path)
     assert result.returncode == 0, result.stderr
@@ -76,6 +79,7 @@ def test_help_lists_run_validate_replay_and_compare(tmp_path: Path) -> None:
     assert "compare" in result.stdout
 
 
+@pytest.mark.feature("F-CLI-009")
 def test_version_prints_the_declared_version(tmp_path: Path) -> None:
     data = tomllib.loads((REPO / "pyproject.toml").read_text(encoding="utf-8"))
     result = _run(["--version"], cwd=tmp_path)
@@ -83,6 +87,7 @@ def test_version_prints_the_declared_version(tmp_path: Path) -> None:
     assert data["project"]["version"] in result.stdout
 
 
+@pytest.mark.feature("F-CLI-001")
 def test_validate_accepts_a_good_spec(tmp_path: Path) -> None:
     spec = _write(tmp_path / "org.yaml", SPEC)
     result = _run(["validate", str(spec)], cwd=tmp_path)
@@ -90,6 +95,7 @@ def test_validate_accepts_a_good_spec(tmp_path: Path) -> None:
     assert "cli-demo" in result.stdout
 
 
+@pytest.mark.feature("F-CLI-001")
 def test_validate_reports_invalid_spec_with_exit_code(tmp_path: Path) -> None:
     spec = _write(tmp_path / "bad.yaml", "org: bad\nroles:\n  pm:\n    budget: 10\n")
     result = _run(["validate", str(spec)], cwd=tmp_path)
@@ -97,6 +103,7 @@ def test_validate_reports_invalid_spec_with_exit_code(tmp_path: Path) -> None:
     assert "invalid_org_spec" in result.stderr
 
 
+@pytest.mark.feature("F-CLI-003")
 def test_run_submits_a_task_and_queries_the_result(tmp_path: Path) -> None:
     spec = _write(tmp_path / "org.yaml", SPEC)
     script = _write(tmp_path / "script.yaml", SCRIPT)
@@ -136,6 +143,8 @@ def test_run_submits_a_task_and_queries_the_result(tmp_path: Path) -> None:
     assert data["model_calls"]
 
 
+@pytest.mark.feature("F-CLI-002")
+@pytest.mark.feature("F-CLI-004")
 def test_run_reads_commands_from_stdin(tmp_path: Path) -> None:
     spec = _write(tmp_path / "org.yaml", SPEC)
     result = _run(
@@ -148,6 +157,7 @@ def test_run_reads_commands_from_stdin(tmp_path: Path) -> None:
     assert "dev" in result.stdout
 
 
+@pytest.mark.feature("F-CLI-009")
 def test_run_rejects_non_scripted_roles_without_a_provider(tmp_path: Path) -> None:
     spec = _write(tmp_path / "org.yaml", SPEC.replace("model: scripted", "model: gpt-demo"))
     result = _run(["run", str(spec), "--record-dir", str(tmp_path / "recordings")], cwd=tmp_path)
@@ -186,6 +196,7 @@ def _exported_run(tmp_path: Path) -> Path:
     return recording
 
 
+@pytest.mark.feature("F-CLI-007")
 def test_replay_command_reproduces_an_exported_run(tmp_path: Path) -> None:
     recording = _exported_run(tmp_path)
 
@@ -202,6 +213,7 @@ def test_replay_command_reproduces_an_exported_run(tmp_path: Path) -> None:
     assert set(json.loads(selected.stdout)["tasks"]) == {"t1"}
 
 
+@pytest.mark.feature("F-CLI-007")
 def test_replay_command_reports_a_diverged_recording(tmp_path: Path) -> None:
     recording = _exported_run(tmp_path)
     data = json.loads(recording.read_text(encoding="utf-8"))
@@ -215,6 +227,7 @@ def test_replay_command_reports_a_diverged_recording(tmp_path: Path) -> None:
     assert "task_events" in result.stderr
 
 
+@pytest.mark.feature("F-CLI-007")
 def test_replay_command_reports_an_invalid_recording(tmp_path: Path) -> None:
     recording = _write(
         tmp_path / "broken.json",
@@ -225,6 +238,7 @@ def test_replay_command_reports_an_invalid_recording(tmp_path: Path) -> None:
     assert "invalid_recording" in result.stderr
 
 
+@pytest.mark.feature("F-CLI-007")
 def test_replay_command_reports_a_malformed_human_action(tmp_path: Path) -> None:
     recording = _write(
         tmp_path / "broken-action.json",
@@ -251,6 +265,7 @@ def test_replay_command_reports_a_malformed_human_action(tmp_path: Path) -> None
     assert "Traceback" not in result.stderr
 
 
+@pytest.mark.feature("F-CLI-008")
 def test_compare_command_reports_no_differences(tmp_path: Path) -> None:
     recording = _exported_run(tmp_path)
 
@@ -265,6 +280,7 @@ def test_compare_command_reports_no_differences(tmp_path: Path) -> None:
     assert summary["human_actions"] == {"recorded": 1, "applied": 1}
 
 
+@pytest.mark.feature("F-CLI-008")
 def test_compare_command_reports_a_budget_change(tmp_path: Path) -> None:
     recording = _exported_run(tmp_path)
     candidate = _write(
@@ -301,6 +317,7 @@ def test_compare_command_reports_a_budget_change(tmp_path: Path) -> None:
     assert "t1" in human.stdout
 
 
+@pytest.mark.feature("F-CLI-008")
 def test_compare_command_reports_an_invalid_recording(tmp_path: Path) -> None:
     recording = _write(
         tmp_path / "broken.json",
@@ -314,6 +331,7 @@ def test_compare_command_reports_an_invalid_recording(tmp_path: Path) -> None:
     assert "Traceback" not in result.stderr
 
 
+@pytest.mark.feature("F-CLI-003")
 def test_run_validates_submit_arguments_before_launch(tmp_path: Path) -> None:
     spec = _write(tmp_path / "org.yaml", SPEC)
     result = _run(
@@ -325,6 +343,8 @@ def test_run_validates_submit_arguments_before_launch(tmp_path: Path) -> None:
     assert not (tmp_path / "recordings").exists()
 
 
+@pytest.mark.feature("F-CLI-006")
+@pytest.mark.feature("F-CLI-009")
 def test_run_interrupt_exports_recording_and_exits_130(tmp_path: Path, monkeypatch) -> None:
     class _FakeOrg:
         spec = type("Spec", (), {"name": "fake"})()

@@ -1,0 +1,160 @@
+# CLI 功能点场景（Given / When / Then）
+
+> W-53 把 CLI 的对外行为补成 `FEATURES.md` 第 15 节的 F-CLI-001 ～ F-CLI-009。
+> 本文给出对应场景；测试用例通过 `@pytest.mark.feature("F-CLI-00x")` 引用功能点，
+> 实现只是 `platoon.api` 的薄封装。
+>
+> 所有命令都可以用 `platoon`（安装后）或 `python -m platoon`（源码树）执行。
+
+## 公共背景
+
+- 一份合法的组织声明：`org: cli-demo`，角色 `pm`（无上级）与 `dev`（上级 pm），
+  两者都是 `scripted` 模型。
+- 一份回合脚本：`pm` 委派给 `dev`，`dev` 交付，`pm` 验收并交付 `release-1`。
+- 所有命令在临时目录执行，不依赖当前工作目录里的其他文件。
+
+## F-CLI-001 校验组织声明
+
+### F-CLI-001-a 合法声明
+
+**Given** 一份合法的组织声明  
+**When** 执行 `platoon validate org.yaml`  
+**Then** 退出码为 `0`，输出组织名、角色、共享知识与工作区摘要，不启动组织。
+
+### F-CLI-001-b 非法声明
+
+**Given** 缺少必填字段的组织声明  
+**When** 执行 `platoon validate bad.yaml`  
+**Then** 退出码为 `2`，stderr 以 `invalid_org_spec` 开头并指出缺失字段，不启动组织。
+
+### F-CLI-001-c 机器可读摘要
+
+**Given** 一份合法的组织声明  
+**When** 执行 `platoon validate org.yaml --json`  
+**Then** stdout 是一份 JSON 对象，字段与人类可读摘要一致。
+
+## F-CLI-002 启动组织与交互式 shell
+
+### F-CLI-002-a 从标准输入执行命令
+
+**Given** 一份合法声明和 `agents` / `tree` / `quit` 三行标准输入  
+**When** 执行 `platoon run org.yaml --record-dir recordings`  
+**Then** 退出码为 `0`，stdout 包含 `pm` 与 `dev`，进程退出后不留下调度线程。
+
+### F-CLI-002-b 缺少真实模型
+
+**Given** 角色声明了 `scripted` 之外的模型且没有提供 provider  
+**When** 执行 `platoon run org.yaml`  
+**Then** 退出码为 `2`，stderr 以 `model_unavailable` 开头并指出模型名。
+
+## F-CLI-003 下发目标并等待结果
+
+### F-CLI-003-a 一条命令完成下发与等待
+
+**Given** 合法声明与回合脚本  
+**When** 执行 `platoon run ... --submit ... --acceptance ... --to pm --wait 5 --json`  
+**Then** 退出码为 `0`，stdout 是根任务快照，状态为 `succeeded`，带 `result` 与 `children`。
+
+### F-CLI-003-b 启动前拒绝参数错误
+
+**Given** 只提供 `--submit` 而没有 `--to`  
+**When** 执行 `platoon run ...`  
+**Then** 退出码为 `2`，stderr 指出缺少 `--to`，且不创建录制目录或工作副本。
+
+### F-CLI-003-c 等待超时
+
+**Given** 任务不会进入 `succeeded`  
+**When** 执行 `platoon run ... --wait 0.05 --wait-state succeeded --export run.json`  
+**Then** 退出码为 `3`，stderr 以 `timeout` 开头，仍导出 `run.json`。
+
+## F-CLI-004 查询组织、任务与监督状态
+
+### F-CLI-004-a 查询命令
+
+**Given** 已启动的组织  
+**When** 在 shell 中依次执行 `agents`、`tree`、`tasks`、`task <id>`、`budget`、`usage`、
+`supervisor`、`violations <agent>`、`kb <key>`、`received <agent>`  
+**Then** 每条命令都有输出，且不改变组织状态；带 `--json` 时输出可被脚本解析。
+
+## F-CLI-005 人工接管、取消与发布
+
+### F-CLI-005-a 人工操作
+
+**Given** 已启动的组织  
+**When** 在 shell 中执行 `submit --to pm ...`、`cancel <id>`、`takeover <id> <decision>`、
+`publish <channel> <payload>`  
+**Then** 操作被转交给 `platoon.api`，成功时输出受影响的任务或操作确认。
+
+### F-CLI-005-b 操作被拒绝
+
+**Given** 已启动的组织  
+**When** 执行缺少参数的 `cancel` 或对终态任务执行非法操作  
+**Then** stderr 输出稳定错误码与原因，shell 不退出，后续命令仍可执行。
+
+## F-CLI-006 导出与读取录制
+
+### F-CLI-006-a 退出前导出
+
+**Given** 一次运行  
+**When** 执行 `platoon run ... --export run.json`  
+**Then** 退出前写出录制，stderr 输出 `recording: <path>`。
+
+### F-CLI-006-b shell 内导出与读取
+
+**Given** 已启动的组织  
+**When** 在 shell 中执行 `export run.json`，再执行 `recording run.json`  
+**Then** 第一次写出录制，第二次输出录制摘要；两者都不改变组织状态。
+
+### F-CLI-006-c 人工中断
+
+**Given** 一次带 `--export` 的运行  
+**When** 用户按下 `Ctrl-C`  
+**Then** 先导出请求的录制，再优雅停止组织，退出码为 `130`。
+
+## F-CLI-007 确定性回放
+
+### F-CLI-007-a 回放成功
+
+**Given** 一份由 `run --export` 生成的录制  
+**When** 执行 `platoon replay run.json --json`  
+**Then** 退出码为 `0`，输出 `verified: true`、`model_calls` 与任务快照；不调用模型。
+
+### F-CLI-007-b 单任务过滤
+
+**Given** 同一份录制  
+**When** 执行 `platoon replay run.json --task t1 --json`  
+**Then** 输出只包含 `t1`。
+
+### F-CLI-007-c 录制损坏或回放分叉
+
+**Given** 损坏的录制，或任务事件被篡改的录制  
+**When** 执行 `platoon replay ...`  
+**Then** 分别以 `invalid_recording` / `replay_diverged` 失败，退出码为 `2`，不打印 traceback。
+
+## F-CLI-008 回放对比
+
+### F-CLI-008-a 无差异
+
+**Given** 一份录制  
+**When** 执行 `platoon compare run.json --json`  
+**Then** 退出码为 `0`，`changed` 为 `false`，`differences` 为空。
+
+### F-CLI-008-b 有差异
+
+**Given** 一份录制和一份修改了预算的候选声明  
+**When** 执行 `platoon compare run.json --org candidate.yaml --json`  
+**Then** 退出码为 `0`，`changed` 为 `true`，差异包含任务状态与预算字段，原录制不被修改。
+
+## F-CLI-009 稳定输出与退出码
+
+### F-CLI-009-a 退出码契约
+
+**Given** 不同的成功/失败路径  
+**When** 执行 CLI  
+**Then** 退出码固定为：`0` 成功、`1` 本地/IO 错误、`2` 契约错误、`3` 等待超时、`130` 人工中断。
+
+### F-CLI-009-b 错误输出
+
+**Given** 文件不存在、脚本非法或录制非法  
+**When** 执行对应命令  
+**Then** stderr 只输出稳定错误码与原因，不输出 traceback。

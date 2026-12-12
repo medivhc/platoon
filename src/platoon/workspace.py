@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import subprocess
+import time
 from collections.abc import Iterable, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
@@ -16,6 +17,11 @@ _TEST_TIMEOUT_S = 120
 # worktree 创建是外部 git 子进程，按角色并行能把启动时间从“角色数 × 单次 git”压到
 # 接近“一次 git”的量级。上限避免大组织一次拉起过多进程。
 _MAX_WORKTREE_WORKERS = 8
+# git 并行 `worktree add` 时偶尔会读到另一个 worktree 尚未写完的元数据
+# （典型报错：无法读取 .git/worktrees/<name>/commondir），这是 git 侧的瞬时竞态。
+# 重试前先移除半成品并 prune，避免把一次偶发失败暴露成组织启动失败。
+_WORKTREE_ADD_RETRIES = 3
+_WORKTREE_RETRY_DELAY_S = 0.05
 
 
 @dataclass
@@ -135,10 +141,27 @@ class WorkspaceManager:
         if path.exists():
             _git(self.repo, "worktree", "remove", "--force", str(path), check=False)
             safe_rmtree(path)
-        _git(self.repo, "worktree", "add", "--detach", str(path), self._base_sha)
+        self._add_worktree(path)
         workspace = Workspace(root=path, base_sha=self._base_sha, test_command="")
         workspace._manager = self  # type: ignore[attr-defined]
         return workspace
+
+    def _add_worktree(self, path: Path) -> None:
+        """创建单个 worktree；对 git 并行写元数据时的瞬时竞态做有限重试。"""
+        last: RuntimeError | None = None
+        for attempt in range(_WORKTREE_ADD_RETRIES):
+            try:
+                _git(self.repo, "worktree", "add", "--detach", str(path), self._base_sha)
+                return
+            except RuntimeError as exc:
+                last = exc
+                _git(self.repo, "worktree", "remove", "--force", str(path), check=False)
+                safe_rmtree(path)
+                _git(self.repo, "worktree", "prune", check=False)
+                if attempt + 1 < _WORKTREE_ADD_RETRIES:
+                    time.sleep(_WORKTREE_RETRY_DELAY_S * (attempt + 1))
+        if last is not None:
+            raise last
 
     def _remove_paths(self, paths: Iterable[Path]) -> None:
         for path in paths:

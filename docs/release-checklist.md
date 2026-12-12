@@ -1,15 +1,31 @@
 # Platoon 发布检查清单（v1.0 GA 与后续候选）
 
-> 最近复验：2026-12-13，分支 `p31-release-drill`（基线 `origin/main@3bf1625`，含 P29 / W-80 续作 / P30）
-> 验收环境：Linux x86_64；Python 3.13.5；pytest 9.2.0；ruff 0.17.7；mypy 2.4.1
-> 结论：**通过**。Shell 入口 `scripts/release-drill.sh` 完整演练 11/11 通过；全量测试
-> `327 passed, 4 skipped`；可追溯性 `MVP 49/49`。完整证据见
+> 最近复验：2026-12-13，分支 `w82-ga-v3`（rebase 到 `origin/main@3140f13`，含 P29 / P30 / P31 / W-80 续作）
+> 验收环境：Linux x86_64；Python 3.12.16；pytest 9.2.0；ruff 0.17.7；mypy 2.4.1
+> 结论：**通过**。`full` 发布演练 11/11 通过；全量测试 `340 passed, 4 skipped`；
+> 可追溯性 `MVP 49/49`；P31 Shell 入口守护 5/5 通过。完整证据见
+> [`docs/acceptance/w82-ga-v3.md`](acceptance/w82-ga-v3.md) 与
 > [`docs/acceptance/p31-release-drill.md`](acceptance/p31-release-drill.md)。
 >
 > 历史记录：W-80（`319 passed`）、W-80 初版（`268 passed`）、P25、P18、P15 与 p12 的数字
 > 保留为历史快照，不再代表当前 main；最新数字以第 0 节为准。
 
-## 0. P31 Shell 一键发布演练（2026-12-13）
+## 0. W-82 GA v3 候选复验结果（2026-12-13，rebase 后）
+
+| # | 检查项 | 命令 | 实际结果 | 结论 |
+| --- | --- | --- | --- | --- |
+| 0.1 | 全量测试（rebase 后 3.12） | `PLATOON_PENDING=xfail uv run --extra dev -p 3.12 python -m pytest tests/ -q` | `340 passed, 4 skipped` | 通过 |
+| 0.2 | 组织角色 E2E | `pytest -q tests/acceptance/test_user_journey_pack.py -k member_submit` | `1 passed` | 通过 |
+| 0.3 | 回放成员身份回归 | `pytest -q tests/e2e/test_rec.py -k submitting_member` | `1 passed` | 通过 |
+| 0.4 | 版本一致性 | `python tools/check_version.py` | `version: 1.0.0`，三处一致 | 通过 |
+| 0.5 | 可追溯性 | `python tools/check_trace.py` | 83 个功能点，MVP 49/49 | 通过 |
+| 0.6 | 完整发布演练（W-82 原始复验） | `python scripts/rehearse_release.py --profile full --json` | 11/11 通过，退出码 0 | 通过 |
+
+说明：4 个跳过项仍为 3 条 Windows/PowerShell 专用用例和 1 条“`platoon.api` 已存在”的自检。
+发布号 `0.9.0` 与仓库当前 `1.0.0` 的口径需负责人确认，详见
+[`docs/coordinator/w82-ga-v3-candidates.md`](coordinator/w82-ga-v3-candidates.md)。
+
+## 0.1 P31 Shell 一键发布演练（已合入 main，2026-12-13）
 
 | # | 检查项 | 命令 | 实际结果 | 结论 |
 | --- | --- | --- | --- | --- |
@@ -19,7 +35,7 @@
 | 0.4 | 检查单产物 | `dist/` 下 wheel + sdist | 2 个产物，SHA-256 已写入检查单 | 通过 |
 | 0.5 | dry-run 不落盘 | `scripts/release-drill.sh --dry-run` | 只打印计划，不生成默认检查单 | 通过 |
 
-## 0.1 W-80 一键发布演练结果（历史记录，2026-12-13 主线续作）
+## 0.2 W-80 一键发布演练结果（历史记录，2026-12-13 主线续作）
 
 | # | 检查项 | 命令 | 实际结果 | 结论 |
 | --- | --- | --- | --- | --- |
@@ -38,7 +54,7 @@ smoke → install → e2e`；`install` 在 POSIX 上创建临时 venv，不污�
 `PLATOON_PENDING`，因此未实现用例不会被记成 xfail。4 个跳过项仍是 3 条 Windows/PowerShell
 专用用例和 1 条“`platoon.api` 已存在”的自检。POSIX 上缺少演练依赖不再静默跳过，而是明确失败。
 
-## 0.2 P25 发布候选复验结果（历史记录，2026-12-13）
+## 0.3 P25 发布候选复验结果（历史记录，2026-12-13）
 
 | # | 检查项 | 命令 | 实际结果 | 结论 |
 | --- | --- | --- | --- | --- |

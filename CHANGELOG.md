@@ -30,6 +30,11 @@
 - Shell 发布演练入口（P31）：新增 `scripts/release-drill.sh`，一条命令完成 vet → test →
   build/打包 → 安装/冒烟，并在 Markdown 检查单中追加构建产物 SHA-256、工作树状态与仍需人工
   执行的外部发布动作。见 [`docs/acceptance/p31-release-drill.md`](docs/acceptance/p31-release-drill.md)。
+- GA v3 候选盘点（W-82）：新增
+  [`docs/coordinator/w82-ga-v3-candidates.md`](docs/coordinator/w82-ga-v3-candidates.md)，
+  按“已完成 / V2 延期 / 阶段五路线图”盘点 open issues，并记录版本号与 tag 口径、审计持久化
+  性能、`compare()` 偶发竞态、Windows `--reuse` 与真实模型冒烟等已知欠账，给出 GA 门槛与
+  签核顺序。
 - 多成员组织（W-81）：组织声明新增可选 `members`，支持 owner / admin / member 权限矩阵、
   `inv_...` token 邀请与撤销、成员移除、角色变更与最后 owner 保护；任务、取消、接管与发布
   可指定成员身份，审计日志按动作/成员/目标/结果/时间/数量查询并持久化到
@@ -39,6 +44,9 @@
 
 ### 修复
 
+- 回放保留任务提交成员（W-82）：`human_actions` 记录提交 / 取消 / 接管 / 发布时的成员身份，
+  回放按原成员注入，不再退化为默认 owner 导致任务 `issuer` 与消息分叉；旧录制缺少 `actor`
+  时仍按默认成员回放，保持兼容。新增 `F-REC-002` 回归用例。
 - 发布演练失败路径加固（W-80 续作）：POSIX 超时后终止整个子进程组，避免 pip / pytest 孙进程
   残留；缺失解释器、缺失必需依赖与命令构造失败保留错误说明并返回非零；子进程输出按 UTF-8
   解码并对非法字节做替换；Markdown 报告记录工作树是否干净。最新 main 复验为
@@ -58,6 +66,9 @@
 
 - P31 新增 5 条 Shell 发布演练守护：帮助与可执行性、`--dry-run` 不落盘、检查单生成、
   `--json` stdout 可解析、未知步骤返回 2。完整演练 11/11 通过，全量 `327 passed, 4 skipped`。
+- W-82 新增组织角色 E2E 旅程：通过安装后的 `platoon run --as carol` 下发任务，校验任务
+  `issuer`、owner 审计过滤、member 读取审计被拒，以及导出录制的确定性回放。另新增
+  `F-REC-002` 回归用例，防止成员身份在回放中丢失。rebase 后全量结果为 `340 passed, 4 skipped`。
 - W-73 稳定性复测：在 v1.0 代码上连续运行全套用例 20 次（独立 basetemp / JUnit XML /
   `PYTHONHASHSEED`），结果一致；复测同时复现并定位了 `compare()` 的偶发竞态（产品侧，
   已记录在报告里待单独修复）。`tools/check_stability.py` 现在默认沿用
@@ -90,6 +101,9 @@
 
 - P31 Shell 发布演练：README / `docs/RELEASE.md` / 用户指南增加 `scripts/release-drill.sh`
   入口与检查单说明，新增 [`docs/acceptance/p31-release-drill.md`](docs/acceptance/p31-release-drill.md)。
+- W-82 GA v3 验收：新增 [`docs/acceptance/w82-ga-v3.md`](docs/acceptance/w82-ga-v3.md)，
+  记录 open issue 盘点、完整发布演练、组织角色 E2E 旅程与回放成员身份修复；README / 用户指南
+  测试计数同步为 `340 passed, 4 skipped`，发布检查清单增加 W-82 第 0 节。
 - 同步 `FEATURES.md`、`docs/DESIGN.md`、`docs/USER-GUIDE.md`、`docs/QUICKSTART.md`、
   `docs/specs/stage2-scenarios.md` 与 P14 验收清单；刷新阶段二验收清单的当前证据。
 - P22 在阶段二验收清单补充 CLI 回放旅程、错误恢复门槛与未补缺口，并同步用户视角验收清单。

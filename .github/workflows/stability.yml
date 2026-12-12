@@ -14,6 +14,11 @@ jobs:
     name: 连续运行 20 次全套用例
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    env:
+      # 与 CI 测试任务保持一致：未实现导致的失败记为 xfail，其它失败照常失败。
+      PLATOON_PENDING: xfail
+      PYTHONUTF8: "1"
+      PYTHONIOENCODING: utf-8
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5

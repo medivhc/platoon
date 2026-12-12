@@ -49,5 +49,7 @@ python tools/check_stability.py --runs 20 --report /tmp/stability.md
 - `wait_until` 的轮询间隔从 1ms 起步、按 2 倍退避到 20ms，常见操作能更快收敛，长等待
   也不会忙等。
 - `tools/check_stability.py` 每次使用独立的 pytest 基目录、JUnit XML 和 `PYTHONHASHSEED`
-  连续跑全套用例，并对比逐用例结果；出现失败、报错或结果不一致时返回非 0。
+  连续跑全套用例，并对比逐用例结果；出现失败、报错、结果不一致，或“JUnit 全绿但进程
+  非零退出”时返回非 0。未显式设置 `PLATOON_PENDING` 时按 CI 约定使用 `xfail`。
+  报告会记录代码版本、平台、时间缩放与最慢用例，便于判断等待超时余量。
   `.github/workflows/stability.yml` 每天定时跑 20 次，也可以手动触发。

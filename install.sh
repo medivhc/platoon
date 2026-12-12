@@ -12,6 +12,8 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 VENV="${PLATOON_VENV:-$ROOT/.venv}"
 PYTHON_BIN="${PLATOON_PYTHON:-python3}"
+PYTHON_EXPLICIT=0
+[ -n "${PLATOON_PYTHON:-}" ] && PYTHON_EXPLICIT=1
 DEV=0
 SMOKE=1
 WHEEL=""
@@ -32,8 +34,12 @@ usage() {
   --json           smoke 成功时向 stdout 输出 JSON 摘要；安装日志走 stderr
   -h, --help       显示帮助
 
+默认 python3 低于 3.11 时，脚本会自动尝试 python3.13 / python3.12 / python3.11；
+都不可用时用 --python 或 PLATOON_PYTHON 指定解释器。
+
 示例：
   ./install.sh
+  ./install.sh --python python3.12
   ./install.sh --dev --report /tmp/platoon-install-smoke.md
   ./install.sh --wheel dist/platoon-1.0.0-py3-none-any.whl
 
@@ -66,6 +72,7 @@ while [ "$#" -gt 0 ]; do
     --python)
       [ "$#" -ge 2 ] || die "--python 缺少命令"
       PYTHON_BIN="$2"
+      PYTHON_EXPLICIT=1
       shift 2
       ;;
     --dev)
@@ -100,9 +107,25 @@ while [ "$#" -gt 0 ]; do
   esac
 done
 
+_python_is_supported() {
+  "$1" -c 'import sys; raise SystemExit(0 if sys.version_info >= (3, 11) else 1)' >/dev/null 2>&1
+}
+
+# 默认 python3 可能仍是系统自带的 3.8/3.9。未显式指定解释器时，自动尝试常见版本化命令，
+# 让 README 里的 `./install.sh` 在 pyenv / 发行版并存多版本时也能直接跑通。
+if [ "$PYTHON_EXPLICIT" = 0 ] && ! _python_is_supported "$PYTHON_BIN"; then
+  for candidate in python3.13 python3.12 python3.11; do
+    if command -v "$candidate" >/dev/null 2>&1 && _python_is_supported "$candidate"; then
+      log "==> 默认 python3 不满足 Python 3.11+，改用 $candidate"
+      PYTHON_BIN="$candidate"
+      break
+    fi
+  done
+fi
+
 command -v "$PYTHON_BIN" >/dev/null 2>&1 || die "找不到 Python：$PYTHON_BIN"
-"$PYTHON_BIN" -c 'import sys; raise SystemExit(0 if sys.version_info >= (3, 11) else 1)' \
-  || die "Platoon 需要 Python 3.11+，当前为 $("$PYTHON_BIN" --version 2>&1)"
+_python_is_supported "$PYTHON_BIN" \
+  || die "Platoon 需要 Python 3.11+，当前为 $("$PYTHON_BIN" --version 2>&1)；请用 --python python3.12 或 PLATOON_PYTHON=python3.12 指定解释器"
 
 case "$(uname -s)" in
   MINGW*|MSYS*|CYGWIN*) BIN_DIR="$VENV/Scripts"; EXE=".exe" ;;

@@ -1,14 +1,38 @@
 # Platoon v1.0 GA 发布检查清单
 
-> 最近复验：2026-12-12，分支 `p15-release-audit`（基线 `main@dd3fea5`，不修改 `main`）
-> 验收环境：Linux 5.15 x86_64；uv 0.8.2；Python 3.11.13 / 3.12.11 / 3.13.5
-> 结论：**通过**。第 1–3 节已在 P15 分支真实重跑，完整证据见
-> [`docs/acceptance/p15-release-audit.md`](acceptance/p15-release-audit.md)。
+> 最近复验：2026-12-12，分支 `p18-release-audit`（基线 `main@fff73af`，不修改 `main`）
+> 验收环境：Linux 5.15 x86_64；uv 0.8.2；Python 3.12.11 / 3.12.16（P15 的 3.11/3.12/3.13 矩阵保留为历史证据）
+> 结论：**通过**。安装 → CLI → 回放全链路、README 快速上手与文档链接已复验；发现并修复
+> 解释器自动检测、README HTTP 示例路径与发布检查依赖说明等问题。完整证据见
+> [`docs/acceptance/p18-release-audit.md`](acceptance/p18-release-audit.md)。
 >
-> 历史记录：下方第 1–5 节保留 p12 GA 初验与 W18 重建时点的测试数量，不再代表当前 main；
-> 最新数字以本节表格为准。
+> 历史记录：P15 与 p12 的测试数量保留为历史快照，不再代表当前 main；最新数字以第 0 节为准。
 
-## 0. P15 复验结果（2026-12-12）
+## 0. P18 复验结果（2026-12-12）
+
+| # | 检查项 | 命令 | 实际结果 | 结论 |
+| --- | --- | --- | --- | --- |
+| 0.1 | 全量测试（3.12） | `uv run --extra dev -p 3.12 pytest tests/ -q` | `219 passed, 1 skipped` | 通过 |
+| 0.2 | Lint | `ruff check .` | `All checks passed!` | 通过 |
+| 0.3 | 格式 | `ruff format --check .` | `151 files already formatted` | 通过 |
+| 0.4 | 类型检查 | `mypy` | `Success: no issues found in 38 source files` | 通过 |
+| 0.5 | 可追溯性 | `python tools/check_trace.py` | 78 个功能点，MVP 44/44 | 通过 |
+| 0.6 | 版本一致性 | `python tools/check_version.py` | `version: 1.0.0`，三处一致 | 通过 |
+| 0.7 | 安装后 smoke | `PLATOON_PYTHON=python3.12 ./install.sh` | `init → turn → task → replay` 4/4 | 通过 |
+| 0.7b | 解释器自动探测 | 仅有 `python3=3.8` + `python3.12` 的 PATH 下 `./install.sh` | 自动切换到 3.12 并安装成功 | 通过 |
+| 0.8 | README demo | `./scripts/demo.sh` | `t1=succeeded`，回放 `verified=true` | 通过 |
+| 0.9 | README 回放/取消 | `platoon replay examples/demo/run.json --task t1` 等 | 均退出码 0，`verified=true` | 通过 |
+| 0.10 | README HTTP | `platoon serve examples/demo/org.yaml ...` + curl | `/health`、`/tasks`、`/tasks/t1`、`/usage` 正常 | 通过 |
+| 0.11 | README 链接 | 本地 Markdown 链接检查 | 0 个失效文件链接 | 通过 |
+| 0.12 | 构建 | `python -m build` | sdist + wheel 成功 | 通过 |
+| 0.13 | 干净 venv 安装 | `python scripts/verify_release.py --json` | 5/5 检查通过 | 通过 |
+| 0.14 | 一键发布验收 | `python scripts/e2e_release.py --json` | 10/10 通过 | 通过 |
+
+说明：本次轻验收使用 Python 3.12（安装 smoke 为 3.12.11，测试 / 构建为 3.12.16）；
+P15 的三版本矩阵（3.11 / 3.12 / 3.13）仍作为历史证据保留。
+唯一跳过项仍是 `tests/harness_selftest` 中“`platoon.api` 已存在”的自检，属于预期跳过。
+
+### P15 复验结果（历史记录）
 
 | # | 检查项 | 命令 | 实际结果 | 结论 |
 | --- | --- | --- | --- | --- |

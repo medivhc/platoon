@@ -22,6 +22,8 @@ python3 --version
 ```
 
 如果本机 `python3` 低于 3.11，请先升级，或用 pyenv、uv 等工具切换到 3.11+。
+`./install.sh` 会自动尝试 `python3.13` / `python3.12` / `python3.11`；也可以用
+`./install.sh --python python3.12` 或 `PLATOON_PYTHON=python3.12 ./install.sh` 指定。
 版本不够时安装会直接失败，不会生成半可用的环境。
 
 ---
@@ -41,6 +43,7 @@ source .venv/bin/activate          # Windows PowerShell: .venv\Scripts\Activate.
 ```bash
 ./install.sh --dev                 # 可编辑安装 + pytest / ruff / mypy
 ./install.sh --no-smoke            # 只安装
+./install.sh --python python3.12   # 指定解释器
 ./install.sh --wheel dist/platoon-1.0.0-py3-none-any.whl
 ```
 

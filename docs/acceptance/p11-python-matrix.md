@@ -26,7 +26,7 @@ PLATOON_PENDING=xfail uv run --extra dev -p <版本> pytest tests/ -q
 
 ## CI 覆盖
 
-[`.github/workflows/ci.yml`](../.github/workflows/ci.yml) 的 `test` 矩阵固定覆盖
+[`.github/workflows/ci.yml`](../../.github/workflows/ci.yml) 的 `test` 矩阵固定覆盖
 `3.11` / `3.12` / `3.13`，每个版本执行：
 
 ```bash

@@ -35,6 +35,7 @@ python tools/check_version.py
 
 ```bash
 ./install.sh --dev                                        # 可编辑安装 + 开发依赖
+./install.sh --python python3.12                          # 指定解释器
 ./install.sh --venv /opt/platoon-venv                     # 自定义虚拟环境
 ./install.sh --wheel dist/platoon-1.0.0-py3-none-any.whl  # 从 wheel 安装
 ./install.sh --no-smoke                                   # 只安装
@@ -70,6 +71,9 @@ python scripts/smoke_e2e.py --report docs/acceptance/w17-install-smoke.md
 安装产物本身的问题。
 
 ## 3. 构建
+
+`build` 包含在 `.[dev]` 中；如果当前 venv 只跑过默认安装，先 `./install.sh --dev`，或在已激活的
+venv 里执行 `python -m pip install -e ".[dev]"`。
 
 ```bash
 python -m build

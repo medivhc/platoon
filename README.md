@@ -3,10 +3,9 @@
 
 把 L4 智驾中间件的工程方法引入多 agent 协作，让一群 agent 像一家靠谱的公司一样工作：分工明确、协作灵活、越做越好，出了问题有人兜底。
 
-> 状态：MVP 已实现并通过全部验收用例；阶段二完成 CLI 回放、录制回放端到端校验与运行期错误恢复；
-> 阶段三完成回放对比，可在不同配置/模型下重跑同一份录制并输出差异；阶段四补上发布脚本、
-> 示例回放与用户视角验收。
-> 仓库按 spec-driven TDD 推进，当前 `130 passed, 1 skipped`，MVP 功能点覆盖 `32/32`。
+> 状态：**1.0.0 已发布**。MVP 32 个功能点全部实现；CLI 提供运行、录制、确定性回放与回放对比；
+> 发布包包含单命令脚本、示例回放、用户视角验收、版本一致性检查与干净环境安装验证。
+> 仓库按 spec-driven TDD 推进，当前 `143 passed, 1 skipped`，MVP 功能点覆盖 `32/32`。
 
 ## 5 分钟快速上手
 
@@ -33,9 +32,24 @@ python -m pip install -e .
 
 完整步骤、取消任务、错误路径与检查清单见 [5 分钟快速上手](docs/QUICKSTART.md)。
 
+## 1.0 发布与验收
+
+```bash
+python tools/check_version.py     # 版本一致性：pyproject / __version__ / CHANGELOG
+python -m build                   # 生成 sdist 与 wheel
+python scripts/verify_release.py  # 全新 venv 安装 wheel 并跑通 run → replay
+python scripts/e2e_release.py     # 一键验收并更新 docs/acceptance/p11-release-e2e.md
+```
+
+发布流程、版本升级步骤与检查清单见 [发布工程](docs/RELEASE.md)。
+
 ## 文档
 
 - [5 分钟快速上手](docs/QUICKSTART.md)：安装、单命令 demo、回放、取消与清理
+- [变更日志](CHANGELOG.md)：1.0.0 的对外变更、发布与已知边界
+- [发布工程](docs/RELEASE.md)：版本校验、构建、干净安装与一键验收
+- [P11 发布端到端验收](docs/acceptance/p11-release-e2e.md)：录制 → 回放 → 错误恢复的当前证据
+- [P11 多 Python 矩阵](docs/acceptance/p11-python-matrix.md)：3.11 / 3.12 / 3.13 测试结果
 - [P9 发布启动包验收](docs/acceptance/p9-launch-pack.md)：单命令脚本、示例回放与用户路径验收结果
 - [产品愿景](docs/VISION.md)：问题、核心洞察、目标用户、路线图、已定决策
 - [功能文档](FEATURES.md)：按模块列出的全部功能点（只描述外部行为，不涉及实现），每个功能点有稳定 ID，并标注 MVP / V2 / 后续

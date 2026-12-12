@@ -28,7 +28,7 @@ python3 -m venv .venv
 source .venv/bin/activate          # Windows: .venv\Scripts\activate
 python -m pip install -e .
 platoon --version
-# platoon 0.0.1
+# platoon 1.0.0
 ```
 
 没有安装也可以用 `PYTHONPATH=src python3 -m platoon ...` 代替 `platoon ...`；`./scripts/` 下的

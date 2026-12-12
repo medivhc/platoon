@@ -2,7 +2,7 @@
 
 本指南面向第一次使用 Platoon 的开发者，说明如何安装、启动、下发任务、定义组织，以及当前版本实际能做什么、还不能做什么。只想先跑起来，直接看[5 分钟快速上手](QUICKSTART.md)。
 
-> 重要：本文只描述**当前代码的真实行为**。MVP 的 32 个功能点已全部实现并有测试覆盖；阶段二补齐了 CLI 回放、回放一致性校验和运行期错误恢复；阶段三补上回放对比（`platoon compare`）；阶段四补上发布脚本、示例回放与用户视角验收。真实模型适配器、Zenoh 通信层等面向完整产品的能力列在[第 10 节](#10-当前能力边界)。
+> 重要：本文只描述**当前代码的真实行为**。MVP 的 32 个功能点已全部实现并有测试覆盖；阶段二补齐了 CLI 回放、回放一致性校验和运行期错误恢复；阶段三补上回放对比（`platoon compare`）；阶段四补上发布脚本、示例回放与用户视角验收；1.0 统一版本与发布元数据，提供 CHANGELOG、版本一致性检查、sdist/wheel 构建、干净环境安装验证与一键端到端验收，流程见[发布工程](RELEASE.md)。真实模型适配器、Zenoh 通信层等面向完整产品的能力列在[第 10 节](#10-当前能力边界)。
 
 ---
 
@@ -52,7 +52,7 @@ pre-commit install        # 可选：提交前自动跑 lint、类型检查、�
 
 ```bash
 python -c "import platoon; print(platoon.__version__)"
-# 0.0.1
+# 1.0.0
 ```
 
 ---
@@ -70,8 +70,8 @@ python tools/check_trace.py              # 可追溯性：每个 [MVP] 功能点
 在当前分支上的预期结果（与本指南编写时一致）：
 
 ```text
-130 passed, 1 skipped                   # 不设置 PLATOON_PENDING
-130 passed, 1 skipped                   # PLATOON_PENDING=xfail
+143 passed, 1 skipped                   # 不设置 PLATOON_PENDING
+143 passed, 1 skipped                   # PLATOON_PENDING=xfail
 功能点 64 个，其中 MVP 32 个；已有测试覆盖的 MVP：32/32
 ```
 
@@ -476,8 +476,8 @@ python tools/check_trace.py      # 确认你引用的功能点 ID 真实存在
 
 ## 10. 当前能力边界
 
-下表是阶段四分支的真实状态。完整测试全绿：
-**130 passed / 1 skipped**（不设置 `PLATOON_PENDING` 也全绿，没有 xfailed）。
+下表是 1.0.0 发布包的真实状态。完整测试全绿：
+**143 passed / 1 skipped**（不设置 `PLATOON_PENDING` 也全绿，没有 xfailed）。
 
 ### 已实现
 

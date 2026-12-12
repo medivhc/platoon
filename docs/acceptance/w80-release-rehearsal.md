@@ -29,7 +29,7 @@ W-80 只做发布工程编排，不改变任何产品行为：
 | 文件 | 作用 |
 | --- | --- |
 | `scripts/rehearse_release.py` | 发布演练编排器、Markdown/JSON 报告与失败摘要 |
-| `tests/release/test_release_rehearsal.py` | 11 条守护：计划顺序、profile、筛选、成功/失败/超时、fail-fast、dry-run、CLI、报告、POSIX 安装步骤 |
+| `tests/release/test_release_rehearsal.py` | 11 条基线守护：计划顺序、profile、筛选、成功/失败/超时、fail-fast、dry-run、CLI、报告、POSIX 安装步骤；主线续作后共 16 条 |
 
 文档同步：`README.md`、`docs/RELEASE.md`、`docs/USER-GUIDE.md`、`CHANGELOG.md`，并在
 `docs/release-checklist.md` 增加本次演练结果。
@@ -118,7 +118,7 @@ python scripts/rehearse_release.py --list                        # 11 个计划�
 
 ```bash
 uv run --extra dev -p 3.13 python -m pytest tests/release/test_release_rehearsal.py -q
-# 11 passed
+# 16 passed（基线 11 条 + 续作加固 5 条）
 ```
 
 ## 6. 边界
@@ -145,3 +145,62 @@ uv run --extra dev -p 3.13 python scripts/rehearse_release.py \
 # 仅看计划
 python scripts/rehearse_release.py --list
 ```
+
+## 8. 主线续作复验（2026-12-13，`w80-release-drill`）
+
+W-80 初版合入 `main` 后，主线又合入了 P28 用户旅程硬化与 W-81 多成员组织。本次续作从最新
+`origin/main@8b60071` 新建 `w80-release-drill`，在保留原 11 个发布门槛与 11 条基线守护的前提下，
+只加固演练脚本的失败路径并刷新证据。
+
+### 8.1 脚本加固
+
+| 场景 | 初版行为 | 续作行为 |
+| --- | --- | --- |
+| 步骤超时 | 只终止直接子进程，pip / pytest 孙进程可能残留 | POSIX 上以独立进程组启动，超时后 `killpg` 终止整棵进程树 |
+| 解释器不存在 / 命令构造失败 | 可能抛异常中断整场演练 | 转为 `error`，保留错误说明，CLI 返回 1 |
+| POSIX 缺少 `bash` 等依赖 | 静默记为 `skipped`，整场仍可能显示通过 | 记为 `error`，明确指出缺失的可执行文件 |
+| 子进程输出含非法 UTF-8 | 解码异常可能中断报告生成 | 固定 UTF-8 解码并对非法字节做替换 |
+| 报告环境 | 只记录分支与提交 | 额外记录工作树是否干净，便于判断证据是否来自未提交改动 |
+
+新增 5 条守护：超时终止整个进程组、缺失解释器、缺失必需依赖、命令构造失败、非法 UTF-8 输出。
+`tests/release/test_release_rehearsal.py` 由 11 条增至 16 条。
+
+### 8.2 全量测试
+
+```bash
+PLATOON_PENDING=xfail uv run --extra dev -p 3.11 python -m pytest -q
+PLATOON_PENDING=xfail uv run --extra dev -p 3.12 python -m pytest -q
+PLATOON_PENDING=xfail uv run --extra dev -p 3.13 python -m pytest -q
+```
+
+| Python | 结果 |
+| --- | --- |
+| 3.11 | `319 passed, 4 skipped in 28.91s` |
+| 3.12 | `319 passed, 4 skipped in 26.84s` |
+| 3.13 | `319 passed, 4 skipped in 26.44s` |
+
+4 个跳过项仍是 3 条 Windows/PowerShell 专用用例与 1 条既有 harness 自检。
+
+### 8.3 完整发布演练
+
+```bash
+python scripts/rehearse_release.py --report /tmp/opencode/w80-release-drill.md --json
+```
+
+结果：`ok=true`，11/11 通过，退出码 0。
+
+| # | 步骤 | 状态 | 退出码 | 耗时 s |
+| --- | --- | --- | ---: | ---: |
+| 1 | version · 版本一致性 | 通过 | 0 | 0.022 |
+| 2 | trace · 可追溯性 | 通过 | 0 | 0.016 |
+| 3 | lint · `ruff check .` | 通过 | 0 | 0.019 |
+| 4 | format · `ruff format --check .` | 通过 | 0 | 0.019 |
+| 5 | types · `mypy` | 通过 | 0 | 0.075 |
+| 6 | tests · `pytest -q` | 通过 | 0 | 26.857 |
+| 7 | build · `python -m build` | 通过 | 0 | 2.880 |
+| 8 | wheel · `verify_release.py` | 通过 | 0 | 2.716 |
+| 9 | smoke · `smoke_e2e.py --source` | 通过 | 0 | 0.251 |
+| 10 | install · `install.sh` 临时 venv | 通过 | 0 | 3.871 |
+| 11 | e2e · `e2e_release.py` | 通过 | 0 | 0.795 |
+
+`trace` 输出 `MVP 49/49`（83 个功能点）；`version` 输出 `version: 1.0.0` 三处一致。

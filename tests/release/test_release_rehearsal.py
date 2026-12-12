@@ -6,6 +6,7 @@ import importlib.util
 import json
 import os
 import sys
+import time
 from pathlib import Path
 from types import ModuleType
 
@@ -111,6 +112,105 @@ def test_run_step_reports_timeout_without_raising(tmp_path: Path) -> None:
     assert result.status == "timeout"
     assert result.exit_code is None
     assert result.duration_s < 4
+
+
+@pytest.mark.skipif(os.name == "nt", reason="POSIX 进程组语义")
+def test_timeout_kills_the_whole_process_group(tmp_path: Path) -> None:
+    late = tmp_path / "late.txt"
+    child = (
+        "import pathlib, time; "
+        f"time.sleep(0.8); pathlib.Path({str(late)!r}).write_text('late', encoding='utf-8')"
+    )
+    parent = (
+        f"import subprocess, sys, time; subprocess.Popen([sys.executable, '-c', {child!r}]); time.sleep(5)"
+    )
+    ctx = rehearse.Context(python=sys.executable, workdir=tmp_path)
+    step = rehearse.Step(
+        id="timeout-tree",
+        title="timeout-tree",
+        description="timeout-tree",
+        command=lambda context: [context.python, "-c", parent],
+        timeout=0.2,
+    )
+
+    result = rehearse._run_step(step, ctx)
+
+    assert result.status == "timeout"
+    time.sleep(1.0)
+    assert not late.exists(), "超时后孙进程仍在运行并写入了文件"
+
+
+def test_run_step_reports_startup_error_for_missing_interpreter(tmp_path: Path) -> None:
+    ctx = rehearse.Context(python=sys.executable, workdir=tmp_path)
+    missing = tmp_path / "missing-python"
+    step = rehearse.Step(
+        id="missing-interpreter",
+        title="missing-interpreter",
+        description="missing-interpreter",
+        command=lambda context: [str(missing), "-c", "print('never')"],
+    )
+
+    result = rehearse._run_step(step, ctx)
+
+    assert result.status == "error"
+    assert result.exit_code is None
+    assert result.output_tail
+
+
+def test_missing_required_executable_is_a_startup_error(tmp_path: Path) -> None:
+    ctx = rehearse.Context(python=sys.executable, workdir=tmp_path)
+    step = rehearse.Step(
+        id="missing-requirement",
+        title="missing-requirement",
+        description="missing-requirement",
+        command=lambda context: [context.python, "-c", "print('never')"],
+        requires=("platoon-requirement-that-does-not-exist",),
+    )
+
+    result = rehearse._run_step(step, ctx)
+
+    assert result.status == "error"
+    assert "platoon-requirement-that-does-not-exist" in result.output_tail
+
+
+def test_command_builder_failure_is_reported_as_startup_error(tmp_path: Path) -> None:
+    ctx = rehearse.Context(python=sys.executable, workdir=tmp_path)
+
+    def broken(context: rehearse.Context) -> list[str]:
+        raise RuntimeError("plan exploded")
+
+    step = rehearse.Step(
+        id="broken-command",
+        title="broken-command",
+        description="broken-command",
+        command=broken,
+    )
+
+    result = rehearse._run_step(step, ctx)
+
+    assert result.status == "error"
+    assert "plan exploded" in result.output_tail
+    assert "RuntimeError" in result.output_tail
+
+
+def test_run_step_replaces_invalid_utf8_instead_of_crashing(tmp_path: Path) -> None:
+    ctx = rehearse.Context(python=sys.executable, workdir=tmp_path)
+    step = rehearse.Step(
+        id="invalid-utf8",
+        title="invalid-utf8",
+        description="invalid-utf8",
+        command=lambda context: [
+            context.python,
+            "-c",
+            "import sys; sys.stdout.buffer.write(b'ok\\xff\\n')",
+        ],
+    )
+
+    result = rehearse._run_step(step, ctx)
+
+    assert result.status == "passed"
+    assert "ok" in result.output_tail
+    assert "\ufffd" in result.output_tail
 
 
 def test_execute_marks_remaining_steps_skipped_with_fail_fast(tmp_path: Path) -> None:

@@ -20,6 +20,7 @@ from .timing import scaled
 class OrgSpec:
     name: str = "test-org"
     roles: dict[str, dict[str, Any]] = field(default_factory=dict)
+    members: dict[str, dict[str, Any]] = field(default_factory=dict)
     knowledge: dict[str, dict[str, Any]] = field(default_factory=dict)
     workspace: dict[str, str] | None = None
     supervision: dict[str, Any] = field(
@@ -57,6 +58,19 @@ class OrgSpec:
             self.roles[name]["duty"] = duty
         return self
 
+    def member(
+        self,
+        name: str,
+        *,
+        role: str = "member",
+        display_name: str | None = None,
+    ) -> OrgSpec:
+        """声明一个人类成员（P4）；不声明时运行时补一个 owner=human。"""
+        self.members[name] = {"role": role}
+        if display_name is not None:
+            self.members[name]["display_name"] = display_name
+        return self
+
     def with_workspace(self, repo: str, test: str) -> OrgSpec:
         """工作区：一个代码仓库（本地路径）及其测试命令（F-AGENT-004）。"""
         self.workspace = {"repo": repo, "test": test}
@@ -81,6 +95,7 @@ class OrgSpec:
             {
                 "org": self.name,
                 "roles": self.roles,
+                **({"members": self.members} if self.members else {}),
                 "knowledge": self.knowledge,
                 "supervision": self.supervision,
                 **({"workspace": self.workspace} if self.workspace else {}),

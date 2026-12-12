@@ -12,6 +12,7 @@ from typing import Any, NoReturn
 import yaml
 
 from .errors import ERR_INVALID_ORG_SPEC, ERR_UNKNOWN_AGENT, TOOL_NAMES, PlatoonError
+from .membership import MEMBER_ROLES, ROLE_OWNER
 from .platforms import SHELLS, child_env
 from .ratelimit import RateLimitSpec
 
@@ -33,6 +34,13 @@ class RoleSpec:
     budget: int = 0
     model: str = "scripted"
     duty: str | None = None
+
+
+@dataclass(frozen=True)
+class MemberSpec:
+    name: str
+    role: str
+    display_name: str | None = None
 
 
 @dataclass(frozen=True)
@@ -61,6 +69,7 @@ class SupervisionSpec:
 class OrgSpec:
     name: str
     roles: Mapping[str, RoleSpec]
+    members: Mapping[str, MemberSpec] = field(default_factory=dict)
     knowledge: Mapping[str, KnowledgeSpec] = field(default_factory=dict)
     supervision: SupervisionSpec = field(default_factory=SupervisionSpec)
     rate_limit: RateLimitSpec = field(default_factory=RateLimitSpec)
@@ -93,6 +102,13 @@ class OrgSpec:
                 item["duty"] = role.duty
             roles[name] = item
 
+        members = {
+            name: {
+                "role": member.role,
+                **({"display_name": member.display_name} if member.display_name is not None else {}),
+            }
+            for name, member in self.members.items()
+        }
         result: dict[str, Any] = {
             "org": self.name,
             "roles": roles,
@@ -112,6 +128,8 @@ class OrgSpec:
                 "max_requests": self.rate_limit.max_requests,
                 "window_s": self.rate_limit.window_s,
             }
+        if members:
+            result["members"] = members
         if self.workspace is not None:
             result["workspace"] = {
                 "repo": str(self.workspace.repo),
@@ -165,6 +183,15 @@ def parse_spec(data: Mapping[str, Any]) -> OrgSpec:
             duty=duty,
         )
 
+    members = {
+        name: MemberSpec(
+            name=name,
+            role=str(raw["role"]),
+            display_name=raw.get("display_name"),
+        )
+        for name, raw in _members(data).items()
+    }
+
     knowledge = {
         key: KnowledgeSpec(key=key, owner=raw["owner"], value=copy.deepcopy(raw["value"]))
         for key, raw in _knowledge(data).items()
@@ -204,6 +231,7 @@ def parse_spec(data: Mapping[str, Any]) -> OrgSpec:
     return OrgSpec(
         name=data["org"],
         roles=roles,
+        members=members,
         knowledge=knowledge,
         supervision=supervision,
         rate_limit=rate_limit,
@@ -266,6 +294,30 @@ def validate_spec(data: Mapping[str, Any]) -> None:
         start = cycle[0]
         chain = " -> ".join([*cycle, start])
         _invalid(f"roles.{start}.reports_to", f"汇报关系成环：{chain}")
+
+    members = _members(data)
+    for name, raw in members.items():
+        location = f"members.{name}"
+        if (
+            not isinstance(name, str)
+            or not name.strip()
+            or any(char.isspace() for char in name)
+            or len(name) > 64
+        ):
+            _invalid("members", "成员名必须是非空、不含空白且不超过 64 个字符的字符串")
+        if name in roles:
+            _invalid(location, "成员名不能与角色名相同")
+        if not isinstance(raw, Mapping):
+            _invalid(location, "成员声明必须是映射")
+        role = raw.get("role")
+        if not isinstance(role, str) or role not in MEMBER_ROLES:
+            allowed = ", ".join(sorted(MEMBER_ROLES))
+            _invalid(f"{location}.role", f"role 必须是以下之一：{allowed}")
+        display_name = raw.get("display_name")
+        if display_name is not None and not isinstance(display_name, str):
+            _invalid(f"{location}.display_name", "display_name 必须是字符串或 null")
+    if members and not any(raw.get("role") == ROLE_OWNER for raw in members.values()):
+        _invalid("members", "至少需要一个 owner")
 
     for key, raw in _knowledge(data).items():
         location = f"knowledge.{key}"
@@ -338,6 +390,17 @@ def _roles(data: Mapping[str, Any]) -> Mapping[str, Any]:
     if not roles:
         _invalid("roles", "roles 不能为空")
     return roles
+
+
+def _members(data: Mapping[str, Any]) -> Mapping[str, Any]:
+    members = data.get("members")
+    if members is None:
+        return {}
+    if not isinstance(members, Mapping):
+        _invalid("members", "members 必须是映射")
+    if not members:
+        _invalid("members", "members 不能为空映射")
+    return members
 
 
 def _knowledge(data: Mapping[str, Any]) -> Mapping[str, Any]:

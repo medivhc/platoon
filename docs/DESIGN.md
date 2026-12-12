@@ -230,9 +230,10 @@ MVP 校验规则：
 ### 3.3 人类操作者与组织树
 
 - 组织树根是伪成员 `human`，不出现在 `agents()` 里。
-- `submit()` 产生的根任务 `issuer == "human"`，`assignee == to`。
-- 通过 `OrgHandle` 调用的人类操作者拥有管理员权限：可以取消任意非终态任务（不限于自己发起的任务）。
-  `F-TASK-006-a` 里人类取消的是 pm 发起、dev 执行的任务。
+- 未声明 `members` 时，组织自动拥有 owner `human`；`submit()` 产生的根任务 `issuer == "human"`，
+  保持旧行为。声明 `members` 后，`submit(..., actor=...)` 的 `issuer` 是实际成员，省略时用第一个 owner。
+- owner / admin 可以取消任意非终态任务（不限于自己发起的任务）；member 只能取消自己发起的任务。
+  权限矩阵、邀请与审计见 `membership.py` 与 `FEATURES.md` 第 16 节。
 - `agents()` 返回 `name -> {"role", "reports_to", "state", "model", "duty"}`；没有 duty 时为 `None`。
 - `tree()` 返回 `{"name": "human", "children": [...]}`。每个角色节点为
   `{"name", "state", "children"}`，多个顶层角色按声明顺序作为 human 的子节点。

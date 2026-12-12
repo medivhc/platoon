@@ -11,6 +11,7 @@ import os
 import subprocess
 import sys
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -62,6 +63,8 @@ class FakeOrg:
     def __init__(self, tmp_path: Path) -> None:
         self.tmp_path = tmp_path
         self.calls: list[tuple[Any, ...]] = []
+        # P4 之后 dispatch 会以成员身份调用 API；这里固定默认为 human。
+        self.membership = SimpleNamespace(default_actor="human")
 
     def agents(self) -> list[dict[str, Any]]:
         return [{"role": "pm", "state": "active"}]
@@ -75,17 +78,17 @@ class FakeOrg:
     def task(self, task_id: str) -> dict[str, Any]:
         return {"id": task_id, "state": "succeeded"}
 
-    def submit(self, goal: str, acceptance: str, to: str) -> str:
+    def submit(self, goal: str, acceptance: str, to: str, *, actor: str | None = None) -> str:
         self.calls.append(("submit", goal, acceptance, to))
         return "t1"
 
-    def cancel(self, task_id: str) -> None:
+    def cancel(self, task_id: str, *, actor: str | None = None) -> None:
         self.calls.append(("cancel", task_id))
 
-    def takeover(self, task_id: str, decision: str, payload: Any) -> None:
+    def takeover(self, task_id: str, decision: str, payload: Any, *, actor: str | None = None) -> None:
         self.calls.append(("takeover", task_id, decision, payload))
 
-    def publish(self, channel: str, payload: Any) -> None:
+    def publish(self, channel: str, payload: Any, *, actor: str | None = None) -> None:
         self.calls.append(("publish", channel, payload))
 
     def received(self, agent: str) -> list[dict[str, Any]]:

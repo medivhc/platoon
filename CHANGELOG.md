@@ -27,6 +27,12 @@
   全量测试、构建、干净安装、安装 smoke 与端到端验收收敛为 `quick` / `standard` / `full` 三档，
   支持 `--only` / `--skip` / `--dry-run` / `--json` / `--report`，失败保留输出尾部并返回非零。
   见 [`docs/acceptance/w80-release-rehearsal.md`](docs/acceptance/w80-release-rehearsal.md)。
+- 多成员组织（W-81）：组织声明新增可选 `members`，支持 owner / admin / member 权限矩阵、
+  `inv_...` token 邀请与撤销、成员移除、角色变更与最后 owner 保护；任务、取消、接管与发布
+  可指定成员身份，审计日志按动作/成员/目标/结果/时间/数量查询并持久化到
+  `record_dir/members.json`。新增 `platoon members` / `invitations` / `invite` / `accept` /
+  `revoke` / `remove` / `role` / `audit` / `permissions` 命令与 shell 成员命令。
+  见 [`docs/acceptance/w81-org-roles.md`](docs/acceptance/w81-org-roles.md)。
 
 ### 修复
 

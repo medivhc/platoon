@@ -58,6 +58,19 @@ ERR_FILE_NOT_FOUND = "file_not_found"
 ERR_UNKNOWN_AGENT = "unknown_agent"
 ERR_UNKNOWN_TASK = "unknown_task"
 
+# 组织成员、角色权限、邀请与审计（P4）。
+ERR_PERMISSION_DENIED = "permission_denied"
+ERR_MEMBER_NOT_FOUND = "member_not_found"
+ERR_MEMBER_EXISTS = "member_exists"
+ERR_INVALID_MEMBER = "invalid_member"
+ERR_INVALID_ROLE = "invalid_role"
+ERR_LAST_OWNER = "last_owner"
+ERR_INVITATION_NOT_FOUND = "invitation_not_found"
+ERR_INVITATION_EXISTS = "invitation_exists"
+ERR_INVITATION_NOT_PENDING = "invitation_not_pending"
+ERR_INVITATION_EXPIRED = "invitation_expired"
+ERR_INVALID_MEMBERSHIP = "invalid_membership"
+
 CONTRACT_ERROR_CODES = frozenset(
     {
         ERR_INVALID_ORG_SPEC,
@@ -71,6 +84,17 @@ CONTRACT_ERROR_CODES = frozenset(
         ERR_INVALID_RECORDING,
         ERR_REPLAY_DIVERGED,
         ERR_RATE_LIMITED,
+        ERR_PERMISSION_DENIED,
+        ERR_MEMBER_NOT_FOUND,
+        ERR_MEMBER_EXISTS,
+        ERR_INVALID_MEMBER,
+        ERR_INVALID_ROLE,
+        ERR_LAST_OWNER,
+        ERR_INVITATION_NOT_FOUND,
+        ERR_INVITATION_EXISTS,
+        ERR_INVITATION_NOT_PENDING,
+        ERR_INVITATION_EXPIRED,
+        ERR_INVALID_MEMBERSHIP,
     }
 )
 

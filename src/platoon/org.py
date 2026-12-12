@@ -26,6 +26,14 @@ from .errors import (
 from .ids import Ids
 from .kb import KnowledgeBase, KnowledgeEntry
 from .llm import LLMProvider
+from .membership import (
+    ACTION_CANCEL_TASK,
+    ACTION_PUBLISH,
+    ACTION_SUBMIT_TASK,
+    ACTION_TAKEOVER_TASK,
+    ACTION_VIEW_ORG,
+    MemberRegistry,
+)
 from .ratelimit import RateLimiter
 from .recorder import Recorder
 from .scheduler import Scheduler
@@ -63,6 +71,7 @@ class Org:
     workspaces: WorkspaceManager | None
     agents_by_name: dict[str, AgentRunner]
     rate_limiter: RateLimiter | None
+    membership: MemberRegistry
 
     def __init__(
         self,
@@ -81,6 +90,12 @@ class Org:
         self.clock = LogicalClock() if replay else RealClock()
         self.ids = Ids()
         self.recorder = Recorder(spec.to_dict())
+        seed = {
+            name: {"role": member.role, "display_name": member.display_name}
+            for name, member in spec.members.items()
+        }
+        self.membership = MemberRegistry(seed, store=self.record_dir / "members.json")
+        self.membership.record_system("org.launch", spec.name, {"roles": len(spec.roles)})
         self.scheduler = Scheduler(self.clock)
         self.tasks = TaskTable(self.recorder)
         self.kb = KnowledgeBase(
@@ -164,11 +179,12 @@ class Org:
         self.scheduler.stop()
 
     # ---- 任务 ----------------------------------------------------------
-    def submit(self, goal: str, acceptance: str, to: str) -> str:
+    def submit(self, goal: str, acceptance: str, to: str, *, actor: str | None = None) -> str:
         if to not in self.agents_by_name:
             raise PlatoonError(ERR_UNKNOWN_AGENT, reason=f"未定义角色 {to}")
+        actor_name = self.membership.require(actor, ACTION_SUBMIT_TASK, target=to)
         self._acquire_request()
-        return self.scheduler.call(lambda: self._submit(goal, acceptance, to))
+        return self.scheduler.call(lambda: self._submit(goal, acceptance, to, actor=actor_name))
 
     def task(self, task_id: str) -> dict[str, Any]:
         try:
@@ -176,19 +192,34 @@ class Org:
         except KeyError:
             raise PlatoonError(ERR_UNKNOWN_TASK, reason=f"未定义任务 {task_id}") from None
 
-    def cancel(self, task_id: str) -> None:
+    def cancel(self, task_id: str, *, actor: str | None = None) -> None:
+        task = self.task(task_id)
+        actor_name = self.membership.require(
+            actor,
+            ACTION_CANCEL_TASK,
+            owner=task.get("issuer"),
+            target=task_id,
+        )
         self._acquire_request()
-        self.scheduler.call(lambda: self._cancel(task_id))
+        self.scheduler.call(lambda: self._cancel(task_id, actor=actor_name))
 
     # ---- 监督与人工接管 ------------------------------------------------
     def supervisor(self) -> dict[str, Any]:
         return copy.deepcopy(self._snapshot["supervisor"])
 
-    def takeover(self, task_id: str, decision: str, payload: Any = None) -> None:
+    def takeover(
+        self,
+        task_id: str,
+        decision: str,
+        payload: Any = None,
+        *,
+        actor: str | None = None,
+    ) -> None:
         if decision not in {"continue", "deliver", "cancel"}:
             raise PlatoonError(ERR_INVALID_STATE, reason=f"未知接管决策 {decision}")
+        actor_name = self.membership.require(actor, ACTION_TAKEOVER_TASK, target=task_id)
         self._acquire_request()
-        self.scheduler.call(lambda: self._takeover(task_id, decision, payload))
+        self.scheduler.call(lambda: self._takeover(task_id, decision, payload, actor=actor_name))
 
     def violations(self, agent: str) -> int:
         return int(self._snapshot["violations"].get(agent, 0))
@@ -204,9 +235,10 @@ class Org:
         return waiting
 
     # ---- 频道、知识、预算 ----------------------------------------------
-    def publish(self, channel: str, body: Any) -> None:
+    def publish(self, channel: str, body: Any, *, actor: str | None = None) -> None:
+        actor_name = self.membership.require(actor, ACTION_PUBLISH, target=channel)
         self._acquire_request()
-        self.scheduler.call(lambda: self._publish(channel, body))
+        self.scheduler.call(lambda: self._publish(channel, body, actor=actor_name))
 
     def received(self, agent: str) -> list[dict[str, Any]]:
         return copy.deepcopy(self._snapshot["received"].get(agent, []))
@@ -235,6 +267,71 @@ class Org:
             return copy.deepcopy(snapshot["agents"][agent])
         except KeyError:
             raise PlatoonError(ERR_UNKNOWN_AGENT, reason=f"未定义角色 {agent}") from None
+
+    # ---- 成员、角色与审计 ----------------------------------------------
+    def members(self, *, actor: str | None = None) -> dict[str, dict[str, Any]]:
+        return self.membership.members(actor=actor)
+
+    def member(self, name: str, *, actor: str | None = None) -> dict[str, Any]:
+        return self.membership.member(name, actor=actor)
+
+    def whoami(self, *, actor: str | None = None) -> dict[str, Any]:
+        actor_name = self.membership.require(actor, ACTION_VIEW_ORG)
+        return self.membership.member(actor_name, actor=actor_name)
+
+    def invite_member(
+        self,
+        name: str,
+        role: str = "member",
+        *,
+        actor: str | None = None,
+        ttl_seconds: float | None = None,
+    ) -> dict[str, Any]:
+        return self.membership.invite(name, role, actor=actor, ttl_seconds=ttl_seconds)
+
+    def accept_invitation(self, token: str, *, actor: str | None = None) -> dict[str, Any]:
+        return self.membership.accept_invitation(token, actor=actor)
+
+    def revoke_invitation(self, token: str, *, actor: str | None = None) -> dict[str, Any]:
+        return self.membership.revoke_invitation(token, actor=actor)
+
+    def remove_member(self, name: str, *, actor: str | None = None) -> dict[str, Any]:
+        return self.membership.remove(name, actor=actor)
+
+    def set_member_role(self, name: str, role: str, *, actor: str | None = None) -> dict[str, Any]:
+        return self.membership.set_role(name, role, actor=actor)
+
+    def invitations(
+        self,
+        *,
+        actor: str | None = None,
+        status: str | None = None,
+    ) -> list[dict[str, Any]]:
+        return self.membership.list_invitations(actor=actor, status=status)
+
+    def audit_log(
+        self,
+        *,
+        actor: str | None = None,
+        action: str | None = None,
+        actor_filter: str | None = None,
+        target: str | None = None,
+        outcome: str | None = None,
+        since: str | None = None,
+        limit: int | None = None,
+    ) -> list[dict[str, Any]]:
+        return self.membership.audit_log(
+            actor=actor,
+            action=action,
+            actor_filter=actor_filter,
+            target=target,
+            outcome=outcome,
+            since=since,
+            limit=limit,
+        )
+
+    def permission_matrix(self, *, actor: str | None = None) -> dict[str, Any]:
+        return self.membership.permission_matrix(actor=actor)
 
     # ---- 录制 ----------------------------------------------------------
     def export_recording(self, path: Path) -> Path:
@@ -347,17 +444,24 @@ class Org:
         payload = action.get("payload") or {}
         if not isinstance(payload, dict):
             raise PlatoonError(ERR_INVALID_RECORDING, reason=f"回放操作 {kind} 的 payload 不是对象")
+        actor = self.membership.default_actor
         if kind == "submit":
-            self._submit(str(payload["goal"]), str(payload["acceptance"]), str(payload["to"]))
+            self._submit(
+                str(payload["goal"]),
+                str(payload["acceptance"]),
+                str(payload["to"]),
+                actor=actor,
+            )
         elif kind == "publish":
-            self._publish(str(payload["channel"]), payload.get("body"))
+            self._publish(str(payload["channel"]), payload.get("body"), actor=actor)
         elif kind == "cancel":
-            self._cancel(str(payload["task"]))
+            self._cancel(str(payload["task"]), actor=actor)
         elif kind == "takeover":
             self._takeover(
                 str(payload["task"]),
                 str(payload["decision"]),
                 payload.get("payload"),
+                actor=actor,
             )
         elif kind == "stop":
             self._stop()
@@ -463,7 +567,7 @@ class Org:
         )
         self.recorder.next_input_seq()
 
-    def _submit(self, goal: str, acceptance: str, to: str) -> str:
+    def _submit(self, goal: str, acceptance: str, to: str, *, actor: str = HUMAN) -> str:
         started = stage_start("submit", to=to)
         self._record_human_action(
             "submit",
@@ -471,7 +575,7 @@ class Org:
         )
         task = self.tasks.create(
             task_id=self.ids.next_task(),
-            issuer=HUMAN,
+            issuer=actor,
             assignee=to,
             goal=goal,
             acceptance=acceptance,
@@ -484,17 +588,30 @@ class Org:
             goal_len=len(goal),
         )
         self._notify(to, task.observation("task_assigned"))
+        self.membership.record(
+            actor,
+            ACTION_SUBMIT_TASK,
+            task.id,
+            detail={"to": to, "goal_len": len(goal)},
+        )
         self._publish_snapshot()
         stage_end("submit", started, task=task.id, to=to)
         return task.id
 
-    def _cancel(self, task_id: str) -> None:
+    def _cancel(self, task_id: str, *, actor: str = HUMAN) -> None:
         self._record_human_action("cancel", {"task": task_id})
-        for task in self.tasks.cancel(task_id):
+        cancelled = self.tasks.cancel(task_id)
+        for task in cancelled:
             self._notify(task.assignee, task.observation("task_cancelled"))
+        self.membership.record(
+            actor,
+            ACTION_CANCEL_TASK,
+            task_id,
+            detail={"cancelled": [task.id for task in cancelled]},
+        )
         self._publish_snapshot()
 
-    def _takeover(self, task_id: str, decision: str, payload: Any) -> None:
+    def _takeover(self, task_id: str, decision: str, payload: Any, *, actor: str = HUMAN) -> None:
         self._record_human_action(
             "takeover",
             {"task": task_id, "decision": decision, "payload": payload},
@@ -516,12 +633,19 @@ class Org:
         else:
             for cancelled in self.tasks.cancel(task.id):
                 self._notify(cancelled.assignee, cancelled.observation("task_cancelled"))
+        self.membership.record(
+            actor,
+            ACTION_TAKEOVER_TASK,
+            task_id,
+            detail={"decision": decision},
+        )
         self._recompute_agent_states()
         self._publish_snapshot()
 
-    def _publish(self, channel: str, body: Any) -> None:
+    def _publish(self, channel: str, body: Any, *, actor: str = HUMAN) -> None:
         self._record_human_action("publish", {"channel": channel, "body": body})
         self.bus.publish(channel, body)
+        self.membership.record(actor, ACTION_PUBLISH, channel)
         self._publish_snapshot()
 
     def _stop(self) -> None:

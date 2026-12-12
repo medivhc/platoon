@@ -20,15 +20,9 @@ python3 --version        # 期望 3.11+；低于 3.11 就不要继续用它
 command -v python3.13 || command -v python3.12 || command -v python3.11
 ```
 
-<<<<<<< HEAD
 如果 `python3` 低于 3.11，`./install.sh` 会自动尝试 `python3.13` / `python3.12` /
 `python3.11`；都不可用时用 `--python` 或 `PLATOON_PYTHON` 指定实际路径。手动创建 venv 时，
 请直接用检测到的版本化命令（例如 `python3.12 -m venv .venv`）。用低版本创建 venv 后，
-=======
-如果 `python3` 低于 3.11，请用 `./install.sh --python python3.13` 指定检测到的
-`python3.13` / `python3.12` / `python3.11`（也可以先 `export PLATOON_PYTHON=python3.13`；
-已有旧版本创建的 `.venv` 时先 `rm -rf .venv`），或用 pyenv、uv 切换到 3.11+。用低版本创建 venv 后，
->>>>>>> p19-docs-iteration
 安装失败信息通常只会提示找不到 `setuptools` 或 pip 无法进行 editable 安装，不容易看出
 根因是解释器太旧。
 

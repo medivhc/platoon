@@ -11,7 +11,6 @@
 
 ## 5 分钟快速上手
 
-<<<<<<< HEAD
 需要 Python 3.11+。先确认 `python3 --version`；如果系统自带的 `python3` 更旧，`install.sh`
 会自动尝试 `python3.13` / `python3.12` / `python3.11`，也可以用 `--python` 或
 `PLATOON_PYTHON` 显式指定。在仓库根目录执行：
@@ -21,15 +20,6 @@
 # 默认 python3 低于 3.11 且版本化命令不在 PATH 时，改用：
 # ./install.sh --python python3.12
 # PLATOON_PYTHON=python3.12 ./install.sh
-=======
-需要 Python 3.11+。先确认 `python3 --version`；如果系统自带的 `python3` 更旧，用
-`./install.sh --python python3.13` 指定解释器（`python3.13` 可换成 `python3.12` /
-`python3.11`；已有旧版本创建的 `.venv` 时先 `rm -rf .venv`），或先激活一个 3.11+ 的虚拟环境。
-在仓库根目录执行：
-
-```bash
-./install.sh          # 创建 .venv、安装并跑 smoke；旧 python3 加 --python python3.13
->>>>>>> p19-docs-iteration
 source .venv/bin/activate
 ./scripts/demo.sh
 ```
@@ -56,15 +46,9 @@ PM + dev + qa 的示例组织跑完「人类下发目标 → 委派 → 交付 �
 除了交互式 CLI，W18 提供进程内 HTTP 渠道，外部系统可以直接触发任务：
 
 ```bash
-<<<<<<< HEAD
 # 默认只监听 127.0.0.1；--port 0 由系统分配端口
 PLATOON_API_TOKEN=secret platoon serve examples/demo/org.yaml \
   --script examples/demo/turns.yaml --port 8080 --json
-=======
-# 终端 1：设置令牌并启动；默认只监听 127.0.0.1，--port 0 由系统分配端口
-PLATOON_API_TOKEN=secret platoon serve examples/demo/org.yaml \
-  --script examples/demo/turns.yaml --port 8080
->>>>>>> p19-docs-iteration
 
 # 终端 2：除 /health 外，所有请求都带同一个令牌
 curl -s localhost:8080/health
@@ -88,7 +72,6 @@ curl -s -H "Authorization: Bearer secret" localhost:8080/usage
 
 ## 1.0 发布与验收
 
-<<<<<<< HEAD
 下面的构建与端到端验收命令需要开发依赖（`build`、`pytest` 等）。先执行
 `./install.sh --dev`，或在已激活的 venv 里补装：
 
@@ -98,13 +81,6 @@ curl -s -H "Authorization: Bearer secret" localhost:8080/usage
 ```
 
 ```bash
-=======
-以下命令需要开发依赖（`build`、测试工具等）。先执行 `./install.sh --dev` 并
-`source .venv/bin/activate`，或在已激活的虚拟环境中执行 `python -m pip install -e ".[dev]"`。
-
-```bash
-./install.sh --dev                # 一键安装（含开发依赖）并跑 init → turn → task → replay smoke
->>>>>>> p19-docs-iteration
 python tools/check_version.py     # 版本一致性：pyproject / __version__ / CHANGELOG
 python -m build                   # 生成 sdist 与 wheel
 python scripts/verify_release.py  # 全新 venv 安装 wheel 并跑通 run → replay
@@ -128,11 +104,7 @@ python scripts/rolling_upgrade.py status --root /srv/platoon --json  # 升级/�
 - [W18 真实干净环境安装](docs/acceptance/w18-install-real.md)：全新 venv、安装 smoke、HTTP 渠道与用量明细
 - [W53 CLI 功能点契约](docs/acceptance/w53-cli.md)：校验、运行、查询、人工操作、录制回放与退出码证据
 - [P15 发布检查单复验](docs/acceptance/p15-release-audit.md)：三 Python 版本、构建、干净安装与安装后 smoke 证据
-<<<<<<< HEAD
 - [P18 发布审计](docs/acceptance/p18-release-audit.md)：新基线安装 → CLI → 回放链路、README 可执行性与遗留 TODO 清点
-=======
-- [P19 文档迭代验收](docs/acceptance/p19-docs-iteration.md)：新用户路径断点、修复与复验证据
->>>>>>> p19-docs-iteration
 - [发布工程](docs/RELEASE.md)：版本校验、构建、一键安装、安装后 smoke 与一键验收
 - [P14 P3 阶段二错误恢复补强](docs/acceptance/p14-p3-loop.md)：录制版本/必需字段校验、错误注入与修复后回放证据
 - [P11 发布端到端验收](docs/acceptance/p11-release-e2e.md)：录制 → 回放 → 错误恢复的当前证据

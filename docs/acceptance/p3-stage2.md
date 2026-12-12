@@ -158,3 +158,44 @@ p17 合入后，issue #39 的实现与功能点用例均已在 `main` 上；本�
 | 类型 | `mypy` | `Success: no issues found in 38 source files` |
 | 可追溯性 | `python tools/check_trace.py` | `MVP 44/44` |
 | 构建 | `uv build` | sdist + wheel 成功 |
+
+## 9. P22 补测：CLI 回放旅程与错误恢复（2026-12-12）
+
+派工要求核对 `p3-phase2` / `p3-loop-e2e` / `p14-p3-loop` 已合入 `main` 后的剩余缺口，并补齐
+CLI 回放端到端与错误恢复用例。审计结论：三个分支的内容都已在 `main`，无需改 `src/`；缺口集中在
+“已安装 CLI 的人类操作回放”和“CLI 层的语义损坏恢复”证据不足。
+
+- 分支：`p22-p3phase2`
+- 基线：`main@98d5c11`（含 `p3-phase2` 的 `2101b73`、`p3-loop-e2e` 的 `1cf0580`，以及
+  `p14-p3-loop` 的等价提交 `9117321`）
+- 本次变更：只新增测试与验收文档，不修改实现和行为契约
+
+| # | 新增验收项 | 用例 | 期望 | 实际 |
+| --- | --- | --- | --- | --- |
+| 1 | 已安装 CLI：发布 + 停止位置回放 | `tests/acceptance/test_user_journey_pack.py::test_cli_replay_publish_and_stop_journey` | 录制含 `submit/publish/stop`，回放 `verified: true`，任务为 `cancelled` | 通过 |
+| 2 | 已安装 CLI：人工接管位置回放 | `test_cli_replay_takeover_journey` | 接管后打回 3 次仍成功，回放 `verified: true` 且打回次数一致 | 通过 |
+| 3 | CLI：版本缺失后修复同一文件 | `tests/cli/test_cli.py::test_replay_command_recovers_after_a_schema_error_is_repaired` | 先 `invalid_recording`，修复后 `verified: true` | 通过 |
+| 4 | CLI：模型调用元素损坏 | `test_replay_command_reports_a_malformed_model_call` | 退出码 2，`invalid_recording` 指出 `model_calls[0]`，无 traceback | 通过 |
+| 5 | CLI：人类操作越过录制终点 | `test_replay_command_reports_a_human_action_beyond_the_recording` | 退出码 2，`replay_diverged` 指出 `after_seq=999` | 通过 |
+| 6 | CLI：未知 `--task` | `test_replay_command_reports_an_unknown_task_selection` | 退出码 2，`unknown_task`，无 traceback | 通过 |
+
+当前门槛（`p22-p3phase2`，基线 `main@98d5c11`，Python 3.13.5）：
+
+| 门槛 | 命令 | 结果 |
+| --- | --- | --- |
+| 全量测试 | `.venv/bin/python -m pytest -q` | `249 passed, 4 skipped` |
+| P3 相关用例 | `pytest tests/acceptance/test_user_journey_pack.py tests/e2e/test_rec.py tests/e2e/test_agent.py tests/cli -q` | `96 passed` |
+| Lint | `ruff check .` | `All checks passed!` |
+| 格式 | `ruff format --check .` | `159 files already formatted` |
+| 类型 | `mypy` | `Success: no issues found in 39 source files` |
+| 可追溯性 | `python tools/check_trace.py` | `MVP 44/44` |
+| 版本一致 | `python tools/check_version.py` | `version: 1.0.0` |
+
+### 9.1 未补的缺口
+
+| 缺口 | 原因 | 后续 |
+| --- | --- | --- |
+| 工作区/工具外部副作用重放 | Q-08 仍开放；阶段二只承诺纯组织行为 | 保留为设计缺口，不在 P3 范围 |
+| 真实云模型运行期故障 | 仓库不绑定云模型，CI 无真实密钥 | 由 `ScriptedModel` 模拟；真实适配归 W-50 |
+| 文件不可读（EACCES）的 CLI 回放错误 | 当前验收环境为 root/容器，权限拒绝不可稳定构造 | 已覆盖文件不存在 `cli_error`；权限场景保留手工检查 |
+| Windows Ctrl-Break 下的回放中断 | 本轮在 Linux 执行，无法触发 Windows `SIGBREAK` | 由 W-40 平台用例与 Windows CI 矩阵覆盖，P3 不重复 |

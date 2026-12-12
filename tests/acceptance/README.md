@@ -25,6 +25,8 @@
 | 10 | 回放错误路径与修复 | 分叉录制、损坏 JSON、修复同一文件后重新回放 | `test_cli_replay_reports_diverged_and_invalid_then_recovers` |
 | 11 | Ctrl-C 导出 | 安装后的 `platoon run --export` + `SIGINT` | `test_cli_interrupt_exports_recording_and_exits_130` |
 | 12 | 启动前参数校验 | `platoon run --submit` 缺少 `--to`，不创建录制目录 | `test_cli_submit_without_to_fails_before_launch` |
+| 13 | CLI 回放发布与停止 | 安装后的 `platoon run` + `publish` / `stop` + 回放 | `test_cli_replay_publish_and_stop_journey` |
+| 14 | CLI 回放人工接管 | 安装后的 `platoon run` + 三次打回 + `takeover` + 回放 | `test_cli_replay_takeover_journey` |
 
 ## 运行
 
@@ -38,7 +40,7 @@ PLATOON_PENDING=xfail pytest tests/ -q   # CI 同款全量门槛
 
 ## 发布前检查
 
-- [ ] 十二条验收路径全部通过
+- [ ] 十四条验收路径全部通过
 - [ ] `README.md` 的「5 分钟快速上手」命令与 `scripts/` 实际行为一致
 - [ ] `examples/demo/run.json` 能被当前版本回放
 - [ ] `scripts/clean.sh` 不会误删源码、`.git` 或 `examples/`

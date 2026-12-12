@@ -265,6 +265,71 @@ def test_replay_command_reports_a_malformed_human_action(tmp_path: Path) -> None
     assert "Traceback" not in result.stderr
 
 
+@pytest.mark.feature("F-CLI-007")
+def test_replay_command_recovers_after_a_schema_error_is_repaired(tmp_path: Path) -> None:
+    """版本缺失是语义损坏而非分叉；修复同一文件后可恢复为正常回放。"""
+    recording = _exported_run(tmp_path)
+    valid = recording.read_text(encoding="utf-8")
+    data = json.loads(valid)
+    data.pop("version")
+    recording.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+
+    broken = _run(["replay", str(recording)], cwd=tmp_path)
+    assert broken.returncode == 2
+    assert "invalid_recording" in broken.stderr
+    assert "version" in broken.stderr
+    assert "Traceback" not in broken.stderr
+
+    recording.write_text(valid, encoding="utf-8")
+    repaired = _run(["replay", str(recording), "--json"], cwd=tmp_path)
+    assert repaired.returncode == 0, repaired.stderr
+    assert json.loads(repaired.stdout)["verified"] is True
+
+
+@pytest.mark.feature("F-CLI-007")
+def test_replay_command_reports_a_malformed_model_call(tmp_path: Path) -> None:
+    """模型调用元素字段损坏时指出 model_calls 下标，而不是降级成回放分叉。"""
+    recording = _exported_run(tmp_path)
+    data = json.loads(recording.read_text(encoding="utf-8"))
+    data["model_calls"][0]["observation"] = "not-an-object"
+    tampered = tmp_path / "bad-model-call.json"
+    tampered.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+
+    result = _run(["replay", str(tampered)], cwd=tmp_path)
+    assert result.returncode == 2
+    assert "invalid_recording" in result.stderr
+    assert "model_calls[0]" in result.stderr
+    assert "Traceback" not in result.stderr
+
+
+@pytest.mark.feature("F-CLI-007")
+def test_replay_command_reports_a_human_action_beyond_the_recording(tmp_path: Path) -> None:
+    """人类操作 after_seq 越过录制终点时立即报分叉，不等待回放超时。"""
+    recording = _exported_run(tmp_path)
+    data = json.loads(recording.read_text(encoding="utf-8"))
+    data.setdefault("human_actions", []).append({"action": "stop", "payload": {}, "after_seq": 999})
+    tampered = tmp_path / "beyond.json"
+    tampered.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+
+    result = _run(["replay", str(tampered)], cwd=tmp_path)
+    assert result.returncode == 2
+    assert "replay_diverged" in result.stderr
+    assert "after_seq=999" in result.stderr
+    assert "Traceback" not in result.stderr
+
+
+@pytest.mark.feature("F-CLI-009")
+def test_replay_command_reports_an_unknown_task_selection(tmp_path: Path) -> None:
+    """--task 指向不存在的任务时返回稳定契约错误，不影响已完成的回放校验。"""
+    recording = _exported_run(tmp_path)
+
+    result = _run(["replay", str(recording), "--task", "t404"], cwd=tmp_path)
+    assert result.returncode == 2
+    assert "unknown_task" in result.stderr
+    assert "t404" in result.stderr
+    assert "Traceback" not in result.stderr
+
+
 @pytest.mark.feature("F-CLI-008")
 def test_compare_command_reports_no_differences(tmp_path: Path) -> None:
     recording = _exported_run(tmp_path)

@@ -171,3 +171,27 @@
 - When 把同一文件恢复为原始内容后再次执行 `platoon replay`
 - Then 退出码为 0，输出 `verified: true`
 - And 不需要重启进程或清理临时目录
+
+### P3-CLI-06 已安装 CLI 回放人类操作位置
+
+- Given 用户通过已安装的 `platoon` 跑出包含发布与停止的录制
+- When 执行 `platoon replay <recording> --json`
+- Then 退出码为 0，输出 `verified: true`
+- And 发布与停止按录制中的 `after_seq` 注入，停止后的任务状态为 `cancelled`
+- Given 另一份录制在任务等待人工接管时执行了 `takeover ... continue`
+- When 执行 `platoon replay`
+- Then 回放结果与原运行一致，打回次数与最终任务状态都相同
+
+### P3-CLI-07 CLI 回放语义损坏与恢复
+
+- Given 一份缺少 `version` 或 `model_calls` 元素字段损坏的录制
+- When 执行 `platoon replay`
+- Then 退出码为 2，stderr 含 `invalid_recording` 并指出具体字段，且没有 traceback
+- When 把同一文件修复为原始内容后再次执行 `platoon replay`
+- Then 退出码为 0，输出 `verified: true`
+- Given 一份追加了 `after_seq` 越过录制终点的人类操作的录制
+- When 执行 `platoon replay`
+- Then 退出码为 2，stderr 含 `replay_diverged` 并指出越界的 `after_seq`
+- Given 用户用 `--task` 指定一个不存在的任务
+- When 回放已完成
+- Then 退出码为 2，stderr 含 `unknown_task`，且没有 traceback

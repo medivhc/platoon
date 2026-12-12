@@ -78,7 +78,7 @@ platoon run examples/tutorial/hello-org.yaml \
 | `--submit` | 启动后立即下发目标 |
 | `--acceptance` | 验收标准，原样保存在任务里 |
 | `--to` | 目标交给哪个角色，必须是已声明角色 |
-| `--wait` | 最多等待多少秒；默认等到终态 |
+| `--wait` | 最多等待多少秒；默认 5 秒，超时以退出码 3 返回当前快照 |
 | `--export` | 退出前导出录制 |
 | `--json` | 以 JSON 打印任务快照 |
 

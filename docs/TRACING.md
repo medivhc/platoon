@@ -36,7 +36,7 @@ api.configure_tracing(directory="./out/platoon", service="platoon")
 org = api.launch("org.yaml", model=model, record_dir="./recordings")
 # ...
 org.stop()
-api.shutdown_tracing()   # 发 lifecycle.stop，flush 并关闭
+api.shutdown_tracing()  # 发 lifecycle.stop，flush 并关闭
 ```
 
 `shutdown_tracing()` 可重复调用；也可以在退出前用 `api.flush_tracing()`

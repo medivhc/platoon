@@ -4,24 +4,26 @@
 把 L4 智驾中间件的工程方法引入多 agent 协作，让一群 agent 像一家靠谱的公司一样工作：分工明确、协作灵活、越做越好，出了问题有人兜底。
 
 > 状态：**1.0.0 已发布**。MVP 35 个功能点全部实现；CLI 提供运行、录制、确定性回放与回放对比；
-> 发布包包含单命令脚本、示例回放、用户视角验收、版本一致性检查与干净环境安装验证，以及
-> 请求限流、崩溃自动恢复、滚动升级与回滚工具。
-> 仓库按 spec-driven TDD 推进，当前 `148 passed, 1 skipped`，MVP 功能点覆盖 `35/35`。
+> 发布包包含一键安装、安装后 smoke、单命令脚本、示例回放、版本一致性检查与干净环境安装验证，
+> 以及请求限流、崩溃自动恢复、滚动升级与回滚工具。
+> 仓库按 spec-driven TDD 推进，当前 `155 passed, 1 skipped`，MVP 功能点覆盖 `35/35`。
 
 ## 5 分钟快速上手
 
 需要 Python 3.11+。在仓库根目录执行：
 
 ```bash
-python3 -m venv .venv
+./install.sh          # 创建 .venv、安装包、验证入口并跑 init → turn → task → replay smoke
 source .venv/bin/activate
-python -m pip install -e .
 ./scripts/demo.sh
 ```
 
-`demo.sh` 会用一个 PM + dev + qa 的示例组织跑完「人类下发目标 → 委派 → 交付 → 验收 → 交回
-人类」，导出录制后立即做确定性回放。预期根任务 `t1` 为 `succeeded`，回放输出
-`verified: true`。
+`install.sh` 会在临时目录校验组织声明、scripted 回合、根任务交付和确定性回放；`demo.sh` 会用一个
+PM + dev + qa 的示例组织跑完「人类下发目标 → 委派 → 交付 → 验收 → 交回人类」，导出录制后立即做
+确定性回放。预期根任务 `t1` 为 `succeeded`，回放输出 `verified: true`。
+
+只想手动安装时也可以执行 `python3 -m venv .venv`、`python -m pip install -e ".[dev]"`。
+完整安装选项见 [发布工程](docs/RELEASE.md)。
 
 其他单命令：
 
@@ -36,6 +38,7 @@ python -m pip install -e .
 ## 1.0 发布与验收
 
 ```bash
+./install.sh                      # 一键安装并跑 init → turn → task → replay smoke
 python tools/check_version.py     # 版本一致性：pyproject / __version__ / CHANGELOG
 python -m build                   # 生成 sdist 与 wheel
 python scripts/verify_release.py  # 全新 venv 安装 wheel 并跑通 run → replay
@@ -44,7 +47,8 @@ python scripts/rolling_upgrade.py status --root /srv/platoon --json  # 升级/�
 ```
 
 发布流程、版本升级步骤与检查清单见 [发布工程](docs/RELEASE.md) 与
-[v1.0 GA 发布检查清单](docs/release-checklist.md)；滚动升级用法见
+[v1.0 GA 发布检查清单](docs/release-checklist.md)；对外发布说明见
+[v1.0.0 release notes](docs/release-notes/v1.0.0.md)；滚动升级用法见
 [滚动升级与回滚](docs/ROLLING-UPGRADE.md)。
 
 ## 文档
@@ -53,7 +57,9 @@ python scripts/rolling_upgrade.py status --root /srv/platoon --json  # 升级/�
 - [5 分钟快速上手](docs/QUICKSTART.md)：安装、单命令 demo、回放、取消与清理
 - [tracekit 接入与埋点](docs/TRACING.md)：开启 NDJSON 事件、pipeline/派工/验收事件与查询命令
 - [变更日志](CHANGELOG.md)：1.0.0 的对外变更、发布与已知边界
-- [发布工程](docs/RELEASE.md)：版本校验、构建、干净安装与一键验收
+- [v1.0.0 发布说明](docs/release-notes/v1.0.0.md)：亮点、一键安装、smoke、升级与已知边界
+- [W17 v1.0.0 发布验收](docs/acceptance/w17-release.md)：tag、构建、安装、smoke 与质量门槛证据
+- [发布工程](docs/RELEASE.md)：版本校验、构建、一键安装、安装后 smoke 与一键验收
 - [P11 发布端到端验收](docs/acceptance/p11-release-e2e.md)：录制 → 回放 → 错误恢复的当前证据
 - [P11 多 Python 矩阵](docs/acceptance/p11-python-matrix.md)：3.11 / 3.12 / 3.13 测试结果
 - [P9 发布启动包验收](docs/acceptance/p9-launch-pack.md)：单命令脚本、示例回放与用户路径验收结果

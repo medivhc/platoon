@@ -43,6 +43,8 @@ jobs:
         run: python -m build
       - name: 干净 venv 安装验证
         run: python scripts/verify_release.py
+      - name: 一键安装与安装后 smoke
+        run: ./install.sh --venv "$RUNNER_TEMP/platoon-venv" --report "$RUNNER_TEMP/w17-install-smoke.md" --json
       - name: 端到端发布验收
         run: python scripts/e2e_release.py --report /tmp/p11-release-e2e.md --json
 

@@ -4,6 +4,10 @@
 > 验收分支：`p12-ga-hardening`（基于 `p11-release-e2e`，不修改 `main`）
 > 验收环境：Linux 5.15，Python 3.12.11（另测 3.11.13 / 3.13.5），`pip install -e ".[dev]"`
 > 结论：**通过**。本清单中的命令均在本分支真实执行，结果如下。
+>
+> 后续 W17 发布分支在本清单基础上补充了一键安装、安装后 `init → turn → task → replay` smoke 与
+> `v1.0.0` tag，最新证据见 [`docs/acceptance/w17-release.md`](acceptance/w17-release.md)；本清单
+> 保留 p12 GA 时点的测试数量。
 
 ## 1. 质量门槛
 

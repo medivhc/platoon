@@ -31,14 +31,30 @@ python3 --version
 在仓库根目录执行：
 
 ```bash
-python3 -m venv .venv
+./install.sh
 source .venv/bin/activate          # Windows PowerShell: .venv\Scripts\Activate.ps1
+```
+
+`install.sh` 会创建 `.venv`、用 pip 安装、验证 `platoon` 与 `python -m platoon` 入口，并跑一次
+安装后 smoke：`init → turn → task → replay`。常用变体：
+
+```bash
+./install.sh --dev                 # 可编辑安装 + pytest / ruff / mypy
+./install.sh --no-smoke            # 只安装
+./install.sh --wheel dist/platoon-1.0.0-py3-none-any.whl
+```
+
+也可以手动安装：
+
+```bash
+python3 -m venv .venv
+source .venv/bin/activate
 python -m pip install --upgrade pip
 python -m pip install -e ".[dev]"
 ```
 
 - `-e` 是可编辑安装：修改 `src/platoon/` 后立即生效，不需要重新安装。
-- `[dev]` 会一并安装 `pytest`、`ruff`、`mypy` 等开发工具；只运行不发开时用
+- `[dev]` 会一并安装 `pytest`、`ruff`、`mypy` 等开发工具；只运行时用
   `python -m pip install -e .` 即可。
 - 如果系统 Python 受 PEP 668 保护并提示 `externally-managed-environment`，说明你正在往系统
   Python 里装包；先激活虚拟环境再执行，不要加 `--break-system-packages`。
@@ -123,6 +139,7 @@ PYTHONPATH=src python3 -m platoon validate examples/demo/org.yaml
 ## 6. 安装检查清单
 
 - [ ] `python3 --version` 为 3.11+
+- [ ] `./install.sh` 成功，安装后 smoke 四个阶段全部通过
 - [ ] `platoon --version` 输出版本号
 - [ ] `platoon validate examples/demo/org.yaml` 成功
 - [ ] `./scripts/demo.sh` 退出码为 0，回放显示 `verified: true`

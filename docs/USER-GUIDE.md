@@ -2,7 +2,7 @@
 
 本指南面向第一次使用 Platoon 的开发者，说明如何安装、启动、下发任务、定义组织，以及当前版本实际能做什么、还不能做什么。只想先跑起来，直接看[5 分钟快速上手](QUICKSTART.md)；想按步骤学习，看[新手教程](tutorial/README.md)。
 
-> 重要：本文只描述**当前代码的真实行为**。MVP 的 32 个功能点已全部实现并有测试覆盖；阶段二补齐了 CLI 回放、回放一致性校验和运行期错误恢复；阶段三补上回放对比（`platoon compare`）；阶段四补上发布脚本、示例回放与用户视角验收；1.0 统一版本与发布元数据，提供 CHANGELOG、版本一致性检查、sdist/wheel 构建、干净环境安装验证与一键端到端验收，流程见[发布工程](RELEASE.md)。真实模型适配器、Zenoh 通信层等面向完整产品的能力列在[第 10 节](#10-当前能力边界)。
+> 重要：本文只描述**当前代码的真实行为**。MVP 的 35 个功能点已全部实现并有测试覆盖；阶段二补齐了 CLI 回放、回放一致性校验和运行期错误恢复；阶段三补上回放对比（`platoon compare`）；阶段四补上发布脚本、示例回放与用户视角验收；1.0 统一版本与发布元数据，提供一键安装、安装后 smoke、CHANGELOG、release notes、版本一致性检查、sdist/wheel 构建、干净环境安装验证与一键端到端验收，流程见[发布工程](RELEASE.md)。真实模型适配器、Zenoh 通信层等面向完整产品的能力列在[第 10 节](#10-当前能力边界)。
 
 ---
 
@@ -39,14 +39,23 @@ source .venv/bin/activate
 
 ## 3. 安装
 
-在仓库根目录执行：
+在仓库根目录执行一键安装：
 
 ```bash
-pip install -e ".[dev]"
+./install.sh
+source .venv/bin/activate
+```
+
+脚本会创建 `.venv`、用 pip 安装、验证控制台与模块入口，并跑一次安装后 smoke：
+`init → turn → task → replay`。需要开发依赖时：
+
+```bash
+./install.sh --dev
 pre-commit install        # 可选：提交前自动跑 lint、类型检查、可追溯性检查
 ```
 
-`-e`（可编辑安装）让 `src/platoon` 的改动立即生效；`[dev]` 一并安装测试与 lint 工具。
+`--dev` 对仓库做可编辑安装，让 `src/platoon` 的改动立即生效，并安装测试与 lint 工具。也可以手动
+执行 `pip install -e ".[dev]"`。
 
 验证安装：
 
@@ -70,8 +79,8 @@ python tools/check_trace.py              # 可追溯性：每个 [MVP] 功能点
 在当前分支上的预期结果（与本指南编写时一致）：
 
 ```text
-148 passed, 1 skipped                   # 不设置 PLATOON_PENDING
-148 passed, 1 skipped                   # PLATOON_PENDING=xfail
+155 passed, 1 skipped                   # 不设置 PLATOON_PENDING
+155 passed, 1 skipped                   # PLATOON_PENDING=xfail
 功能点 67 个，其中 MVP 35 个；已有测试覆盖的 MVP：35/35
 ```
 
@@ -486,7 +495,7 @@ python tools/check_trace.py      # 确认你引用的功能点 ID 真实存在
 ## 10. 当前能力边界
 
 下表是 1.0.0 发布包的真实状态。完整测试全绿：
-**148 passed / 1 skipped**（不设置 `PLATOON_PENDING` 也全绿，没有 xfailed）。
+**155 passed / 1 skipped**（不设置 `PLATOON_PENDING` 也全绿，没有 xfailed）。
 
 ### 已实现
 

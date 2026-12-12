@@ -3,7 +3,7 @@
 > 分支：`w28-journey-hardening`
 > 基线：`main@8f94279`（P27 完整用户旅程已合入）
 > 环境：Python 3.13.5，Linux
-> 结论：**通过**（全量 `277 passed, 4 skipped`）
+> 结论：**通过**（全量 `278 passed, 4 skipped`）
 
 ## 背景
 
@@ -45,7 +45,7 @@ P27 的安装 → 组织 → 下发 → 审批/返工 → 回放旅程已经跑�
   用户可以直接核对回放覆盖了多少证据。
 - P27 旅程脚本同步断言这三个计数，避免只检查 `verified`。
 
-## 回归测试（新增 8 条）
+## 回归测试（新增 9 条）
 
 | 用例 | 覆盖 |
 | --- | --- |
@@ -58,14 +58,15 @@ P27 的安装 → 组织 → 下发 → 审批/返工 → 回放旅程已经跑�
 | `tests/e2e/test_rec.py::test_F_REC_002_m_replay_records_the_same_messages` | 回放导出的消息与任务事件逐条一致 |
 | `tests/e2e/test_rec.py::test_F_REC_002_n_replay_reports_a_message_divergence` | 消息内容被篡改时回放报分叉 |
 | `tests/e2e/test_sup.py::test_F_SUP_003_e_org_lists_the_tasks_waiting_for_approval` | `Org.approvals()` 只返回待审批任务且返回深拷贝 |
+| `tests/harness_selftest/test_workspace.py::test_workspace_manager_retries_a_transient_worktree_add_failure` | 并行 `git worktree add` 读到半成品元数据时重试并最终成功 |
 
-> 表格含一条增强断言，净新增用例数仍为 8。
+> 表格含一条增强断言，净新增用例数为 9。
 
 ## 验收证据
 
 ```text
 $ .venv/bin/python -m pytest -q
-277 passed, 4 skipped in 26.40s
+278 passed, 4 skipped in 24.81s
 ```
 
 跳过项保持 P27 基线不变：3 条 Windows/PowerShell 专用用例，以及
@@ -81,6 +82,38 @@ $ ./install.sh --venv /tmp/p28-venv --reuse --no-smoke --json
 ==> 复用已安装的 venv（跳过 pip 安装）
 {"ok":true,"version":"1.0.0","venv":"/tmp/p28-venv","smoke":false,"reuse":true}
 ```
+
+## 协调者复验与竞态加固（2026-12-13）
+
+协调者并行验收时报告本分支 `271 passed, 6 failed`（含
+`tests/cli/test_http_api.py::test_F_COMM_004_unknown_route_is_404`）。在隔离的干净
+clone / venv 中无法复现：
+
+| 验证 | 命令 | 结果 |
+| --- | --- | --- |
+| 干净 clone + 新建 venv（Python 3.13.5） | `uv venv && uv pip install -e '.[dev]' && PLATOON_PENDING=xfail pytest tests/ -q` | `278 passed, 4 skipped` |
+| Python 3.11 | `UV_PROJECT_ENVIRONMENT=/tmp/... uv run --extra dev -p 3.11 python -m pytest tests/ -q` | `278 passed, 4 skipped` |
+| 连续复跑 | 同一命令连续 20 次 | 19 次全绿；1 次在宿主机磁盘/交换空间接近耗尽时出现大量 fixture error，释放空间后未再出现 |
+| 非 root 用户 | `su appen -c '... python -m pytest tests/ -q'` | `278 passed, 4 skipped` |
+| HTTP 子集 | `pytest tests/cli/test_http_api.py -q` | `4 passed` |
+
+失败报告与共享工作区的并发切换吻合：协调者用于验收的 clone 在 03:05-03:09 之间被
+w28 与 w81 两个分支反复 checkout（同秒内出现两次 checkout），`src/`、`build/` 与
+egg-info 会在测试运行期间被改写；`platoon serve` 子进程在 import 阶段读到半切换的
+源码时，4 个共享 `server` fixture 的 HTTP 用例会一起失败。隔离工作树中同一用例稳定
+通过，因此没有修改 HTTP 行为。
+
+复验过程中另捕获到一个真实的 git 竞态：一个组织按角色并行 `git worktree add` 时，
+偶尔会读到另一个 worktree 尚未写完的 `commondir`：
+
+```text
+RuntimeError: git worktree add --detach ... 失败：无法读取 .git/worktrees/mvp-dev/commondir：成功
+```
+
+`WorkspaceManager` 现在对 `worktree add` 做最多 3 次重试：失败后先移除半成品路径并
+`git worktree prune`，再退避重试；仍失败才把最后一次错误抛出。新增回归测试
+`tests/harness_selftest/test_workspace.py::test_workspace_manager_retries_a_transient_worktree_add_failure`
+注入第一次失败，确认两个角色最终都创建成功。
 
 ## 剩余缺口
 

@@ -62,9 +62,10 @@
   与回合脚本，完成校验、下发、PM 打回/返工/验收、导出与确定性回放；`tests/acceptance/`
   用真实子进程守护同一旅程。报告写入
   [`docs/acceptance/p27-user-journey.md`](docs/acceptance/p27-user-journey.md)。
-- P28 用户旅程硬化新增 8 条回归测试：`--reuse` 安装复跑与缺 venv 报错、等待审批提示与
+- P28 用户旅程硬化新增 9 条回归测试：`--reuse` 安装复跑与缺 venv 报错、等待审批提示与
   `approvals` 命令、`Org.approvals()` 快照、回放消息一致性与消息篡改分叉、CLI 回放计数。
-  全量结果为 `277 passed, 4 skipped`，见
+  并行创建 worktree 时 git 偶尔读到半成品 `commondir`，`WorkspaceManager` 现在会清理
+  半成品并重试；全量结果为 `278 passed, 4 skipped`，见
   [`docs/acceptance/p28-journey-hardening.md`](docs/acceptance/p28-journey-hardening.md)。
 
 ### 文档

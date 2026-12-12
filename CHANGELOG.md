@@ -30,6 +30,12 @@
 
 ### 测试
 
+- W-73 稳定性复测：在 v1.0 代码上连续运行全套用例 20 次（独立 basetemp / JUnit XML /
+  `PYTHONHASHSEED`），结果一致；复测同时复现并定位了 `compare()` 的偶发竞态（产品侧，
+  已记录在报告里待单独修复）。`tools/check_stability.py` 现在默认沿用
+  `PLATOON_PENDING=xfail`，能识别“JUnit 全绿但进程非零退出”，并在报告中记录代码版本、
+  平台、时间缩放、最慢用例和失败运行输出。见
+  [`docs/acceptance/w73-testinfra-retest.md`](docs/acceptance/w73-testinfra-retest.md)。
 - 新增三条真实用户旅程验收：`./install.sh` 安装 → 启动 → 执行 scripted 回合 → 取消 → 回放、
   HTTP 渠道提交与查询、CLI 预算与用量明细。用例只通过安装后的 `platoon` 子进程工作，
   任何一条失败都会让测试套件变红。

@@ -7,6 +7,10 @@
 
 ### 新增
 
+- 安装复跑（P28）：`./install.sh --reuse` 复用已安装的 `.venv`，跳过 pip 与系统 Python 版本检查；
+  适合离线、CI 缓存和重复验收。安装失败时统一给出可操作的重试提示。
+- 审批可发现性（P28）：`Org.approvals()` 与交互式 `approvals` 命令列出 `awaiting_human` 任务；
+  `run --submit` 等待超时且有人工审批阻塞时向 stderr 输出 `approval_required` 与接管命令。
 - 跨平台支持（W-40）：Windows/PowerShell 与 Android/Termux 节点。新增 `install.ps1`、
   `scripts/*.ps1`、`scripts/check.sh|ps1` 与 [`docs/PLATFORMS.md`](docs/PLATFORMS.md)；
   工作区测试命令支持 `workspace.shell` 平台分支；CI 增加 Windows 与 Termux arm64 矩阵。
@@ -26,6 +30,11 @@
 
 ### 修复
 
+- 回放补齐消息层校验（P28）：回放期间同样记录 agent 消息，并与录制逐条比对；消息缺失、
+  顺序或内容被篡改都会以 `replay_diverged` 失败，而不是只看任务终态就判定 `verified`。
+  `platoon replay --json` 增加 `message_count` / `task_event_count` / `human_action_count`。
+- 安装失败不再只留下底层 pip/venv 报错（P28）：`ERR` trap 统一补充“检查网络、Python 3.11+
+  与 pip 后可重试”的提示；`--reuse` 缺少 venv 时直接指出先安装或去掉参数。
 - 录制读取不再把缺失的 `version` 静默当作当前版本；版本缺失、类型错误或未来版本都以
   `invalid_recording` 拒绝。
 - `messages` / `task_events` / `model_calls` 成为显式必需列表；消息字段、模型调用的
@@ -53,6 +62,10 @@
   与回合脚本，完成校验、下发、PM 打回/返工/验收、导出与确定性回放；`tests/acceptance/`
   用真实子进程守护同一旅程。报告写入
   [`docs/acceptance/p27-user-journey.md`](docs/acceptance/p27-user-journey.md)。
+- P28 用户旅程硬化新增 8 条回归测试：`--reuse` 安装复跑与缺 venv 报错、等待审批提示与
+  `approvals` 命令、`Org.approvals()` 快照、回放消息一致性与消息篡改分叉、CLI 回放计数。
+  全量结果为 `277 passed, 4 skipped`，见
+  [`docs/acceptance/p28-journey-hardening.md`](docs/acceptance/p28-journey-hardening.md)。
 
 ### 文档
 

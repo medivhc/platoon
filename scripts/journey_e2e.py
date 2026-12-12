@@ -298,17 +298,26 @@ def _replay(
         summary = _last_json(result.stdout)
     except ValueError:
         summary = {}
+    recorded = json.loads(recording.read_text(encoding="utf-8"))
+    expected_messages = len(recorded.get("messages", []))
+    expected_events = len(recorded.get("task_events", []))
+    expected_actions = len(recorded.get("human_actions", []))
     tasks = summary.get("tasks", {})
     ok = (
         result.returncode == 0
         and summary.get("verified") is True
+        and summary.get("message_count") == expected_messages
+        and summary.get("task_event_count") == expected_events
+        and summary.get("human_action_count") == expected_actions
         and tasks.get("t1", {}).get("state") == "succeeded"
         and tasks.get("t2", {}).get("state") == "succeeded"
         and tasks.get("t2", {}).get("rejections") == 1
         and tasks.get("t2", {}).get("result") == {"artifact": EXPECTED_ARTIFACT}
     )
     detail = (
-        f"verified={summary.get('verified')}；model_calls={summary.get('model_calls')}；t1/t2 均为 succeeded"
+        f"verified={summary.get('verified')}；model_calls={summary.get('model_calls')}；"
+        f"messages={summary.get('message_count')}/{expected_messages}；"
+        f"events={summary.get('task_event_count')}/{expected_events}；t1/t2 均为 succeeded"
         if ok
         else _output(result)
     )
@@ -392,7 +401,10 @@ def _render(
         f"model_calls=`{recording.get('model_calls')}`"
     )
     human_actions = [action.get("action") for action in recording.get("human_actions", [])]
-    replay_evidence = f"`verified={replay.get('verified')}`，model_calls=`{replay.get('model_calls')}`"
+    replay_evidence = (
+        f"`verified={replay.get('verified')}`，model_calls=`{replay.get('model_calls')}`，"
+        f"messages=`{replay.get('message_count')}`，events=`{replay.get('task_event_count')}`"
+    )
     replay_t2 = replay_tasks.get("t2", {})
     replay_tasks_evidence = (
         f"`t1={replay_tasks.get('t1', {}).get('state')}`，t2=`{replay_t2.get('state')}`，"

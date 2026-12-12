@@ -184,7 +184,9 @@ def _cmd_run(args: argparse.Namespace) -> int:
             task_id = org.submit(args.submit, args.acceptance, args.to)
             wait_seconds = 5.0 if args.wait is None else args.wait
             states = set(args.wait_states or _TERMINAL)
-            if wait_seconds > 0 and not _wait_for_state(org, task_id, states, wait_seconds):
+            if wait_seconds > 0 and not _wait_for_state(
+                org, task_id, states, wait_seconds, announce_approval=True
+            ):
                 _export_if_requested(org, args)
                 _emit(org.task(task_id), args.json)
                 _print_error("timeout", f"任务 {task_id} 未在 {wait_seconds}s 内进入 {sorted(states)}")
@@ -259,6 +261,9 @@ def _cmd_replay(args: argparse.Namespace) -> int:
                 "org": org.spec.name,
                 "verified": True,
                 "model_calls": len(recorded["model_calls"]),
+                "message_count": len(recorded["messages"]),
+                "task_event_count": len(recorded["task_events"]),
+                "human_action_count": len(recorded["human_actions"]),
                 "tasks": selected,
             },
             args.json,
@@ -304,12 +309,31 @@ def _export_if_requested(org: Org, args: argparse.Namespace) -> None:
     print(f"recording: {path}", file=sys.stderr)
 
 
-def _wait_for_state(org: Org, task_id: str, states: set[str], timeout: float) -> bool:
+def _wait_for_state(
+    org: Org,
+    task_id: str,
+    states: set[str],
+    timeout: float,
+    *,
+    announce_approval: bool = False,
+) -> bool:
     deadline = time.monotonic() + timeout
+    announced = False
     while time.monotonic() < deadline:
         task = org.task(task_id)
         if task["state"] in states:
             return True
+        if announce_approval and not announced and "awaiting_human" not in states:
+            waiting = org.approvals()
+            if waiting:
+                first = waiting[0]
+                print(
+                    f"approval_required: 任务 {first['id']} 正在等待人工审批；"
+                    "在交互式 shell 中运行 approvals 查看，"
+                    f"再用 takeover {first['id']} continue|deliver|cancel。",
+                    file=sys.stderr,
+                )
+                announced = True
         time.sleep(0.02)
     return org.task(task_id)["state"] in states
 
@@ -356,7 +380,9 @@ def _dispatch(org: Org, line: str, *, as_json: bool) -> bool:
         if command == "help":
             print(_HELP)
             return True
-        if command == "agents":
+        if command == "approvals":
+            _emit(org.approvals(), as_json)
+        elif command == "agents":
             _emit(org.agents(), as_json)
         elif command == "tree":
             _emit(org.tree(), as_json)
@@ -507,6 +533,7 @@ _HELP = """\
   usage [agent]              查询预算与用量明细
   supervisor                 监督状态
   violations <agent>         违规次数
+  approvals                  等待人工接管的任务
   export <path>              导出录制
   recording <path>           读取录制摘要
   stop / quit                停止组织并退出

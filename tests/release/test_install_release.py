@@ -43,12 +43,66 @@ def test_install_script_is_executable_and_wires_venv_pip_entry_and_smoke() -> No
         "platoon --version",
         "scripts/smoke_e2e.py",
         "--no-smoke",
+        "--reuse",
         "--wheel",
+        "trap _on_error ERR",
     ):
         assert fragment in text, f"install.sh 缺少关键步骤：{fragment}"
 
     syntax = _run(["bash", "-n", str(INSTALL)])
     assert syntax.returncode == 0, syntax.stderr
+
+
+def _last_json(text: str) -> dict[str, object]:
+    lines = [line for line in text.splitlines() if line.strip()]
+    assert lines, "安装脚本没有输出 JSON"
+    return json.loads(lines[-1])
+
+
+@pytest.mark.skipif(
+    os.name == "nt",
+    reason="复用 POSIX install.sh 创建的 venv；Windows 使用 install.ps1",
+)
+def test_install_script_reuses_an_existing_venv_without_reinstalling(tmp_path: Path) -> None:
+    """首次安装后，``--reuse`` 跳过 pip、不再要求系统 Python，入口仍可直接使用。"""
+    venv = tmp_path / "venv"
+    first = _run(
+        [str(INSTALL), "--venv", str(venv), "--python", sys.executable, "--no-smoke", "--json"],
+        timeout=300,
+    )
+    assert first.returncode == 0, _last_json(first.stdout) if first.stdout else first.stderr
+    assert _last_json(first.stdout)["reuse"] is False
+
+    second = _run(
+        [str(INSTALL), "--venv", str(venv), "--reuse", "--no-smoke", "--json"],
+        timeout=120,
+    )
+    assert second.returncode == 0, second.stderr
+    summary = _last_json(second.stdout)
+    assert summary["ok"] is True
+    assert summary["reuse"] is True
+    assert "跳过 pip 安装" in second.stderr
+
+    version = _run([str(venv / "bin" / "platoon"), "--version"])
+    assert version.returncode == 0, version.stderr
+    assert version.stdout.strip() == "platoon 1.0.0"
+
+
+@pytest.mark.skipif(
+    os.name == "nt",
+    reason="检查 POSIX install.sh 的错误提示；Windows 使用 install.ps1",
+)
+def test_install_script_reuse_without_a_venv_fails_with_an_actionable_message(tmp_path: Path) -> None:
+    """``--reuse`` 找不到已安装 venv 时退出码非 0，并提示先安装或去掉参数。"""
+    missing = tmp_path / "missing"
+    result = _run(
+        [str(INSTALL), "--venv", str(missing), "--reuse", "--no-smoke", "--json"],
+        timeout=120,
+    )
+    assert result.returncode != 0
+    assert "无法复用 venv" in result.stderr
+    assert "--reuse" in result.stderr
+    assert "Traceback" not in result.stderr
 
 
 def test_release_notes_cover_install_highlights_and_boundaries() -> None:

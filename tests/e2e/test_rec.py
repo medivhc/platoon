@@ -211,6 +211,41 @@ def test_F_REC_002_f_replay_reports_the_first_divergence(api, launch, model, tmp
 
 
 @pytest.mark.feature("F-REC-002")
+def test_F_REC_002_m_replay_records_the_same_messages(api, launch, model, tmp_path):
+    """回放期间也记录消息，导出的录制与原录制逐条一致，不漏掉消息层证据。"""
+    org = launch()
+    _full_loop(org, model)
+    path = org.export_recording(tmp_path / "run.rec")
+    recorded = api.load_recording(path)
+
+    replayed = api.replay(path, model=ScriptedModel())
+    try:
+        replayed_path = replayed.export_recording(tmp_path / "replayed.rec")
+        replayed_rec = api.load_recording(replayed_path)
+        assert replayed_rec["messages"] == recorded["messages"]
+        assert replayed_rec["messages"], "回放录制里没有消息"
+        assert replayed_rec["task_events"] == recorded["task_events"]
+    finally:
+        stop_org(replayed)
+
+
+@pytest.mark.feature("F-REC-002")
+def test_F_REC_002_n_replay_reports_a_message_divergence(api, launch, model, tmp_path):
+    """录制中的消息被篡改时回放报 messages 分叉，不能只看任务终态就判定一致。"""
+    org = launch()
+    _full_loop(org, model)
+    path = org.export_recording(tmp_path / "run.rec")
+
+    data = json.loads(path.read_text(encoding="utf-8"))
+    data["messages"][0]["event"] = "tampered_event"
+    tampered = tmp_path / "tampered-message.rec"
+    tampered.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+
+    err = expect_error(lambda: api.replay(tampered, model=ScriptedModel()), ERR_REPLAY_DIVERGED)
+    assert "messages" in str(err.reason)
+
+
+@pytest.mark.feature("F-REC-002")
 def test_F_REC_002_h_replay_reproduces_a_publish(api, launch, model, tmp_path):
     """人类发布发生在录制的输入边界，回放后消息投递与操作位置一致。"""
     model.script("pm", turn("delegate", to="dev", goal="写代码", acceptance="能跑"), WAIT)

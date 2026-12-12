@@ -42,6 +42,34 @@ dev:
   - {action: deliver, status: success, artifact: login.py}
 """
 
+APPROVAL_SPEC = """\
+org: cli-approval
+roles:
+  pm:
+    reports_to: null
+    budget: 10000
+    model: scripted
+  dev:
+    reports_to: pm
+    budget: 10000
+    model: scripted
+supervision:
+  max_rejections: 1
+"""
+
+APPROVAL_TURNS = """\
+pm:
+  - {action: delegate, to: dev, goal: 写代码, acceptance: 能跑}
+  - {action: wait}
+  - {action: reject, reason: 第一次不接受}
+  - {action: wait}
+  - {action: reject, reason: 第二次不接受}
+  - {action: wait}
+dev:
+  - {action: deliver, status: success, artifact: login-v1.py}
+  - {action: deliver, status: success, artifact: login-v2.py}
+"""
+
 
 def _run(args: list[str], *, cwd: Path, input_text: str | None = None) -> subprocess.CompletedProcess[str]:
     env = os.environ.copy()
@@ -143,6 +171,57 @@ def test_run_submits_a_task_and_queries_the_result(tmp_path: Path) -> None:
     assert data["model_calls"]
 
 
+@pytest.mark.feature("F-CLI-003")
+def test_run_announces_when_a_task_needs_human_approval(tmp_path: Path) -> None:
+    """等待超时时明确提示审批阻塞与后续动作，而不是只报一个裸 timeout。"""
+    spec = _write(tmp_path / "approval.yaml", APPROVAL_SPEC)
+    script = _write(tmp_path / "approval-turns.yaml", APPROVAL_TURNS)
+
+    result = _run(
+        [
+            "run",
+            str(spec),
+            "--script",
+            str(script),
+            "--record-dir",
+            str(tmp_path / "recordings"),
+            "--submit",
+            "交付登录功能",
+            "--to",
+            "pm",
+            "--wait",
+            "1",
+            "--wait-state",
+            "succeeded",
+            "--json",
+        ],
+        cwd=tmp_path,
+    )
+
+    assert result.returncode == 3, result.stderr
+    assert "timeout" in result.stderr
+    assert "approval_required" in result.stderr
+    assert "t2" in result.stderr
+    assert "approvals" in result.stderr
+    assert "takeover t2 continue|deliver|cancel" in result.stderr
+    task = json.loads(result.stdout)
+    assert task["state"] == "running"
+    assert task["children"] == ["t2"]
+
+
+@pytest.mark.feature("F-SUP-003")
+def test_approvals_command_emits_waiting_tasks(capsys: pytest.CaptureFixture[str]) -> None:
+    """交互式 shell 的 approvals 命令直接列出等待人工接管的任务。"""
+
+    class _StubOrg:
+        def approvals(self) -> list[dict[str, Any]]:
+            return [{"id": "t2", "state": "awaiting_human", "rejections": 3}]
+
+    assert cli._dispatch(_StubOrg(), "approvals", as_json=True) is True  # type: ignore[arg-type]
+    emitted = json.loads(capsys.readouterr().out)
+    assert emitted == [{"id": "t2", "state": "awaiting_human", "rejections": 3}]
+
+
 @pytest.mark.feature("F-CLI-002")
 @pytest.mark.feature("F-CLI-004")
 def test_run_reads_commands_from_stdin(tmp_path: Path) -> None:
@@ -207,6 +286,10 @@ def test_replay_command_reproduces_an_exported_run(tmp_path: Path) -> None:
     assert summary["org"] == "cli-demo"
     assert summary["tasks"]
     assert {task["state"] for task in summary["tasks"].values()} == {"succeeded"}
+    recorded = json.loads(recording.read_text(encoding="utf-8"))
+    assert summary["message_count"] == len(recorded["messages"])
+    assert summary["task_event_count"] == len(recorded["task_events"])
+    assert summary["human_action_count"] == len(recorded["human_actions"])
 
     selected = _run(["replay", str(recording), "--task", "t1", "--json"], cwd=tmp_path)
     assert selected.returncode == 0, selected.stderr
@@ -225,6 +308,22 @@ def test_replay_command_reports_a_diverged_recording(tmp_path: Path) -> None:
     assert result.returncode == 2
     assert "replay_diverged" in result.stderr
     assert "task_events" in result.stderr
+
+
+@pytest.mark.feature("F-CLI-007")
+def test_replay_command_reports_a_message_divergence(tmp_path: Path) -> None:
+    """消息被裁剪或篡改时回放必须报分叉，而不是静默漏掉这层证据。"""
+    recording = _exported_run(tmp_path)
+    data = json.loads(recording.read_text(encoding="utf-8"))
+    data["messages"].pop()
+    tampered = tmp_path / "tampered-message.json"
+    tampered.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+
+    result = _run(["replay", str(tampered)], cwd=tmp_path)
+    assert result.returncode == 2
+    assert "replay_diverged" in result.stderr
+    assert "messages" in result.stderr
+    assert "Traceback" not in result.stderr
 
 
 @pytest.mark.feature("F-CLI-007")

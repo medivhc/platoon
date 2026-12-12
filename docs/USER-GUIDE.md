@@ -79,8 +79,8 @@ python tools/check_trace.py              # 可追溯性：每个 [MVP] 功能点
 在当前分支上的预期结果（与本指南编写时一致）：
 
 ```text
-269 passed, 4 skipped                   # 不设置 PLATOON_PENDING
-269 passed, 4 skipped                   # PLATOON_PENDING=xfail
+277 passed, 4 skipped                   # 不设置 PLATOON_PENDING
+277 passed, 4 skipped                   # PLATOON_PENDING=xfail
 功能点 78 个，其中 MVP 44 个；已有测试覆盖的 MVP：44/44
 ```
 
@@ -226,6 +226,7 @@ finally:
 | `stop()` | 可用 | 幂等；取消所有未结束任务并把 agent 置为 `exited` |
 | `supervisor()` | 可用 | 返回 `{state, reason, task, events}` |
 | `takeover(task_id, decision, payload)` | 可用 | 对 `awaiting_human` 任务执行 `continue` / `deliver` / `cancel` |
+| `approvals()` | 可用 | 返回所有等待人工接管的任务快照，按任务创建顺序排列 |
 | `violations(agent)` | 可用 | 返回违规次数 |
 | `export_recording(path)` | 可用 | 在调度线程上取一致视图并导出 JSON 录制 |
 | `tasks_snapshot()` | 额外 | 返回全部任务快照，CLI 的 `tasks` 命令使用 |
@@ -289,17 +290,22 @@ usage pm
   [`specs/cli-scenarios.md`](specs/cli-scenarios.md)。
 - `--script`：给 `scripted` 角色预排回合的 YAML/JSON，格式是 `角色名: [回合, ...]`；不提供时所有角色保持 `wait`。
 - `--submit` 需要配合 `--to`；参数错误会在启动组织之前失败，不会留下录制目录或工作副本。
-- `--wait` 是等待秒数（默认 5 秒），`--wait-state` 可重复指定要等待的状态。
+- `--wait` 是等待秒数（默认 5 秒），`--wait-state` 可重复指定要等待的状态。等待超时且任务正在
+  `awaiting_human` 时，stderr 会输出 `approval_required` 提示，指出任务 ID 以及查看/接管命令，
+  避免只看到一个裸 `timeout`。
 - `--json` 让结果以 JSON 输出，便于脚本消费；`--export` 在退出前导出录制。
 - `replay` 不需要 `--script` 或模型对象：它按录制中的模型回合和人类操作位置（提交、取消、接管、
-  发布、停止）重放，并自动比对任务状态事件。输出中的 `verified: true` 表示校验通过；
-  不一致时以 `replay_diverged` 失败；录制结构、版本、必需列表、元素字段或人类操作非法时以
-  `invalid_recording` 失败。修复同一份录制后可直接重新回放，不需要重启或清理状态。
+  发布、停止）重放，并自动比对消息、任务状态事件和人类操作位置；`--json` 同时输出
+  `message_count` / `task_event_count` / `human_action_count` 便于核对覆盖率。输出中的
+  `verified: true` 表示校验通过；不一致时以 `replay_diverged` 失败；录制结构、版本、必需列表、
+  元素字段或人类操作非法时以 `invalid_recording` 失败。修复同一份录制后可直接重新回放，
+  不需要重启或清理状态。
 - `compare` 不要求候选运行与录制一致：省略 `--org` / `--script` 时沿用录制，输出通常为无差异；
   提供候选声明或脚本后，输出任务状态、打回次数、结果、失败原因、预算与模型调用次数差异。
   有差异仍以退出码 `0` 返回，便于脚本读取；录制非法才是 `invalid_recording`（退出码 2）。
 - 交互式 shell 提供 `agents`、`tree`、`tasks`、`task <id>`、`submit`、`cancel`、`takeover`、
-  `publish`、`received`、`kb`、`budget`、`usage`、`supervisor`、`violations`、`export`、`recording`、`stop`。
+  `publish`、`received`、`kb`、`budget`、`usage`、`supervisor`、`violations`、`approvals`、
+  `export`、`recording`、`stop`。`approvals` 直接列出等待人工接管的任务，省去逐个查询。
   输入 `help` 查看完整列表；从管道读取命令时同样可用。
 - `serve` 启动 HTTP 渠道：`POST /tasks`（或 `/webhook`）下发任务、`GET /tasks/<id>` 查询任务、
   `GET /usage[?agent=...]` 查询用量、`GET /health` 健康检查。`--port 0` 由系统分配端口，
@@ -534,7 +540,7 @@ python tools/check_trace.py      # 确认你引用的功能点 ID 真实存在
 ## 10. 当前能力边界
 
 下表是当前代码的真实状态（1.0.0 发布包 + Unreleased 增量）。完整测试全绿：
-**269 passed / 4 skipped**（不设置 `PLATOON_PENDING` 也全绿，没有 xfailed；跳过项为 Windows 专用脚本用例与 API 已存在的自检）。
+**277 passed / 4 skipped**（不设置 `PLATOON_PENDING` 也全绿，没有 xfailed；跳过项为 Windows 专用脚本用例与 API 已存在的自检）。
 
 ### 已实现
 

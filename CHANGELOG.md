@@ -38,6 +38,7 @@
 
 - 同步 `FEATURES.md`、`docs/DESIGN.md`、`docs/USER-GUIDE.md`、`docs/QUICKSTART.md`、
   `docs/specs/stage2-scenarios.md` 与 P14 验收清单；刷新阶段二验收清单的当前证据。
+- `docs/VISION.md` 路线图功能点数量同步为当前 `FEATURES.md`：MVP 44、V2 27、后续 7。
 
 
 ## [1.0.0] - 2026-12-12

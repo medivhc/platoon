@@ -1,0 +1,32 @@
+name: 测试稳定性
+
+on:
+  workflow_dispatch:
+  schedule:
+    # 每天 18:30 UTC（北京时间次日 02:30）跑一次，避免占用 PR 反馈时间。
+    - cron: "30 18 * * *"
+
+permissions:
+  contents: read
+
+jobs:
+  soak:
+    name: 连续运行 20 次全套用例
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: pip install -e ".[dev]"
+      - name: 稳定性 soak
+        run: python tools/check_stability.py --runs 20 --report stability.md
+      - name: 上传稳定性报告
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: stability-report
+          path: stability.md
+          if-no-files-found: ignore

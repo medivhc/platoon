@@ -97,26 +97,31 @@ def server(tmp_path: Path):
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
     )
-    assert proc.stdout is not None
-    ready, _, _ = select.select([proc.stdout], [], [], 20)
-    if not ready:
-        proc.kill()
-        raise AssertionError(f"HTTP 服务未在 20s 内启动：{proc.stderr.read() if proc.stderr else ''}")
-    line = proc.stdout.readline()
-    if not line:
-        raise AssertionError(f"HTTP 服务启动失败：{proc.stderr.read() if proc.stderr else ''}")
-    info = json.loads(line)
-    assert info["event"] == "listening"
     try:
+        assert proc.stdout is not None
+        ready, _, _ = select.select([proc.stdout], [], [], 20)
+        if not ready:
+            raise AssertionError(f"HTTP 服务未在 20s 内启动：{proc.stderr.read() if proc.stderr else ''}")
+        line = proc.stdout.readline()
+        if not line:
+            raise AssertionError(f"HTTP 服务启动失败：{proc.stderr.read() if proc.stderr else ''}")
+        info = json.loads(line)
+        assert info["event"] == "listening"
         yield info["url"]
     finally:
-        if proc.poll() is None:
-            proc.send_signal(signal.SIGINT)
-            try:
-                proc.wait(timeout=10)
-            except subprocess.TimeoutExpired:
-                proc.kill()
-                proc.wait(timeout=10)
+        try:
+            if proc.poll() is None:
+                proc.send_signal(signal.SIGINT)
+                try:
+                    proc.wait(timeout=10)
+                except subprocess.TimeoutExpired:
+                    proc.kill()
+                    proc.wait(timeout=10)
+        finally:
+            # 显式关闭管道，避免解释器退出时触发 ResourceWarning。
+            for stream in (proc.stdout, proc.stderr):
+                if stream is not None:
+                    stream.close()
 
 
 @pytest.mark.feature("F-COMM-004")

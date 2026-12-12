@@ -49,7 +49,9 @@ markers = [
     "later: 尚未排期的功能点（对应 FEATURES.md 中的 [后续]）",
     "feature(id): 该用例验证的功能点 ID，如 F-TASK-005",
 ]
-addopts = "-ra"
+addopts = "-ra --strict-markers --strict-config"
+xfail_strict = true
+filterwarnings = ["error"]
 
 [tool.ruff]
 line-length = 110

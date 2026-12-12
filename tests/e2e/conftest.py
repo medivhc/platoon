@@ -27,6 +27,7 @@ from tests.e2e.harness import (
     ScriptedModel,
     load_api,
     mvp_org,
+    stop_org,
 )
 from tests.e2e.harness.workspace import WORKSPACE_TEST, create_workspace_repo
 
@@ -108,4 +109,4 @@ def launch(api, spec, model, llm, record_dir, tmp_path) -> Callable[..., OrgHarn
 
     for org in started:
         with contextlib.suppress(Exception):  # 清理阶段不掩盖用例本身的失败
-            org.stop()
+            stop_org(org)

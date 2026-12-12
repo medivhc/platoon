@@ -28,6 +28,8 @@ tools/check_trace.py    检查每个 [MVP] 功能点都有测试引用
 4. 时间相关阈值通过 `spec.with_supervision(...)` 压短，不在用例里 `sleep` 固定时长，统一用 `wait_*` 轮询。
 5. 回放类用例通过 `api.replay()` 返回的 `OrgHandle` 查询结果，再用 `export_recording()` +
    `api.load_recording()` 校验人类操作位置；不要直接读实现内部状态。
+6. 清理回放句柄时使用 `harness.stop_org()`：录制里的人类 `stop` 会让 `Org.stop()` 幂等提前
+   返回，但底层调度线程仍可能存活；`stop_org()` 会补一次调度器关闭，避免线程泄漏。
 
 ## 运行
 
@@ -37,4 +39,15 @@ pytest                          # 全部
 pytest -m mvp                   # 只跑 MVP
 pytest tests/harness_selftest   # 只验证基础设施
 python tools/check_trace.py     # 可追溯性检查
+python tools/check_stability.py --runs 20 --report /tmp/stability.md
 ```
+
+### 慢机器与稳定性
+
+- 等待上限与默认心跳阈值会乘以 `PLATOON_TEST_TIME_SCALE`（默认 `1.0`）。CI 或共享机器
+  出现亚秒级超时时，可设 `PLATOON_TEST_TIME_SCALE=2` 整体放大，不需要改用例断言。
+- `wait_until` 的轮询间隔从 1ms 起步、按 2 倍退避到 20ms，常见操作能更快收敛，长等待
+  也不会忙等。
+- `tools/check_stability.py` 每次使用独立的 pytest 基目录、JUnit XML 和 `PYTHONHASHSEED`
+  连续跑全套用例，并对比逐用例结果；出现失败、报错或结果不一致时返回非 0。
+  `.github/workflows/stability.yml` 每天定时跑 20 次，也可以手动触发。

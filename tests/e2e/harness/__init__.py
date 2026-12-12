@@ -10,6 +10,7 @@ from .harness import (
     expect_error,
     load_api,
     stays,
+    stop_org,
     wait_until,
 )
 from .org_spec import OrgSpec, mvp_org
@@ -34,6 +35,7 @@ __all__ = [
     "panic",
     "reply",
     "stays",
+    "stop_org",
     "turn",
     "wait_until",
 ]

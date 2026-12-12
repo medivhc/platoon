@@ -2,7 +2,7 @@
 
 本指南面向第一次使用 Platoon 的开发者，说明如何安装、启动、下发任务、定义组织，以及当前版本实际能做什么、还不能做什么。只想先跑起来，直接看[5 分钟快速上手](QUICKSTART.md)；想按步骤学习，看[新手教程](tutorial/README.md)。
 
-> 重要：本文只描述**当前代码的真实行为**。MVP 的 35 个功能点已全部实现并有测试覆盖；阶段二补齐了 CLI 回放、回放一致性校验和运行期错误恢复；阶段三补上回放对比（`platoon compare`）；阶段四补上发布脚本、示例回放与用户视角验收；1.0 统一版本与发布元数据，提供一键安装、安装后 smoke、CHANGELOG、release notes、版本一致性检查、sdist/wheel 构建、干净环境安装验证与一键端到端验收，流程见[发布工程](RELEASE.md)。真实模型适配器、Zenoh 通信层等面向完整产品的能力列在[第 10 节](#10-当前能力边界)。
+> 重要：本文只描述**当前代码的真实行为**。MVP 的 35 个功能点已全部实现并有测试覆盖；阶段二补齐了 CLI 回放、回放一致性校验和运行期错误恢复；阶段三补上回放对比（`platoon compare`）；阶段四补上发布脚本、示例回放与用户视角验收；1.0 统一版本与发布元数据，提供一键安装、安装后 smoke、CHANGELOG、release notes、版本一致性检查、sdist/wheel 构建、干净环境安装验证与一键端到端验收；W18 发布后迭代补充 HTTP / webhook 渠道、预算用量明细与真实干净环境安装证据。流程见[发布工程](RELEASE.md)。真实模型适配器、Zenoh 通信层等面向完整产品的能力列在[第 10 节](#10-当前能力边界)。
 
 ---
 
@@ -79,8 +79,8 @@ python tools/check_trace.py              # 可追溯性：每个 [MVP] 功能点
 在当前分支上的预期结果（与本指南编写时一致）：
 
 ```text
-155 passed, 1 skipped                   # 不设置 PLATOON_PENDING
-155 passed, 1 skipped                   # PLATOON_PENDING=xfail
+162 passed, 1 skipped                   # 不设置 PLATOON_PENDING
+162 passed, 1 skipped                   # PLATOON_PENDING=xfail
 功能点 67 个，其中 MVP 35 个；已有测试覆盖的 MVP：35/35
 ```
 
@@ -222,6 +222,7 @@ finally:
 | `received(agent)` | 可用 | 返回该 agent 收到过的 `[{channel, body}]` |
 | `kb_get(key)` | 可用 | 返回 `{value, version, owner}`；不存在抛 `kb_not_found` |
 | `budget(agent=None)` | 可用 | 返回 `{used, limit}`；不传 agent 返回全组织合计；未知 agent 抛 `unknown_agent` |
+| `usage(agent=None)` | 可用 | 预算与用量明细：`used/limit/remaining/model_calls/model_cost/spend/utilization` |
 | `stop()` | 可用 | 幂等；取消所有未结束任务并把 agent 置为 `exited` |
 | `supervisor()` | 可用 | 返回 `{state, reason, task, events}` |
 | `takeover(task_id, decision, payload)` | 可用 | 对 `awaiting_human` 任务执行 `continue` / `deliver` / `cancel` |
@@ -273,6 +274,12 @@ platoon compare run.json --org candidate.yaml --json
 
 # 换一份回合脚本，模拟“换模型后再跑一次”
 platoon compare run.json --script candidate-turns.yaml
+
+# 启动 HTTP / webhook 渠道（默认只监听 127.0.0.1）
+platoon serve org.yaml --script demo-turns.yaml --port 8080 --token "$PLATOON_API_TOKEN"
+
+# 交互式 shell 内查询用量明细
+usage pm
 ```
 
 - `--script`：给 `scripted` 角色预排回合的 YAML/JSON，格式是 `角色名: [回合, ...]`；不提供时所有角色保持 `wait`。
@@ -286,8 +293,12 @@ platoon compare run.json --script candidate-turns.yaml
   提供候选声明或脚本后，输出任务状态、打回次数、结果、失败原因、预算与模型调用次数差异。
   有差异仍以退出码 `0` 返回，便于脚本读取；录制非法才是 `invalid_recording`（退出码 2）。
 - 交互式 shell 提供 `agents`、`tree`、`tasks`、`task <id>`、`submit`、`cancel`、`takeover`、
-  `publish`、`received`、`kb`、`budget`、`supervisor`、`violations`、`export`、`recording`、`stop`。
+  `publish`、`received`、`kb`、`budget`、`usage`、`supervisor`、`violations`、`export`、`recording`、`stop`。
   输入 `help` 查看完整列表；从管道读取命令时同样可用。
+- `serve` 启动 HTTP 渠道：`POST /tasks`（或 `/webhook`）下发任务、`GET /tasks/<id>` 查询任务、
+  `GET /usage[?agent=...]` 查询用量、`GET /health` 健康检查。`--port 0` 由系统分配端口，
+  `--json` 会先输出一行 `{"event":"listening","url":...}`；设置 `--token` / `PLATOON_API_TOKEN`
+  后除 `/health` 外都要求 Bearer 令牌。详见 8.2。
 
 CLI 退出码是稳定契约：
 
@@ -432,7 +443,29 @@ print(org.received("dev"))  # [{"channel": "org/eng/dev/login", "body": {"msg": 
 - 消息按订阅注册顺序投递。
 - 当前是进程内实现，VISION 规划的 Zenoh 通信层尚未替换。
 
-### 8.2 共享知识（已实现）
+### 8.2 HTTP / webhook 渠道（已实现）
+
+W18 新增一个标准库实现的线程化 HTTP 服务，用来把外部系统（CI、聊天机器人、工单系统）接到组织上：
+
+```bash
+PLATOON_API_TOKEN=secret platoon serve org.yaml --script turns.yaml --port 8080
+```
+
+| 请求 | 说明 |
+| --- | --- |
+| `GET /health` | 健康检查，返回版本、组织名与角色列表；无需鉴权 |
+| `POST /tasks` | 提交 `{"goal", "acceptance", "to"}`，返回 `202` 与任务快照 |
+| `POST /webhook` | 与 `POST /tasks` 等价的 webhook 风格入口 |
+| `GET /tasks/<id>` | 查询任务；未知任务返回 `404 unknown_task` |
+| `GET /usage[?agent=pm]` | 预算与用量明细；未知角色返回 `400 unknown_agent` |
+| `GET /budget[?agent=pm]` | `/usage` 的兼容别名 |
+
+鉴权在有令牌时启用：`Authorization: Bearer <token>` 或 `X-Platoon-Token: <token>`。错误统一返回
+`{"error": "<code>", "reason": "..."}`；请求体非法为 `400 invalid_request`，令牌缺失或错误为
+`401 unauthorized`，超过组织 `rate_limit` 为 `429 rate_limited`，未知路由为 `404 not_found`。
+服务默认只监听 `127.0.0.1`；要暴露到网络时请显式设置 `--host` 并配置令牌。
+
+### 8.3 共享知识（已实现）
 
 - 每个键有唯一 `owner`；只有 owner 能写，写入后 `version` 自增。
 - 读取返回 `{value, version, owner}`。
@@ -495,7 +528,7 @@ python tools/check_trace.py      # 确认你引用的功能点 ID 真实存在
 ## 10. 当前能力边界
 
 下表是 1.0.0 发布包的真实状态。完整测试全绿：
-**155 passed / 1 skipped**（不设置 `PLATOON_PENDING` 也全绿，没有 xfailed）。
+**162 passed / 1 skipped**（不设置 `PLATOON_PENDING` 也全绿，没有 xfailed）。
 
 ### 已实现
 
@@ -510,7 +543,10 @@ python tools/check_trace.py      # 确认你引用的功能点 ID 真实存在
 - 内置工具：`read_file` / `write_file` / `run_tests`，未授权调用会被拦截并计违规
 - 共享知识读写（单一写入者、版本号）
 - 频道发布订阅与 `*` / `**` 通配匹配
-- 预算：`spend` 与模型调用扣费、耗尽即失败任务并通知、`org.budget()` 按 agent / 全组织查询
+- 预算：`spend` 与模型调用扣费、耗尽即失败任务并通知、`org.budget()` 按 agent / 全组织查询，
+  `org.usage()` 提供剩余、模型调用次数/成本、显式 spend 与利用率明细
+- HTTP / webhook 渠道：`platoon serve` 提供任务提交与查询、健康检查、用量查询、可选令牌鉴权、
+  限流与稳定 HTTP 错误码
 - 监督者：心跳失联、违规计数与暂停、打回超限降级、人工接管、监督状态与事件
 - 录制：消息、任务状态、模型调用、人类操作位置；导出 JSON、`load_recording()`、录制结构校验
 - 确定性回放：不调用模型，按录制回合重建同一结果；按 `after_seq` 还原人类操作位置，
@@ -522,8 +558,8 @@ python tools/check_trace.py      # 确认你引用的功能点 ID 真实存在
   （`agent_crashed` + `agent_restarted` 事件）、调度线程异常兜底
 - 发布与运维：`scripts/rolling_upgrade.py` 逐节点升级、健康检查、失败自动回滚与手动回滚
 - agent 生命周期：`standby` ↔ `active`，暂停 `suspended`，停止后 `exited`
-- CLI：`platoon validate`、`platoon run`、`platoon replay`、`platoon compare`、交互式 shell、
-  `--submit` / `--wait` / `--export` / `--json`，以及稳定退出码和 `Ctrl-C` 优雅收尾
+- CLI：`platoon validate`、`platoon run`、`platoon replay`、`platoon compare`、`platoon serve`、
+  交互式 shell、`--submit` / `--wait` / `--export` / `--json`，以及稳定退出码和 `Ctrl-C` 优雅收尾
 
 ### 尚未实现（面向完整产品的后续工作）
 
@@ -581,7 +617,10 @@ A：旧流程里 CI 设置了 `PLATOON_PENDING=xfail`，只把"因未实现而�
 A：捕获 `PlatoonError`，读 `.location`（字段路径）和 `.reason`（原因），例如 `roles.dev.reports_to` / `引用了未定义的角色 qa`。
 
 **Q：预算怎么配置、怎么查、耗尽会怎样？**
-A：角色的 `budget` 字段是上限。agent 回合里的 `spend` 动作扣费；`used >= limit` 即判定耗尽，该 agent 名下 `accepted` / `running` 的任务会以 `budget_exhausted` 失败并通知发起方，之后不再为它取回合。用 `org.budget("dev")` 查单个 agent、`org.budget()` 查全组织。
+A：角色的 `budget` 字段是上限。agent 回合里的 `spend` 动作扣费；`used >= limit` 即判定耗尽，该 agent 名下 `accepted` / `running` 的任务会以 `budget_exhausted` 失败并通知发起方，之后不再为它取回合。用 `org.budget("dev")` 查单个 agent、`org.budget()` 查全组织；需要剩余、模型调用次数/成本、显式 spend 与利用率时用 `org.usage("dev")`，CLI 对应 `usage dev`，HTTP 对应 `GET /usage?agent=dev`。
+
+**Q：外部系统怎么通过 HTTP 触发任务？**
+A：运行 `platoon serve org.yaml --script turns.yaml --port 8080`，然后 `POST /tasks`（或 `/webhook`）提交 `{"goal", "acceptance", "to"}`，用 `GET /tasks/<id>` 跟踪状态，`GET /usage` 查询用量。生产环境请设置 `--token` 或 `PLATOON_API_TOKEN`；服务默认只监听 `127.0.0.1`。详见 8.2。
 
 **Q：`org.supervisor()` 返回什么？**
 A：返回 `{state, reason, task, events}`。有任务打回超限时 `state` 为 `awaiting_human`，`task` 指出任务，`reason` 说明原因；`events` 记录 `agent_lost`、`agent_suspended`、`task_degraded`、`agent_crashed`、`agent_restarted`、`scheduler_panic` 等监督事件（崩溃/panic 事件带 `reason`）。`org.violations(agent)` 返回该 agent 的累计违规次数。

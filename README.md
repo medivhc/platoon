@@ -6,7 +6,7 @@
 > 状态：**1.0.0 已发布**。MVP 35 个功能点全部实现；CLI 提供运行、录制、确定性回放与回放对比；
 > 发布包包含一键安装、安装后 smoke、单命令脚本、示例回放、版本一致性检查与干净环境安装验证，
 > 以及请求限流、崩溃自动恢复、滚动升级与回滚工具。
-> 仓库按 spec-driven TDD 推进，当前 `155 passed, 1 skipped`，MVP 功能点覆盖 `35/35`。
+> 仓库按 spec-driven TDD 推进，当前 `162 passed, 1 skipped`，MVP 功能点覆盖 `35/35`。
 
 ## 5 分钟快速上手
 
@@ -36,6 +36,32 @@ PM + dev + qa 的示例组织跑完「人类下发目标 → 委派 → 交付 �
 
 完整步骤、取消任务、错误路径与检查清单见 [5 分钟快速上手](docs/QUICKSTART.md)。
 
+## HTTP / webhook 与用量明细
+
+除了交互式 CLI，W18 提供进程内 HTTP 渠道，外部系统可以直接触发任务：
+
+```bash
+# 默认只监听 127.0.0.1；--port 0 由系统分配端口
+platoon serve org.yaml --script turns.yaml --port 8080 --token "$PLATOON_API_TOKEN"
+
+curl -s localhost:8080/health
+curl -s -X POST localhost:8080/tasks \
+  -H "Authorization: Bearer $PLATOON_API_TOKEN" \
+  -H 'Content-Type: application/json' \
+  -d '{"goal":"交付登录功能","acceptance":"可以登录","to":"pm"}'
+curl -s localhost:8080/tasks/t1
+curl -s localhost:8080/usage
+```
+
+- `POST /tasks` 与 `POST /webhook` 等价：提交 `goal`、`acceptance`、`to`，返回 `202` 与任务快照。
+- `GET /tasks/<id>` 查询任务；`GET /usage[?agent=pm]` 返回预算与用量明细；`GET /health` 无需鉴权。
+- 设置 `--token` 或 `PLATOON_API_TOKEN` 后，除 `/health` 外的接口要求
+  `Authorization: Bearer <token>` 或 `X-Platoon-Token`。
+- 非法请求、未知角色、未知任务与限流分别返回稳定错误码
+  `invalid_request`、`unknown_agent`、`unknown_task`、`rate_limited`。
+- `org.usage()` 与 CLI `usage [agent]` 增加 `remaining`、`model_calls`、`model_cost`、`spend`、
+  `utilization`；原有 `org.budget()` / CLI `budget` 的 `{used, limit}` 形状保持兼容。
+
 ## 1.0 发布与验收
 
 ```bash
@@ -60,6 +86,7 @@ python scripts/rolling_upgrade.py status --root /srv/platoon --json  # 升级/�
 - [变更日志](CHANGELOG.md)：1.0.0 的对外变更、发布与已知边界
 - [v1.0.0 发布说明](docs/release-notes/v1.0.0.md)：亮点、一键安装、smoke、升级与已知边界
 - [W17 v1.0.0 发布验收](docs/acceptance/w17-release.md)：tag、构建、安装、smoke 与质量门槛证据
+- [W18 真实干净环境安装](docs/acceptance/w18-install-real.md)：全新 venv、安装 smoke、HTTP 渠道与用量明细
 - [发布工程](docs/RELEASE.md)：版本校验、构建、一键安装、安装后 smoke 与一键验收
 - [P11 发布端到端验收](docs/acceptance/p11-release-e2e.md)：录制 → 回放 → 错误恢复的当前证据
 - [P11 多 Python 矩阵](docs/acceptance/p11-python-matrix.md)：3.11 / 3.12 / 3.13 测试结果

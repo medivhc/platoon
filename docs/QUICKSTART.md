@@ -141,6 +141,7 @@ agents
 tree
 tasks
 budget
+usage
 supervisor
 help
 quit
@@ -157,6 +158,26 @@ printf 'agents\ntree\nquit\n' | ./scripts/launch.sh
 ```bash
 ./scripts/launch.sh examples/demo/org.yaml --script examples/demo/turns.yaml
 ```
+
+### 4.1 通过 HTTP / webhook 触发（可选）
+
+```bash
+PLATOON_API_TOKEN=secret platoon serve examples/demo/org.yaml \
+  --script examples/demo/turns.yaml --port 8080 --json
+```
+
+另开一个终端：
+
+```bash
+curl -s localhost:8080/health
+curl -s -X POST localhost:8080/tasks \
+  -H "Authorization: Bearer secret" -H 'Content-Type: application/json' \
+  -d '{"goal":"交付登录功能","acceptance":"可以登录","to":"pm"}'
+curl -s localhost:8080/tasks/t1
+curl -s -H "Authorization: Bearer secret" localhost:8080/usage
+```
+
+完整路由、鉴权与错误码见[用户指南 8.2](USER-GUIDE.md#82-http--webhook-渠道已实现)。
 
 ---
 

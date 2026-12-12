@@ -46,6 +46,10 @@ ERR_INVALID_RECORDING = "invalid_recording"
 ERR_REPLAY_DIVERGED = "replay_diverged"
 # GA 加固：外部请求超过组织声明的限流阈值。
 ERR_RATE_LIMITED = "rate_limited"
+# HTTP 渠道（F-COMM-004）：请求格式错误、鉴权失败与未知路由。
+ERR_INVALID_REQUEST = "invalid_request"
+ERR_UNAUTHORIZED = "unauthorized"
+ERR_NOT_FOUND = "not_found"
 
 # 设计第 19 节建议的内部扩展错误码。
 ERR_INVALID_STATE = "invalid_state"

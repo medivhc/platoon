@@ -120,6 +120,10 @@ class Org:
             "knowledge": {},
             "received": {},
             "budget": {"agents": {}, "total": {"used": 0, "limit": 0}},
+            "usage": {
+                "agents": {name: self.budgets.detail_for_agent(name) for name in self.spec.roles},
+                "total": self.budgets.detail_total(),
+            },
             "supervisor": {"state": "normal", "reason": None, "task": None, "events": []},
             "violations": {},
         }
@@ -200,6 +204,16 @@ class Org:
 
     def budget(self, agent: str | None = None) -> dict[str, int]:
         snapshot = self._snapshot["budget"]
+        if agent is None:
+            return copy.deepcopy(snapshot["total"])
+        try:
+            return copy.deepcopy(snapshot["agents"][agent])
+        except KeyError:
+            raise PlatoonError(ERR_UNKNOWN_AGENT, reason=f"未定义角色 {agent}") from None
+
+    def usage(self, agent: str | None = None) -> dict[str, int | float]:
+        """预算与用量明细（F-BUDGET-004）；``budget()`` 保持旧的 used/limit 形状。"""
+        snapshot = self._snapshot["usage"]
         if agent is None:
             return copy.deepcopy(snapshot["total"])
         try:
@@ -363,6 +377,10 @@ class Org:
             "budget": {
                 "agents": {name: self.budgets.for_agent(name) for name in self.spec.roles},
                 "total": self.budgets.total(),
+            },
+            "usage": {
+                "agents": {name: self.budgets.detail_for_agent(name) for name in self.spec.roles},
+                "total": self.budgets.detail_total(),
             },
             "supervisor": self.supervisor_impl.snapshot(all_tasks),
             "violations": {name: self.supervisor_impl.violations(name) for name in self.spec.roles},

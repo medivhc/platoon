@@ -117,6 +117,9 @@ class OrgHandle(Protocol):
     def received(self, agent: str) -> list[dict[str, Any]]: ...  # [{"channel", "body"}]
     def kb_get(self, key: str) -> dict[str, Any]: ...  # {"value", "version", "owner"}
     def budget(self, agent: str | None = None) -> dict[str, int]: ...  # {"used", "limit"}
+    def usage(self, agent: str | None = None) -> dict[str, Any]: ...
+
+    #   {"used", "limit", "remaining", "model_calls", "model_cost", "spend", "utilization"}
 
     # 录制
     def export_recording(self, path: Path) -> Path: ...

@@ -3,6 +3,16 @@
 本文件记录 Platoon 对外可见的变更。格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，
 版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [Unreleased]
+
+### 新增
+
+- HTTP / webhook 渠道（F-COMM-004）：`platoon serve` 提供任务提交、任务查询、健康检查与用量查询，
+  支持可选共享令牌、组织限流与稳定 HTTP 错误码。
+- 预算与用量明细（F-BUDGET-004）：`Org.usage()`、CLI `usage` 与 `GET /usage` 增加剩余、
+  模型调用次数/成本、显式 spend 与利用率；`Org.budget()` 保持 `{used, limit}` 兼容。
+- `docs/acceptance/w18-install-real.md`：真实干净环境安装 smoke 与 HTTP 渠道证据。
+
 ## [1.0.0] - 2026-12-12
 
 首个稳定版本。MVP 35 个功能点全部实现，支持 Python 3.11 / 3.12 / 3.13。完整说明、安装方式、

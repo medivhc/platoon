@@ -154,6 +154,7 @@ git push origin v1.0.0
 
 ## 8. 发布前清单
 
+- [ ] `python scripts/rehearse_release.py` 完整演练通过（或用 `--profile quick` 先跑快速门槛）
 - [ ] `python tools/check_version.py` 通过
 - [ ] `pytest` 在 3.11 / 3.12 / 3.13 全绿
 - [ ] `ruff check .`、`ruff format --check .`、`mypy` 全绿
@@ -177,3 +178,37 @@ git push origin v1.0.0
 1.0 保证源码包与 wheel 可构建、可安装、可验收，并提供一键安装、安装后 smoke、release notes 与
 tag。上传 PyPI 与创建 GitHub Release 页面由协调者在合入 `main` 后执行。真实云模型适配器、Zenoh
 通信层与 V2 回放对比之外的能力不在本版本范围内。
+
+## 11. 一键发布演练（W-80）
+
+P25/P26 的发布清单原本需要逐条手工执行。`scripts/rehearse_release.py` 把同样的门槛收敛成一条
+可重复、可存档的命令，并逐步记录命令、耗时、退出码与失败输出尾部。
+
+```bash
+# 快速门槛：版本、可追溯性、lint、格式、类型、全量测试
+python scripts/rehearse_release.py --profile quick
+
+# 标准门槛：快速门槛 + 构建 + 干净 venv 安装 wheel
+python scripts/rehearse_release.py --profile standard
+
+# 完整演练（默认）：标准门槛 + 源码 smoke + 一键安装 smoke + 端到端发布验收
+python scripts/rehearse_release.py --report /tmp/opencode/w80-rehearsal.md
+```
+
+常用选项：
+
+| 选项 | 作用 |
+| --- | --- |
+| `--only version,trace` | 只跑指定步骤，可重复或逗号分隔；忽略 profile |
+| `--skip e2e` | 跳过指定步骤，可重复或逗号分隔 |
+| `--python PATH` | 指定执行门槛的解释器，默认当前解释器 |
+| `--timeout SECONDS` | 覆盖单步超时 |
+| `--fail-fast` | 首次失败后停止后续步骤（默认继续收集失败） |
+| `--dry-run` / `--list` | 只打印计划与命令，不执行 |
+| `--json` | 向 stdout 输出机器可读摘要 |
+| `--report PATH` | 写 Markdown 演练报告 |
+
+步骤按固定顺序执行：`version → trace → lint → format → types → tests → build → wheel →
+smoke → install → e2e`。脚本会移除 `PLATOON_PENDING`，避免未实现用例在发布演练里被记成 xfail；
+`install` 只在 POSIX 平台且存在 `bash` 时执行，其他平台记为跳过。任一失败、超时或启动错误返回 1。
+演练不会替代第 8 节的外部动作（合入 main、升版本、tag、上传 PyPI、创建 GitHub Release）。

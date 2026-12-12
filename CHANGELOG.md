@@ -19,6 +19,10 @@
   `export` / `recording` / `replay` / `compare` 及稳定退出码写进 `FEATURES.md`，补齐场景与
   自动化用例；`platoon validate --json` 输出机器可读摘要。见
   [`docs/acceptance/w53-cli.md`](docs/acceptance/w53-cli.md)。
+- 一键发布演练（W-80）：新增 `scripts/rehearse_release.py`，把版本、可追溯性、lint、格式、类型、
+  全量测试、构建、干净安装、安装 smoke 与端到端验收收敛为 `quick` / `standard` / `full` 三档，
+  支持 `--only` / `--skip` / `--dry-run` / `--json` / `--report`，失败保留输出尾部并返回非零。
+  见 [`docs/acceptance/w80-release-rehearsal.md`](docs/acceptance/w80-release-rehearsal.md)。
 
 ### 修复
 
@@ -59,6 +63,9 @@
   对比 Apache-2.0 / MIT / BSD-3-Clause / MPL-2.0 / GPL-3.0（附 AGPL-3.0 参照），
   结合 platoon 现状给出“保持 Apache-2.0、暂不双许可、不加限制性附加条款”的结论与
   治理清单；`docs/research/license.md` 保留为初稿快照并互相链接。
+- W-80 发布演练：`docs/RELEASE.md` 增加三档演练、筛选/超时/失败策略与 POSIX 跳过说明；
+  `README.md` 与用户指南同步入口；演练报告见
+  [`docs/acceptance/w80-release-rehearsal.md`](docs/acceptance/w80-release-rehearsal.md)。
 
 
 ## [1.0.0] - 2026-12-12

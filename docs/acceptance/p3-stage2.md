@@ -4,10 +4,12 @@
 阶段二已合入 `main`；`w16-replay-err`（基线 `main@a8ac696`）补强发布/停止回放与损坏录制校验。
 后续阶段三的回放对比见 [`stage3-replay-compare.md`](stage3-replay-compare.md)。
 
+> 2026-12-12 已在 `main@a2ec974` 复验通过，当前证据见第 7 节；第 1 节保留阶段二合入时的历史快照。
+>
 > 验收环境：Linux x86_64、Python 3.13.7、20 核；`pyyaml 6.x`。
 > 所有命令在仓库根目录执行；未安装时用 `PYTHONPATH=src python -m platoon`。
 
-## 1. 门槛结果
+## 1. 门槛结果（阶段二合入时快照）
 
 | 门槛 | 命令 | 结果 |
 | --- | --- | --- |
@@ -92,3 +94,31 @@ platoon replay run.json --json
 
 阶段二的用户闭环已可复现：一条命令运行并导出录制，另一条命令无需模型即可确定性回放并校验；
 回放覆盖提交、取消、人工接管、发布与停止位置，损坏/分叉录制有明确错误；运行期模型故障不再拖垮组织。
+
+## 7. main 复验（P3-阶段二派工，2026-12-12）
+
+派工要求从最新 `main` 新建 `p3-phase2` 完成 issue #39。审计确认阶段二已由 PR #40
+（`p3-product-loop`）合入，并由 `w16-replay-err` 补强发布/停止回放与录制校验；本分支不重复
+实现已有代码，只按验收标准逐项复验并补齐当前证据。
+
+- 分支：`p3-phase2`，基线：`main@a2ec974`
+- 结论：issue #39 的 P3-A ～ P3-D 均已在 `main` 落地，无代码缺口，无需重复实现
+
+| 工作包 | 复验证据 | 结果 |
+| --- | --- | --- |
+| P3-A CLI 回放闭环 | `platoon replay --help` 列出 `--task` / `--json`；CLI 用例覆盖 run→export→replay 与 `--task` 过滤；`./scripts/demo.sh` 运行后立即回放，`verified: true`、`model_calls: 10` | 通过 |
+| P3-B 回放保真与一致性 | `tests/e2e/test_rec.py` 的 12 个 `F-REC-002` 用例覆盖提交、取消、接管、发布、停止、分叉定位与损坏录制 | 通过 |
+| P3-C 运行期错误恢复 | `tests/e2e/test_agent.py` 覆盖运行期模型故障后任务 `model_unavailable`、通知发起方、组织继续可用；CLI 用例覆盖启动前参数校验与 Ctrl-C 退出 130 | 通过 |
+| P3-D 文档与验收收口 | `FEATURES.md` 的 `F-REC-002`、`docs/specs/stage2-scenarios.md`、`docs/USER-GUIDE.md`、`docs/DESIGN.md`、`README.md` 均已随阶段二更新 | 通过 |
+
+当前 `main@a2ec974` 上的门槛结果：
+
+| 门槛 | 命令 | 结果 |
+| --- | --- | --- |
+| 测试（Python 3.11 / 3.12 / 3.13） | `PLATOON_PENDING=xfail pytest tests/ -q` | `130 passed, 1 skipped` |
+| P3 相关用例 | `pytest tests/e2e/test_rec.py tests/e2e/test_agent.py tests/cli/test_cli.py -q` | `51 passed` |
+| Lint | `ruff check .` | `All checks passed!` |
+| 格式 | `ruff format --check .` | `95 files already formatted` |
+| 类型 | `mypy` | `Success: no issues found in 32 source files` |
+| 可追溯性 | `python tools/check_trace.py` | `MVP 32/32` |
+| 构建 | `uv build` | sdist + wheel 成功 |

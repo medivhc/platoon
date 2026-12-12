@@ -14,5 +14,6 @@ if [ "$#" -eq 0 ]; then
   set -- examples/demo/org.yaml
 fi
 
-PYTHON="$(ensure_platoon)"
+ensure_platoon
+PYTHON="$PLATOON_PYTHON_CMD"
 exec "$PYTHON" -m platoon run "$@"

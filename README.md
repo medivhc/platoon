@@ -10,7 +10,8 @@
 
 ## 5 分钟快速上手
 
-需要 Python 3.11+。在仓库根目录执行：
+需要 Python 3.11+。先确认 `python3 --version`；如果系统自带的 `python3` 更旧，把下面
+命令里的 `python3` 换成 `python3.13` / `python3.12` / `python3.11`。在仓库根目录执行：
 
 ```bash
 ./install.sh          # 创建 .venv、安装包、验证入口并跑 init → turn → task → replay smoke
@@ -22,8 +23,8 @@ source .venv/bin/activate
 PM + dev + qa 的示例组织跑完「人类下发目标 → 委派 → 交付 → 验收 → 交回人类」，导出录制后立即做
 确定性回放。预期根任务 `t1` 为 `succeeded`，回放输出 `verified: true`。
 
-只想手动安装时也可以执行 `python3 -m venv .venv`、`python -m pip install -e ".[dev]"`。
-完整安装选项见 [发布工程](docs/RELEASE.md)。
+只想手动安装时也可以执行 `python3 -m venv .venv`、`python -m pip install --upgrade pip`、
+`python -m pip install -e ".[dev]"`。完整安装选项见 [发布工程](docs/RELEASE.md)。
 
 其他单命令：
 

@@ -10,6 +10,9 @@ fi
 
 PYTHON_BIN="${PLATOON_PYTHON:-python3}"
 
+# 解析出的解释器命令。调用方在 ensure_platoon 返回后读取它。
+PLATOON_PYTHON_CMD=""
+
 _platoon_python() {
   if [ -x "$ROOT/.venv/bin/python" ]; then
     printf '%s\n' "$ROOT/.venv/bin/python"
@@ -18,14 +21,26 @@ _platoon_python() {
   fi
 }
 
+_require_python_311() {
+  "$1" -c 'import sys; raise SystemExit(0 if sys.version_info >= (3, 11) else 1)'
+}
+
 # 优先使用已经能 import platoon + yaml 的解释器；否则在仓库内建 .venv 并做可编辑安装。
-# 成功时把解释器路径打印到 stdout，调用方用 $(ensure_platoon) 接住。
+# 必须在当前 shell 直接调用，不要用 $(...)：源码回退需要 export PYTHONPATH，
+# 命令替换会把它丢在子 shell 里，导致后续 `python -m platoon` 找不到模块。
 ensure_platoon() {
   local py
   py="$(_platoon_python)"
 
+  if ! _require_python_311 "$py"; then
+    printf '需要 Python 3.11 或更高，当前解释器 %s 是 %s。\n' \
+      "$py" "$("$py" --version 2>&1)" >&2
+    printf '请用 python3.11 / python3.12 / python3.13 创建虚拟环境，或用 pyenv/uv 切换版本后重试。\n' >&2
+    return 1
+  fi
+
   if "$py" -c 'import platoon, yaml' >/dev/null 2>&1; then
-    printf '%s\n' "$py"
+    PLATOON_PYTHON_CMD="$py"
     return 0
   fi
 
@@ -33,7 +48,7 @@ ensure_platoon() {
   if PYTHONPATH="$ROOT/src${PYTHONPATH:+:$PYTHONPATH}" \
       "$py" -c 'import platoon, yaml' >/dev/null 2>&1; then
     export PYTHONPATH="$ROOT/src${PYTHONPATH:+:$PYTHONPATH}"
-    printf '%s\n' "$py"
+    PLATOON_PYTHON_CMD="$py"
     return 0
   fi
 
@@ -47,5 +62,5 @@ ensure_platoon() {
     printf '无法导入 platoon，请检查 %s\n' "$ROOT" >&2
     return 1
   fi
-  printf '%s\n' "$py"
+  PLATOON_PYTHON_CMD="$py"
 }

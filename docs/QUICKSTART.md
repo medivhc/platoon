@@ -13,11 +13,17 @@ PM 验收 → 交回人类」，再回放同一份录制、取消一个任务、
 - `git`
 - 当前目录是 Platoon 仓库根目录
 
+先确认解释器版本。很多系统自带的 `python3` 仍是 3.8/3.9，不能用来安装 Platoon：
+
 ```bash
-python3 --version        # 应显示 3.11+
+python3 --version        # 期望 3.11+；低于 3.11 就不要继续用它
+command -v python3.13 || command -v python3.12 || command -v python3.11
 ```
 
-如果 `python3` 版本过低，请先安装 3.11+，或用 pyenv 等工具切换。
+如果 `python3` 低于 3.11，请把下面命令里的 `python3` 换成检测到的 `python3.13` /
+`python3.12` / `python3.11`，或用 pyenv、uv 切换到 3.11+。用低版本创建 venv 后，
+安装失败信息通常只会提示找不到 `setuptools` 或 pip 无法进行 editable 安装，不容易看出
+根因是解释器太旧。
 
 ---
 
@@ -36,13 +42,18 @@ platoon --version
 根任务 `t1` 成功交付 `release-1`、录制可确定性回放。只想手动安装时：
 
 ```bash
-python3 -m venv .venv
+python3 -m venv .venv              # 低版本机器换成 python3.13 / python3.12 / python3.11
 source .venv/bin/activate
+python -m pip install --upgrade pip
 python -m pip install -e ".[dev]"
 ```
 
+升级 pip 是为了让 editable 安装走标准构建流程；旧 pip（例如 Python 3.8 自带的 pip 20）
+会报 `setup.py not found` 之类误导性错误。
+
 没有安装也可以用 `PYTHONPATH=src python3 -m platoon ...` 代替 `platoon ...`；`./scripts/` 下的
-命令会自动选择可用解释器，必要时才在仓库内创建 `.venv`。
+命令会自动选择可用解释器，必要时才在仓库内创建 `.venv`。脚本会先检查解释器版本，
+低于 3.11 时直接给出明确提示，不会静默用不支持的版本继续跑。
 
 ---
 
@@ -177,9 +188,11 @@ platoon replay /tmp/cancelled.json --task t1
 
 `cancel` 之后任务进入 `cancelled`；回放该录制应看到 `verified: true` 且 `t1` 仍为 `cancelled`。
 
-同样的路径由发布包验收用例用真实 CLI 子进程守护：
+同样的路径由发布包验收用例用真实 CLI 子进程守护。`pytest` 不在默认安装依赖里，
+如果第 1 步只执行了 `pip install -e .`，先补装测试依赖：
 
 ```bash
+python -m pip install -e ".[test]"
 pytest tests/acceptance/test_user_journey.py::test_user_can_launch_send_cancel_and_replay -q
 ```
 
@@ -191,9 +204,13 @@ pytest tests/acceptance/test_user_journey.py::test_user_can_launch_send_cancel_a
 platoon validate /tmp/does-not-exist.yaml
 # invalid_org_spec: ...（退出码 2，没有 traceback）
 
+printf '{broken' > /tmp/broken.json
 platoon replay /tmp/broken.json
 # invalid_recording: ...（退出码 2，没有 traceback）
 ```
+
+注意：如果录制文件根本不存在，CLI 会以 `cli_error` 退出码 1 报错；`invalid_recording`
+针对的是文件存在但内容损坏的情况。
 
 错误码与退出码约定见[用户指南第 6.3 节](USER-GUIDE.md#63-命令行cli)。
 

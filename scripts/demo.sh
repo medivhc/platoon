@@ -10,7 +10,8 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 source "$SCRIPT_DIR/_common.sh"
 cd "$ROOT"
 
-PYTHON="$(ensure_platoon)"
+ensure_platoon
+PYTHON="$PLATOON_PYTHON_CMD"
 OUT="${PLATOON_DEMO_OUT:-$ROOT/recordings/demo}"
 RECORDING="$OUT/run.json"
 mkdir -p "$OUT"

@@ -52,6 +52,9 @@
   `docs/specs/stage2-scenarios.md` 与 P14 验收清单；刷新阶段二验收清单的当前证据。
 - P22 在阶段二验收清单补充 CLI 回放旅程、错误恢复门槛与未补缺口，并同步用户视角验收清单。
 - `docs/VISION.md` 路线图功能点数量同步为当前 `FEATURES.md`：MVP 44、V2 27、后续 7。
+- P25 发布候选审计：新增 [`docs/release-audit.md`](docs/release-audit.md)，复验版本/入口、构建、
+  干净安装、安装后 smoke 与发布清单，并把 README / 用户指南的测试计数同步为
+  `257 passed, 4 skipped`。
 
 
 ## [1.0.0] - 2026-12-12

@@ -30,11 +30,14 @@
 - 新增三条真实用户旅程验收：`./install.sh` 安装 → 启动 → 执行 scripted 回合 → 取消 → 回放、
   HTTP 渠道提交与查询、CLI 预算与用量明细。用例只通过安装后的 `platoon` 子进程工作，
   任何一条失败都会让测试套件变红。
+- 新增 4 条已安装 CLI 的 P3 闭环验收：`run --submit --export` → `replay`、分叉/损坏录制与
+  修复后重放、真实 `Ctrl-C` 导出并退出 130、`--submit` 缺少 `--to` 的启动前校验。见
+  [`docs/acceptance/p3-stage2.md`](docs/acceptance/p3-stage2.md) 第 8 节。
 
 ### 文档
 
 - 同步 `FEATURES.md`、`docs/DESIGN.md`、`docs/USER-GUIDE.md`、`docs/QUICKSTART.md`、
-  `docs/specs/stage2-scenarios.md` 与 P14 验收清单。
+  `docs/specs/stage2-scenarios.md` 与 P14 验收清单；刷新阶段二验收清单的当前证据。
 
 
 ## [1.0.0] - 2026-12-12

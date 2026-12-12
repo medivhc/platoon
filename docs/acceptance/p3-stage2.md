@@ -6,7 +6,8 @@
 
 > 2026-12-12 已在 `main@a2ec974` 复验通过，当前证据见第 7 节；第 1 节保留阶段二合入时的历史快照。
 > P14 在 `main@330e812` 上补强录制读取错误恢复（版本/必需列表/元素字段/修复后回放），
-> 证据见 [`p14-p3-loop.md`](p14-p3-loop.md)。
+> 证据见 [`p14-p3-loop.md`](p14-p3-loop.md)。P17 之后又在 `main@fff73af` 上补了已安装 CLI
+> 的真实用户旅程验收，见第 8 节。
 >
 > 验收环境：Linux x86_64、Python 3.13.7、20 核；`pyyaml 6.x`。
 > 所有命令在仓库根目录执行；未安装时用 `PYTHONPATH=src python -m platoon`。
@@ -123,4 +124,37 @@ platoon replay run.json --json
 | 格式 | `ruff format --check .` | `95 files already formatted` |
 | 类型 | `mypy` | `Success: no issues found in 32 source files` |
 | 可追溯性 | `python tools/check_trace.py` | `MVP 32/32` |
+| 构建 | `uv build` | sdist + wheel 成功 |
+
+## 8. 剩余项复验：已安装 CLI 的闭环与错误恢复（2026-12-12）
+
+p17 合入后，issue #39 的实现与功能点用例均已在 `main` 上；本轮补的是“用户拿到安装包后”的
+端到端验收，避免只用源码树或内部 API 证明闭环。
+
+- 分支：`p3-loop-e2e`
+- 基线：`main@fff73af`（含 p16 / p17）
+- 新增用例：`tests/acceptance/test_user_journey_pack.py`
+- 结论：无需修改 `src/`；新增 4 条已安装 CLI 旅程全部通过，CLI 回放、录制回放与错误恢复路径
+  已由真实子进程覆盖。
+
+| # | 验收项 | 用例 | 期望 | 实际 |
+| --- | --- | --- | --- | --- |
+| 1 | CLI 运行 → 导出 → 回放 | `test_cli_run_export_replay_journey` | 退出码 0；`verified: true`；任务状态一致；`--task` 可过滤 | 通过 |
+| 2 | 回放分叉 | `test_cli_replay_reports_diverged_and_invalid_then_recovers` | 退出码 2，`replay_diverged`，指出 `task_events` | 通过 |
+| 3 | 损坏录制与修复 | 同上 | 先 `invalid_recording`，修复同一文件后回放成功 | 通过 |
+| 4 | Ctrl-C 导出 | `test_cli_interrupt_exports_recording_and_exits_130` | 先导出录制，退出码 130 | 通过 |
+| 5 | 启动前参数校验 | `test_cli_submit_without_to_fails_before_launch` | 退出码 2，提示 `--to`，不创建录制目录 | 通过 |
+| 6 | 运行期模型故障（功能点层） | `tests/e2e/test_agent.py::test_F_AGENT_001_c_runtime_model_failure_fails_the_task_and_keeps_the_org_alive` | 任务 `model_unavailable`，组织继续可用 | 通过 |
+| 7 | 取消/接管/发布/停止位置回放（功能点层） | `tests/e2e/test_rec.py` 的 `F-REC-002_c/d/h/i` 等 | 人类操作按 `after_seq` 注入，状态一致 | 通过 |
+
+当前复验门槛（`p3-loop-e2e`，基线 `main@fff73af`）：
+
+| 门槛 | 命令 | 结果 |
+| --- | --- | --- |
+| 全量测试（Python 3.11 / 3.12 / 3.13） | `PLATOON_PENDING=xfail uv run --extra dev -p <版本> pytest tests/ -q` | `223 passed, 1 skipped` |
+| P3 相关用例 | `pytest tests/acceptance/test_user_journey_pack.py tests/e2e/test_rec.py tests/e2e/test_agent.py tests/cli -q` | `90 passed` |
+| Lint | `ruff check .` | `All checks passed!` |
+| 格式 | `ruff format --check .` | `150 files already formatted` |
+| 类型 | `mypy` | `Success: no issues found in 38 source files` |
+| 可追溯性 | `python tools/check_trace.py` | `MVP 44/44` |
 | 构建 | `uv build` | sdist + wheel 成功 |

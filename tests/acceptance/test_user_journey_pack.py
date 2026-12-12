@@ -1,8 +1,8 @@
-"""三条真实用户旅程：安装 → 启动 → 回合 → 取消、HTTP 渠道、预算明细。
+"""真实用户旅程：安装 → 启动 → 回合 → 取消、HTTP 渠道、预算明细与 P3 CLI 闭环。
 
 这些用例像用户一样执行仓库根目录的 ``install.sh``，再用安装后的 ``platoon`` 启动组织、
-通过 HTTP 触发任务或查询用量明细。它们不 import ``platoon`` 的内部模块，也不使用
-``tests/e2e/harness``。任何一条旅程失败都会让测试套件失败。
+运行/导出/回放录制、通过 HTTP 触发任务或查询用量明细。它们不 import ``platoon`` 的内部
+模块，也不使用 ``tests/e2e/harness``。任何一条旅程失败都会让测试套件失败。
 """
 
 from __future__ import annotations
@@ -74,6 +74,20 @@ BUDGET_TURNS = """\
 pm:
   - {action: spend, amount: 40}
   - {action: deliver, status: success, artifact: usage-1}
+"""
+
+P3_ORG = """\
+org: journey-p3
+roles:
+  pm:
+    reports_to: null
+    budget: 1000
+    model: scripted
+"""
+
+P3_TURNS = """\
+pm:
+  - {action: deliver, status: success, artifact: p3-loop-1}
 """
 
 
@@ -413,6 +427,154 @@ def test_user_installs_then_launches_turns_and_cancels(installed: Installed, tmp
     summary = json.loads(replay.stdout)
     assert summary["verified"] is True
     assert summary["tasks"]["t1"]["state"] == "cancelled"
+
+
+def _p3_recording(installed: Installed, root: Path) -> Path:
+    """用安装后的 CLI 跑一次 run → export，返回录制路径。"""
+    org = _write(root / "p3-org.yaml", P3_ORG)
+    turns = _write(root / "p3-turns.yaml", P3_TURNS)
+    recording = root / "p3-run.json"
+    result = _run(
+        [
+            str(installed.platoon),
+            "run",
+            str(org),
+            "--script",
+            str(turns),
+            "--record-dir",
+            str(root / "p3-recordings"),
+            "--submit",
+            "验证 P3 产品闭环",
+            "--acceptance",
+            "可以确定性回放",
+            "--to",
+            "pm",
+            "--wait",
+            "5",
+            "--export",
+            str(recording),
+            "--json",
+        ],
+        cwd=root,
+    )
+    assert result.returncode == 0, _output(result)
+    assert recording.is_file(), "run 成功后没有导出录制"
+    return recording
+
+
+def test_cli_run_export_replay_journey(installed: Installed, tmp_path: Path) -> None:
+    """已安装 CLI：run → export → replay，无需模型即可校验同一结果。"""
+    recording = _p3_recording(installed, tmp_path)
+    recorded = json.loads(recording.read_text(encoding="utf-8"))
+    assert recorded["org"]["org"] == "journey-p3"
+    assert recorded["tasks"]["t1"]["state"] == "succeeded"
+    assert recorded["tasks"]["t1"]["result"] == {"artifact": "p3-loop-1"}
+    assert recorded["model_calls"], "运行阶段应当录到模型调用"
+
+    replay = _run(
+        [str(installed.platoon), "replay", str(recording), "--json"],
+        cwd=tmp_path,
+    )
+    assert replay.returncode == 0, _output(replay)
+    summary = json.loads(replay.stdout)
+    assert summary["verified"] is True
+    assert summary["org"] == "journey-p3"
+    assert summary["tasks"]["t1"]["state"] == "succeeded"
+    assert summary["model_calls"] == len(recorded["model_calls"])
+
+    selected = _run(
+        [str(installed.platoon), "replay", str(recording), "--task", "t1", "--json"],
+        cwd=tmp_path,
+    )
+    assert selected.returncode == 0, _output(selected)
+    assert set(json.loads(selected.stdout)["tasks"]) == {"t1"}
+
+
+def test_cli_replay_reports_diverged_and_invalid_then_recovers(installed: Installed, tmp_path: Path) -> None:
+    """回放错误路径：分叉、损坏 JSON、修复同一文件后恢复。"""
+    recording = _p3_recording(installed, tmp_path)
+    original = recording.read_text(encoding="utf-8")
+    data = json.loads(original)
+
+    diverged_data = json.loads(original)
+    diverged_data["task_events"].pop()
+    diverged = tmp_path / "p3-diverged.json"
+    diverged.write_text(json.dumps(diverged_data, ensure_ascii=False), encoding="utf-8")
+    diverged_result = _run(
+        [str(installed.platoon), "replay", str(diverged)],
+        cwd=tmp_path,
+    )
+    assert diverged_result.returncode == 2, _output(diverged_result)
+    assert "replay_diverged" in diverged_result.stderr
+    assert "task_events" in diverged_result.stderr
+    assert "Traceback" not in diverged_result.stderr
+
+    recording.write_text("{broken", encoding="utf-8")
+    invalid_result = _run(
+        [str(installed.platoon), "replay", str(recording)],
+        cwd=tmp_path,
+    )
+    assert invalid_result.returncode == 2, _output(invalid_result)
+    assert "invalid_recording" in invalid_result.stderr
+    assert "Traceback" not in invalid_result.stderr
+
+    recording.write_text(original, encoding="utf-8")
+    repaired = _run(
+        [str(installed.platoon), "replay", str(recording), "--json"],
+        cwd=tmp_path,
+    )
+    assert repaired.returncode == 0, _output(repaired)
+    assert json.loads(repaired.stdout)["verified"] is True
+    assert data["tasks"]["t1"]["state"] == "succeeded"
+
+
+def test_cli_interrupt_exports_recording_and_exits_130(installed: Installed, tmp_path: Path) -> None:
+    """真实 Ctrl-C：先导出录制、停止组织，再以稳定退出码 130 结束。"""
+    org = _write(tmp_path / "p3-interrupt-org.yaml", P3_ORG)
+    recording = tmp_path / "p3-interrupted.json"
+
+    with _repl(
+        installed,
+        [
+            "run",
+            str(org),
+            "--record-dir",
+            str(tmp_path / "p3-interrupt-recordings"),
+            "--export",
+            str(recording),
+            "--json",
+        ],
+        cwd=tmp_path,
+    ) as session:
+        session.command("agents")
+        session.proc.send_signal(signal.SIGINT)
+        code = session.proc.wait(timeout=10)
+
+    assert code == 130
+    assert recording.is_file(), "Ctrl-C 后没有导出请求的录制"
+    data = json.loads(recording.read_text(encoding="utf-8"))
+    assert data["org"]["org"] == "journey-p3"
+
+
+def test_cli_submit_without_to_fails_before_launch(installed: Installed, tmp_path: Path) -> None:
+    """启动前参数校验：--submit 缺少 --to 时退出 2，且不创建录制目录。"""
+    org = _write(tmp_path / "p3-invalid-org.yaml", P3_ORG)
+    record_dir = tmp_path / "p3-invalid-recordings"
+    result = _run(
+        [
+            str(installed.platoon),
+            "run",
+            str(org),
+            "--record-dir",
+            str(record_dir),
+            "--submit",
+            "缺少目标角色",
+        ],
+        cwd=tmp_path,
+    )
+    assert result.returncode == 2, _output(result)
+    assert "--to" in result.stderr
+    assert not record_dir.exists()
 
 
 def test_http_channel_journey(installed: Installed, tmp_path: Path) -> None:

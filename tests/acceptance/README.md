@@ -21,6 +21,10 @@
 | 6 | 安装 → 启动 → 回合 → 取消 → 回放 | `./install.sh` + 安装后的 `platoon run` + `submit/task/cancel/export/quit` | `test_user_installs_then_launches_turns_and_cancels` |
 | 7 | HTTP 渠道 | 安装后的 `platoon serve` + `POST /tasks` + `GET /tasks/{id}` + `GET /usage` | `test_http_channel_journey` |
 | 8 | 预算明细 | 安装后的 `platoon run` + `submit/usage/budget` | `test_budget_detail_journey` |
+| 9 | CLI 回放闭环 | 安装后的 `platoon run --submit --export` + `platoon replay` | `test_cli_run_export_replay_journey` |
+| 10 | 回放错误路径与修复 | 分叉录制、损坏 JSON、修复同一文件后重新回放 | `test_cli_replay_reports_diverged_and_invalid_then_recovers` |
+| 11 | Ctrl-C 导出 | 安装后的 `platoon run --export` + `SIGINT` | `test_cli_interrupt_exports_recording_and_exits_130` |
+| 12 | 启动前参数校验 | `platoon run --submit` 缺少 `--to`，不创建录制目录 | `test_cli_submit_without_to_fails_before_launch` |
 
 ## 运行
 
@@ -34,7 +38,7 @@ PLATOON_PENDING=xfail pytest tests/ -q   # CI 同款全量门槛
 
 ## 发布前检查
 
-- [ ] 八条验收路径全部通过
+- [ ] 十二条验收路径全部通过
 - [ ] `README.md` 的「5 分钟快速上手」命令与 `scripts/` 实际行为一致
 - [ ] `examples/demo/run.json` 能被当前版本回放
 - [ ] `scripts/clean.sh` 不会误删源码、`.git` 或 `examples/`

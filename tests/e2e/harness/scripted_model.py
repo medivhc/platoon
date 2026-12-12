@@ -76,6 +76,16 @@ def turn(action: str, **params: Any) -> dict[str, Any]:
 WAIT = {"action": "wait"}
 
 
+def panic(reason: str = "scripted panic") -> dict[str, Any]:
+    """注入一次运行期崩溃（F-SUP-007）。
+
+    这不是 agent 动作；``ScriptedModel`` 取到它时直接抛 ``RuntimeError(reason)``，模拟
+    "模型适配器/动作执行运行期崩溃"。被测系统应捕获它，让当前任务以 ``agent_crashed``
+    失败，再通过重启钩子恢复该 agent，调度线程继续运行。
+    """
+    return {"action": "__panic__", "reason": reason}
+
+
 @dataclass
 class ScriptedModel:
     """按角色排队的回合脚本，并记录每次被调用的输入，供断言和回放核对。"""
@@ -91,7 +101,12 @@ class ScriptedModel:
     def next_turn(self, role: str, observation: Any) -> dict[str, Any] | None:
         self.calls.append({"role": role, "observation": observation})
         queue = self._scripts.get(role)
-        return queue.popleft() if queue else None
+        if not queue:
+            return None
+        turn = queue.popleft()
+        if isinstance(turn, dict) and turn.get("action") == "__panic__":
+            raise RuntimeError(str(turn.get("reason") or "scripted panic"))
+        return turn
 
     def remaining(self, role: str) -> int:
         return len(self._scripts.get(role, ()))

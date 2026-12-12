@@ -185,6 +185,9 @@ supervision:
   max_rejections: 2
   max_violations: 2
   max_invalid_outputs: 2
+rate_limit:                   # 可选；省略或 max_requests=0 表示不限制
+  max_requests: 60
+  window_s: 60
 workspace:                    # 可选
   repo: /path/to/git/repo
   test: "/usr/bin/python check.py"
@@ -201,6 +204,7 @@ MVP 校验规则：
 - `budget` 是非负整数。`tools` 中的名字必须属于内置工具集合。
 - `knowledge` 中每条必须有 `owner`（已定义角色）和 `value`。
 - `supervision` 缺省时使用与标准组织一致的默认值；数值必须为正。
+- `rate_limit` 可选；`max_requests` 是非负整数，`window_s` 是正数。`max_requests=0` 表示不限制。
 - `workspace` 若存在，`repo` 必须是存在且已有至少一个 commit 的 git 仓库；`test` 非空。
 - 多余字段忽略（向前兼容）。
 
@@ -875,6 +879,44 @@ W-02 只建骨架和签名，所有方法体抛 `NotImplementedError`；不要�
 - 不执行工作区/工具的外部副作用重放，也不把工具结果纳入差异。
 - 不做“指标变差即拒绝”的门禁判定；那属于 F-EVO-003，需要先确认指标口径。
 - 不把比较结果自动应用回组织声明或模型配置。
+
+---
+
+## 21. 阶段五：v1.0 GA 加固
+
+### 21.1 外部请求限流（F-SUP-006）
+
+- `Org` 持有一个滑动窗口计数器，只统计 `submit` / `cancel` / `takeover` / `publish`
+  这些会改变组织状态的公开请求。
+- 窗口内第 `max_requests + 1` 次请求抛 `PlatoonError(code="rate_limited")`，在投递调度命令
+  之前失败，因此不会创建任务、不会产生事件。
+- 查询方法不限流；`stop()` 不限流，保证任何情况下都能优雅收尾。
+- 回放模式不创建限流器：录制中的历史请求必须全部在原位置重放。
+- 阈值来自组织声明的 `rate_limit`，随录制一起保存，但回放/对比不执行限流。
+
+### 21.2 崩溃自动恢复（F-SUP-007）
+
+- `Org._handle_event` 在调用 `AgentRunner.run_turn` 时捕获 `Exception`（不吞
+  `KeyboardInterrupt` / `SystemExit`）。
+- 崩溃时：
+  1. 若事件关联的任务仍处于 `accepted` / `running`，以 `failure_reason="agent_crashed"`
+     失败并通知非人类 issuer；
+  2. 记录监督事件 `agent_crashed`；
+  3. 调用 `AgentRunner.restart()` 清除本轮临时状态，回到 `standby`（`suspended` / `exited`
+     保持不变）；
+  4. 记录监督事件 `agent_restarted`。
+- 调度线程对事件/定时器/轮询中的未预期异常做兜底捕获，记录 `scheduler_panic` 事件后继续；
+  只有 `KeyboardInterrupt` / `SystemExit` 或 panic 处理器自身失败才停止线程。
+- 崩溃处理不改变任务状态机的既有转换规则，不引入自动重试；是否重做由发起方决定。
+
+### 21.3 滚动升级与回滚（F-REL-001）
+
+- 部署单元是文件系统目录：`<root>/<node>/releases/<version>` + `current` / `previous` 符号链接。
+- 升级按节点串行：安装/暂存 → 健康检查 → 原子切换 `current`。
+- 任一节点失败时，按相反顺序回滚本轮已切换节点，并对回滚目标再次健康检查。
+- 回滚只交换符号链接，不删除旧版本；手动回滚后 `previous` 指回回滚前的版本。
+- 脚本不依赖组织运行时内部状态，可在 CI 或发布机独立执行；Kubernetes 等平台可使用平台
+  自身的滚动发布，本脚本用于无编排环境与回滚演练。
 
 ---
 

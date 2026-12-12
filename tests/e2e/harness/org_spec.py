@@ -29,6 +29,7 @@ class OrgSpec:
             "max_invalid_outputs": 2,
         }
     )
+    rate_limit: dict[str, Any] | None = None
 
     # ---- 构建 ----------------------------------------------------------
     def role(
@@ -66,6 +67,11 @@ class OrgSpec:
         self.supervision.update(overrides)
         return self
 
+    def with_rate_limit(self, *, max_requests: int, window_s: float) -> OrgSpec:
+        """外部请求限流（F-SUP-006）：在 window_s 秒窗口内最多接受 max_requests 次。"""
+        self.rate_limit = {"max_requests": max_requests, "window_s": window_s}
+        return self
+
     # ---- 输出 ----------------------------------------------------------
     def to_dict(self) -> dict[str, Any]:
         return copy.deepcopy(
@@ -75,6 +81,7 @@ class OrgSpec:
                 "knowledge": self.knowledge,
                 "supervision": self.supervision,
                 **({"workspace": self.workspace} if self.workspace else {}),
+                **({"rate_limit": self.rate_limit} if self.rate_limit else {}),
             }
         )
 

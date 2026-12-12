@@ -12,6 +12,7 @@ from typing import Any, NoReturn
 import yaml
 
 from .errors import ERR_INVALID_ORG_SPEC, ERR_UNKNOWN_AGENT, TOOL_NAMES, PlatoonError
+from .ratelimit import RateLimitSpec
 
 _REQUIRED_ROLE_FIELDS = ("reports_to", "budget", "model")
 _SUPERVISION_FIELDS = (
@@ -60,6 +61,7 @@ class OrgSpec:
     roles: Mapping[str, RoleSpec]
     knowledge: Mapping[str, KnowledgeSpec] = field(default_factory=dict)
     supervision: SupervisionSpec = field(default_factory=SupervisionSpec)
+    rate_limit: RateLimitSpec = field(default_factory=RateLimitSpec)
     workspace: WorkspaceSpec | None = None
 
     def role(self, name: str) -> RoleSpec:
@@ -103,6 +105,11 @@ class OrgSpec:
                 "max_invalid_outputs": self.supervision.max_invalid_outputs,
             },
         }
+        if self.rate_limit.enabled:
+            result["rate_limit"] = {
+                "max_requests": self.rate_limit.max_requests,
+                "window_s": self.rate_limit.window_s,
+            }
         if self.workspace is not None:
             result["workspace"] = {
                 "repo": str(self.workspace.repo),
@@ -173,6 +180,14 @@ def parse_spec(data: Mapping[str, Any]) -> OrgSpec:
             ),
         )
 
+    rate_limit = RateLimitSpec()
+    raw_rate_limit = data.get("rate_limit")
+    if raw_rate_limit is not None:
+        rate_limit = RateLimitSpec(
+            max_requests=int(raw_rate_limit.get("max_requests", rate_limit.max_requests)),
+            window_s=float(raw_rate_limit.get("window_s", rate_limit.window_s)),
+        )
+
     workspace = None
     raw_workspace = data.get("workspace")
     if raw_workspace is not None:
@@ -183,6 +198,7 @@ def parse_spec(data: Mapping[str, Any]) -> OrgSpec:
         roles=roles,
         knowledge=knowledge,
         supervision=supervision,
+        rate_limit=rate_limit,
         workspace=workspace,
     )
 
@@ -267,6 +283,21 @@ def validate_spec(data: Mapping[str, Any]) -> None:
             value = raw_supervision[field_name]
             if isinstance(value, bool) or not isinstance(value, (int, float)) or value <= 0:
                 _invalid(f"supervision.{field_name}", f"{field_name} 必须是正数")
+
+    raw_rate_limit = data.get("rate_limit")
+    if raw_rate_limit is not None:
+        if not isinstance(raw_rate_limit, Mapping):
+            _invalid("rate_limit", "rate_limit 必须是映射")
+        max_requests = raw_rate_limit.get("max_requests")
+        if max_requests is not None and (
+            isinstance(max_requests, bool) or not isinstance(max_requests, int) or max_requests < 0
+        ):
+            _invalid("rate_limit.max_requests", "max_requests 必须是非负整数")
+        window_s = raw_rate_limit.get("window_s")
+        if window_s is not None and (
+            isinstance(window_s, bool) or not isinstance(window_s, (int, float)) or window_s <= 0
+        ):
+            _invalid("rate_limit.window_s", "window_s 必须是正数")
 
     raw_workspace = data.get("workspace")
     if raw_workspace is not None:

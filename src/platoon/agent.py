@@ -298,6 +298,14 @@ class AgentRunner:
     def is_hung(self) -> bool:
         return self._hung
 
+    def restart(self) -> None:
+        """崩溃后的重启钩子：清掉本轮的临时故障状态，回到待命（F-SUP-007）。"""
+        self._hung = False
+        self._invalid_count = 0
+        self._last_seen = self._clock.now()
+        if self._state not in {"suspended", "exited"}:
+            self._state = "standby"
+
     def is_active(self) -> bool:
         return self._state == "active"
 

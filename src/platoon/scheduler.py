@@ -52,9 +52,12 @@ class Scheduler:
         self._wake_event = threading.Event()
         self._thread: threading.Thread | None = None
         self._error: BaseException | None = None
+        self._panics: list[tuple[str, BaseException]] = []
         self._busy = False
         self.event_handler: Callable[[Any], None] | None = None
         self.tick_handler: Callable[[], None] | None = None
+        # GA 加固：事件/定时器里的未捕获异常不再直接杀死调度线程。
+        self.panic_handler: Callable[[str, BaseException], None] | None = None
 
     def start(self) -> None:
         if self._thread is not None:
@@ -112,16 +115,26 @@ class Scheduler:
     def error(self) -> BaseException | None:
         return self._error
 
+    @property
+    def panics(self) -> list[tuple[str, BaseException]]:
+        """已捕获的调度线程异常（阶段, 异常），用于诊断。"""
+        return list(self._panics)
+
     def _run(self) -> None:
         try:
             while not self._stop_event.is_set():
                 self._busy = True
+                did_work = False
                 try:
                     did_work = self._drain_commands()
                     did_work = self._drain_one_event() or did_work
                     did_work = self._run_due_timers() or did_work
                     if self.tick_handler is not None:
                         self.tick_handler()
+                except (KeyboardInterrupt, SystemExit):
+                    raise
+                except BaseException as exc:  # pragma: no cover - 防御性兜底
+                    self._capture_panic("loop", exc)
                 finally:
                     self._busy = False
                 if not did_work:
@@ -133,6 +146,18 @@ class Scheduler:
             self._stop_event.set()
         finally:
             self._fail_pending(InternalError("调度器已停止"))
+
+    def _capture_panic(self, phase: str, exc: BaseException) -> None:
+        self._panics.append((phase, exc))
+        handler = self.panic_handler
+        if handler is None:
+            return
+        try:
+            handler(phase, exc)
+        except BaseException as nested:  # 处理器自己再崩就把调度器停下，避免静默空转
+            self._error = nested
+            self._fail_pending(nested)
+            self._stop_event.set()
 
     def _drain_commands(self) -> bool:
         did_work = False

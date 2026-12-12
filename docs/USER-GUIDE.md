@@ -79,8 +79,8 @@ python tools/check_trace.py              # 可追溯性：每个 [MVP] 功能点
 在当前分支上的预期结果（与本指南编写时一致）：
 
 ```text
-317 passed, 4 skipped                   # 不设置 PLATOON_PENDING
-317 passed, 4 skipped                   # PLATOON_PENDING=xfail
+322 passed, 4 skipped                   # 不设置 PLATOON_PENDING
+322 passed, 4 skipped                   # PLATOON_PENDING=xfail
 功能点 83 个，其中 MVP 49 个；已有测试覆盖的 MVP：49/49
 ```
 
@@ -305,6 +305,9 @@ platoon audit org.yaml --as alice --action member.invite --outcome ok --limit 10
 platoon permissions org.yaml --json
 ```
 
+> 成员角色、邀请/接受/撤销、改角色、越权错误码与审计查询的完整示例，见
+> [6.4 组织角色与权限](#64-组织角色与权限成员--邀请--审计)。
+
 - CLI 命令与输出对应 `FEATURES.md` 第 15 节的 F-CLI-001 ～ F-CLI-009；场景见
   [`specs/cli-scenarios.md`](specs/cli-scenarios.md)。
 - `--script`：给 `scripted` 角色预排回合的 YAML/JSON，格式是 `角色名: [回合, ...]`；不提供时所有角色保持 `wait`。
@@ -347,6 +350,170 @@ CLI 退出码是稳定契约：
 
 非 `scripted` 角色需要模型服务：CLI 目前只内置脚本模型，接入真实模型请用 Python API 传入实现
 `LLMProvider` 的对象。
+
+### 6.4 组织角色与权限（成员 / 邀请 / 审计）
+
+`roles` 是 **agent 岗位**（pm / dev / qa），`members` 是**人类成员**，两者互不冲突，但成员名不能
+和角色名重名。省略 `members` 时，运行时会自动补一个名为 `human` 的 owner，旧组织声明、录制与既有
+命令行为保持不变。
+
+```yaml
+org: docs-demo
+roles:
+  pm:
+    reports_to: null
+    budget: 1000
+    model: scripted
+members:
+  alice:
+    role: owner
+    display_name: Alice
+  bob:
+    role: admin
+  carol:
+    role: member
+```
+
+组织至少要有一个 `owner`，成员角色只有 `owner` / `admin` / `member` 三种。
+
+#### 权限矩阵
+
+| 操作 | owner | admin | member |
+| --- | --- | --- | --- |
+| 查看组织 / 成员名册 | ✓ | ✓ | ✓ |
+| 邀请成员、撤销邀请、移除非 owner | ✓ | ✓ | |
+| 修改成员角色 | ✓ | | |
+| 组织管理与删除、邀请 owner | ✓ | | |
+| 读取审计日志 | ✓ | ✓ | |
+| 提交 / 接管任务、发布频道、读写知识 | ✓ | ✓ | 提交 / 发布 / 读 |
+| 取消任务 | 任意任务 | 任意任务 | 仅自己发起的 |
+
+`platoon permissions` 输出机器可读矩阵；`own_only` 标出“只能操作自己资源”的动作：
+
+```bash
+$ platoon permissions org.yaml --record-dir recordings --json
+{
+  "roles": {
+    "owner": ["audit.read", "channel.publish", "...", "task.submit", "task.takeover"],
+    "admin": ["audit.read", "channel.publish", "...", "task.submit", "task.takeover"],
+    "member": ["channel.publish", "kb.read", "member.list", "org.view", "task.submit"]
+  },
+  "own_only": ["task.cancel"]
+}
+```
+
+#### 成员名册
+
+```bash
+$ platoon members org.yaml --record-dir recordings --json
+{
+  "alice": {"name": "alice", "role": "owner", "display_name": "Alice",
+            "joined_at": "2026-12-13T08:00:00+00:00", "invited_by": null},
+  "bob":   {"name": "bob", "role": "admin", "display_name": null,
+            "joined_at": "2026-12-13T08:00:00+00:00", "invited_by": null},
+  "carol": {"name": "carol", "role": "member", "display_name": null,
+            "joined_at": "2026-12-13T08:00:00+00:00", "invited_by": null}
+}
+```
+
+成员、邀请与审计都持久化在 `<record-dir>/members.json`，下一次命令会重新加载。
+
+#### 邀请 → 接受 → 改角色 → 移除
+
+`invite` 生成不可猜测的 `inv_...` token，token 本身就是接受凭证，可用 `--ttl` 指定有效期秒数：
+
+```bash
+$ platoon invite org.yaml dave --role member --ttl 3600 --as bob \
+    --record-dir recordings --json
+{
+  "token": "inv_sG13d63R5oKwkwfRM6SRlwIa",
+  "name": "dave",
+  "role": "member",
+  "invited_by": "bob",
+  "created_at": "2026-12-13T08:01:00+00:00",
+  "expires_at": "2026-12-13T09:01:00+00:00",
+  "status": "pending",
+  "accepted_at": null,
+  "revoked_by": null
+}
+
+$ platoon invitations org.yaml --status pending --record-dir recordings --json
+[{"token": "inv_sG13...", "name": "dave", "role": "member", "status": "pending", "...": "..."}]
+
+$ platoon accept org.yaml inv_sG13d63R5oKwkwfRM6SRlwIa --record-dir recordings --json
+{"name": "dave", "role": "member", "display_name": null,
+ "joined_at": "2026-12-13T08:02:00+00:00", "invited_by": "bob"}
+
+$ platoon role org.yaml dave admin --as alice --record-dir recordings --json
+{"name": "dave", "role": "admin", "display_name": null,
+ "joined_at": "2026-12-13T08:02:00+00:00", "invited_by": "bob"}
+
+$ platoon remove org.yaml dave --as bob --record-dir recordings --json
+{"name": "dave", "role": "admin", "display_name": null,
+ "joined_at": "2026-12-13T08:02:00+00:00", "invited_by": "bob"}
+
+$ platoon revoke org.yaml inv_... --as bob --record-dir recordings --json
+{"token": "inv_...", "name": "erin", "status": "revoked", "revoked_by": "bob", "...": "..."}
+```
+
+admin 可以邀请/移除非 owner、撤销邀请，但不能修改角色或邀请 owner；member 对成员管理只能查看名册。
+任何操作都不能移除或降级最后一个 owner。
+
+#### 越权与稳定错误码
+
+越权命令以退出码 `2` 失败，stderr 是稳定的 `<code>: <reason>`，且不产生业务副作用：
+
+```bash
+$ platoon invite org.yaml eve --as carol --record-dir recordings --json; echo $?
+permission_denied: 成员 carol（member）无权执行 member.invite
+2
+
+$ platoon role org.yaml alice member --as alice --record-dir recordings --json; echo $?
+last_owner: 组织至少需要保留一个 owner
+2
+```
+
+#### 审计日志
+
+成员、邀请、任务与频道动作都会写入追加式审计日志，字段固定为
+`seq` / `at` / `actor` / `action` / `target` / `outcome` / `detail`：
+
+```bash
+$ platoon audit org.yaml --as bob --record-dir recordings --json
+[
+  {"seq": 1, "at": "2026-12-13T08:01:00+00:00", "actor": "bob",
+   "action": "member.invite", "target": "dave", "outcome": "ok",
+   "detail": {"role": "member", "expires_at": "2026-12-13T09:01:00+00:00"}},
+  {"seq": 2, "at": "2026-12-13T08:02:00+00:00", "actor": "dave",
+   "action": "member.accept", "target": "dave", "outcome": "ok",
+   "detail": {"role": "member", "invited_by": "bob"}},
+  {"seq": 3, "at": "2026-12-13T08:02:00+00:00", "actor": "alice",
+   "action": "member.role", "target": "dave", "outcome": "ok",
+   "detail": {"from": "member", "to": "admin"}},
+  {"seq": 4, "at": "2026-12-13T08:02:00+00:00", "actor": "carol",
+   "action": "member.invite", "target": "eve", "outcome": "denied",
+   "detail": {"role": "member", "owner": null}}
+]
+
+$ platoon audit org.yaml --as bob --action member.invite --outcome denied \
+    --record-dir recordings --json
+[{"seq": 4, "actor": "carol", "action": "member.invite", "target": "eve",
+  "outcome": "denied", "...": "..."}]
+```
+
+过滤器：`--action` / `--actor` / `--target` / `--outcome ok|denied|rejected` / `--since <ISO>` /
+`--limit N`（返回最近 N 条）。只有 owner / admin 能读审计，member 读取会得到 `permission_denied`。
+
+#### 交互式 shell 与 Python API
+
+`platoon run org.yaml --as alice` 以指定成员进入 shell；shell 支持 `whoami`、`members`、`member`、
+`invite`、`invitations`、`accept`、`revoke`、`remove`、`role`、`permissions`、`audit` 与
+`su <member>`。Python API 对应 6.2 中的 `members()` / `invite_member()` /
+`accept_invitation()` / `set_member_role()` / `audit_log()` / `permission_matrix()` 等。
+
+功能点为 F-MEMBER-001 ～ F-MEMBER-005，CLI 旅程与验收证据见
+[`acceptance/w81-org-roles.md`](acceptance/w81-org-roles.md)、
+[`acceptance/p29-bench-docs.md`](acceptance/p29-bench-docs.md)。
 
 ---
 
@@ -561,7 +728,7 @@ python tools/check_trace.py      # 确认你引用的功能点 ID 真实存在
 ## 10. 当前能力边界
 
 下表是当前代码的真实状态（1.0.0 发布包 + Unreleased 增量）。完整测试全绿：
-**278 passed / 4 skipped**（不设置 `PLATOON_PENDING` 也全绿，没有 xfailed；跳过项为 Windows 专用脚本用例与 API 已存在的自检）。
+**322 passed / 4 skipped**（不设置 `PLATOON_PENDING` 也全绿，没有 xfailed；跳过项为 Windows 专用脚本用例与 API 已存在的自检）。
 
 ### 已实现
 

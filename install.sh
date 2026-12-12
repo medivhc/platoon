@@ -11,22 +11,20 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 VENV="${PLATOON_VENV:-$ROOT/.venv}"
-<<<<<<< HEAD
-PYTHON_BIN="${PLATOON_PYTHON:-python3}"
-PYTHON_EXPLICIT=0
-[ -n "${PLATOON_PYTHON:-}" ] && PYTHON_EXPLICIT=1
-=======
 if [ -n "${PLATOON_PYTHON:-}" ]; then
   PYTHON_BIN="$PLATOON_PYTHON"
+  PYTHON_EXPLICIT=1
 elif command -v python3 >/dev/null 2>&1; then
   PYTHON_BIN="python3"
+  PYTHON_EXPLICIT=0
 elif command -v python >/dev/null 2>&1; then
   # Termux / 精简 Linux 可能只提供 `python`。
   PYTHON_BIN="python"
+  PYTHON_EXPLICIT=0
 else
   PYTHON_BIN="python3"
+  PYTHON_EXPLICIT=0
 fi
->>>>>>> origin/main
 DEV=0
 SMOKE=1
 WHEEL=""

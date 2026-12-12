@@ -36,6 +36,7 @@ python -m pip install -e .
 ## 文档
 
 - [5 分钟快速上手](docs/QUICKSTART.md)：安装、单命令 demo、回放、取消与清理
+- [tracekit 接入与埋点](docs/TRACING.md)：开启 NDJSON 事件、pipeline/派工/验收事件与查询命令
 - [P9 发布启动包验收](docs/acceptance/p9-launch-pack.md)：单命令脚本、示例回放与用户路径验收结果
 - [产品愿景](docs/VISION.md)：问题、核心洞察、目标用户、路线图、已定决策
 - [功能文档](FEATURES.md)：按模块列出的全部功能点（只描述外部行为，不涉及实现），每个功能点有稳定 ID，并标注 MVP / V2 / 后续

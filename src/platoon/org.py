@@ -17,6 +17,7 @@ from .errors import (
     ERR_TASK_ALREADY_ENDED,
     ERR_UNKNOWN_AGENT,
     ERR_UNKNOWN_TASK,
+    REASON_AGENT_CRASHED,
     REASON_ASSIGNEE_LOST,
     REASON_ORG_STOPPED,
     TERMINAL_TASK_STATES,
@@ -25,6 +26,7 @@ from .errors import (
 from .ids import Ids
 from .kb import KnowledgeBase, KnowledgeEntry
 from .llm import LLMProvider
+from .ratelimit import RateLimiter
 from .recorder import Recorder
 from .scheduler import Scheduler
 from .spec import OrgSpec
@@ -53,6 +55,7 @@ class Org:
     supervisor_impl: Supervisor
     workspaces: WorkspaceManager | None
     agents_by_name: dict[str, AgentRunner]
+    rate_limiter: RateLimiter | None
 
     def __init__(
         self,
@@ -91,6 +94,8 @@ class Org:
             max_violations=spec.supervision.max_violations,
             max_invalid_outputs=spec.supervision.max_invalid_outputs,
         )
+        # 回放必须完整重放录制里的每个历史请求，不能因为限流丢请求。
+        self.rate_limiter = None if replay else RateLimiter(spec.rate_limit, self.clock)
         self.workspaces = None
         if spec.workspace is not None and not replay:
             self.workspaces = WorkspaceManager(
@@ -118,6 +123,7 @@ class Org:
         }
         self.scheduler.event_handler = self._handle_event
         self.scheduler.tick_handler = self._on_tick
+        self.scheduler.panic_handler = self._on_scheduler_panic
         self._build_runtime()
 
     # ---- 组织与生命周期 ------------------------------------------------
@@ -150,6 +156,7 @@ class Org:
     def submit(self, goal: str, acceptance: str, to: str) -> str:
         if to not in self.agents_by_name:
             raise PlatoonError(ERR_UNKNOWN_AGENT, reason=f"未定义角色 {to}")
+        self._acquire_request()
         return self.scheduler.call(lambda: self._submit(goal, acceptance, to))
 
     def task(self, task_id: str) -> dict[str, Any]:
@@ -159,6 +166,7 @@ class Org:
             raise PlatoonError(ERR_UNKNOWN_TASK, reason=f"未定义任务 {task_id}") from None
 
     def cancel(self, task_id: str) -> None:
+        self._acquire_request()
         self.scheduler.call(lambda: self._cancel(task_id))
 
     # ---- 监督与人工接管 ------------------------------------------------
@@ -168,6 +176,7 @@ class Org:
     def takeover(self, task_id: str, decision: str, payload: Any = None) -> None:
         if decision not in {"continue", "deliver", "cancel"}:
             raise PlatoonError(ERR_INVALID_STATE, reason=f"未知接管决策 {decision}")
+        self._acquire_request()
         self.scheduler.call(lambda: self._takeover(task_id, decision, payload))
 
     def violations(self, agent: str) -> int:
@@ -175,6 +184,7 @@ class Org:
 
     # ---- 频道、知识、预算 ----------------------------------------------
     def publish(self, channel: str, body: Any) -> None:
+        self._acquire_request()
         self.scheduler.call(lambda: self._publish(channel, body))
 
     def received(self, agent: str) -> list[dict[str, Any]]:
@@ -233,8 +243,37 @@ class Org:
         target = event["target"]
         runner = self.agents_by_name.get(target)
         if runner is not None:
-            runner.run_turn(event["payload"])
+            task_id = _event_task_id(event["payload"])
+            try:
+                runner.run_turn(event["payload"])
+            except Exception as exc:
+                self._recover_agent_crash(runner, task_id, exc)
         self._recompute_agent_states()
+        self._publish_snapshot()
+
+    def _recover_agent_crash(self, runner: AgentRunner, task_id: str | None, exc: Exception) -> None:
+        """捕获单个 agent 的未处理异常：失败当前任务、记录事件、调用重启钩子。"""
+        detail = f"{type(exc).__name__}: {exc}"
+        self.supervisor_impl.add_event("agent_crashed", agent=runner.name, task=task_id, reason=detail)
+        if task_id is not None:
+            try:
+                task = self.tasks.get(task_id)
+            except PlatoonError:
+                task = None
+            # 只失败仍在执行中的任务；delivered/awaiting_human 等状态不能直接转 failed。
+            if task is not None and task.state in {"accepted", "running"}:
+                failed = self.tasks.fail(task.id, REASON_AGENT_CRASHED)
+                if failed.issuer not in {None, HUMAN}:
+                    self._notify(str(failed.issuer), failed.observation("task_failed"))
+        runner.restart()
+        self.supervisor_impl.add_event("agent_restarted", agent=runner.name, task=task_id)
+
+    def _on_scheduler_panic(self, phase: str, exc: BaseException) -> None:
+        """调度线程兜底捕获：记录事件后继续运行，避免一次异常拖垮整个组织。"""
+        self.supervisor_impl.add_event(
+            "scheduler_panic",
+            reason=f"{phase}: {type(exc).__name__}: {exc}",
+        )
         self._publish_snapshot()
 
     def _on_tick(self) -> None:
@@ -376,6 +415,10 @@ class Org:
                 replay=self.replay,
             )
 
+    def _acquire_request(self) -> None:
+        if self.rate_limiter is not None:
+            self.rate_limiter.acquire()
+
     def _record_human_action(self, action: str, payload: Any) -> None:
         """记录人类操作在输入序列中的位置，并推进输入序号。"""
         self.recorder.record_human_action(
@@ -462,6 +505,12 @@ class Org:
             "state": runner.state,
             "children": [self._tree_node(child) for child in self.spec.subordinates(name)],
         }
+
+
+def _event_task_id(payload: Any) -> str | None:
+    task = payload.get("task") if isinstance(payload, dict) else None
+    task_id = task.get("id") if isinstance(task, dict) else None
+    return str(task_id) if task_id is not None else None
 
 
 def _event_source(event: dict[str, Any]) -> str:

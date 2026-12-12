@@ -12,9 +12,13 @@ class SupervisorEvent:
     kind: str
     agent: str | None = None
     task: str | None = None
+    reason: str | None = None
 
     def to_dict(self) -> dict[str, Any]:
-        return {"kind": self.kind, "agent": self.agent, "task": self.task}
+        event: dict[str, Any] = {"kind": self.kind, "agent": self.agent, "task": self.task}
+        if self.reason is not None:
+            event["reason"] = self.reason
+        return event
 
 
 class Supervisor:
@@ -68,8 +72,14 @@ class Supervisor:
                 "task_degraded", agent=getattr(task, "assignee", None), task=getattr(task, "id", None)
             )
 
-    def add_event(self, kind: str, agent: str | None = None, task: str | None = None) -> None:
-        self._events.append(SupervisorEvent(kind=kind, agent=agent, task=task))
+    def add_event(
+        self,
+        kind: str,
+        agent: str | None = None,
+        task: str | None = None,
+        reason: str | None = None,
+    ) -> None:
+        self._events.append(SupervisorEvent(kind=kind, agent=agent, task=task, reason=reason))
 
     def snapshot(self, tasks: Iterable[Any]) -> dict[str, Any]:
         waiting = [task for task in tasks if getattr(task, "state", None) == "awaiting_human"]

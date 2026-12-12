@@ -86,13 +86,21 @@ uv run --extra dev -p 3.13 pytest tests/ -q
 - [ ] `python tools/check_version.py` 通过
 - [ ] `pytest` 在 3.11 / 3.12 / 3.13 全绿
 - [ ] `ruff check .`、`ruff format --check .`、`mypy` 全绿
-- [ ] `python tools/check_trace.py` 输出 `MVP 32/32`
+- [ ] `python tools/check_trace.py` 输出 `MVP 35/35`
 - [ ] `python -m build` 生成 sdist 与 wheel
 - [ ] `python scripts/verify_release.py` 在干净 venv 通过
 - [ ] `python scripts/e2e_release.py` 通过并更新验收报告
+- [ ] `pytest tests/release/test_rolling_upgrade.py` 覆盖升级、自动回滚与手动回滚
 - [ ] `CHANGELOG.md`、README 与用户指南的版本/测试数量一致
+- [ ] 逐项完成 [v1.0 GA 发布检查清单](release-checklist.md)
 
-## 7. 范围说明
+## 7. 滚动升级
+
+生产部署使用 [`scripts/rolling_upgrade.py`](ROLLING-UPGRADE.md) 逐节点升级；每个节点切换前做
+健康检查，任一节点失败会自动回滚已切换节点。完整用法、目录布局与回滚验证见
+[滚动升级与回滚](ROLLING-UPGRADE.md)。
+
+## 8. 范围说明
 
 1.0 只保证源码包与 wheel 可构建、可安装、可验收；上传 PyPI、打 tag 与创建 GitHub Release
 由协调者执行。真实云模型适配器、Zenoh 通信层与 V2 回放对比之外的能力不在本版本范围内。

@@ -44,6 +44,8 @@ ERR_TASK_ALREADY_ENDED = "task_already_ended"
 ERR_OUTSIDE_WORKSPACE = "outside_workspace"
 ERR_INVALID_RECORDING = "invalid_recording"
 ERR_REPLAY_DIVERGED = "replay_diverged"
+# GA 加固：外部请求超过组织声明的限流阈值。
+ERR_RATE_LIMITED = "rate_limited"
 
 # 设计第 19 节建议的内部扩展错误码。
 ERR_INVALID_STATE = "invalid_state"
@@ -64,6 +66,7 @@ CONTRACT_ERROR_CODES = frozenset(
         ERR_OUTSIDE_WORKSPACE,
         ERR_INVALID_RECORDING,
         ERR_REPLAY_DIVERGED,
+        ERR_RATE_LIMITED,
     }
 )
 
@@ -74,6 +77,8 @@ REASON_AGENT_SUSPENDED = "agent_suspended"
 REASON_ORG_STOPPED = "org_stopped"
 REASON_INVALID_OUTPUT = "invalid_output"
 REASON_MODEL_UNAVAILABLE = "model_unavailable"
+# GA 加固：agent 单轮执行抛出未捕获异常，任务失败后由重启钩子恢复。
+REASON_AGENT_CRASHED = "agent_crashed"
 
 # ---- 外部可见状态 -------------------------------------------------------
 TASK_STATES = frozenset(

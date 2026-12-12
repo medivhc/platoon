@@ -3,9 +3,10 @@
 
 把 L4 智驾中间件的工程方法引入多 agent 协作，让一群 agent 像一家靠谱的公司一样工作：分工明确、协作灵活、越做越好，出了问题有人兜底。
 
-> 状态：**1.0.0 已发布**。MVP 32 个功能点全部实现；CLI 提供运行、录制、确定性回放与回放对比；
-> 发布包包含单命令脚本、示例回放、用户视角验收、版本一致性检查与干净环境安装验证。
-> 仓库按 spec-driven TDD 推进，当前 `143 passed, 1 skipped`，MVP 功能点覆盖 `32/32`。
+> 状态：**1.0.0 已发布**。MVP 35 个功能点全部实现；CLI 提供运行、录制、确定性回放与回放对比；
+> 发布包包含单命令脚本、示例回放、用户视角验收、版本一致性检查与干净环境安装验证，以及
+> 请求限流、崩溃自动恢复、滚动升级与回滚工具。
+> 仓库按 spec-driven TDD 推进，当前 `148 passed, 1 skipped`，MVP 功能点覆盖 `35/35`。
 
 ## 5 分钟快速上手
 
@@ -39,9 +40,12 @@ python tools/check_version.py     # 版本一致性：pyproject / __version__ / 
 python -m build                   # 生成 sdist 与 wheel
 python scripts/verify_release.py  # 全新 venv 安装 wheel 并跑通 run → replay
 python scripts/e2e_release.py     # 一键验收并更新 docs/acceptance/p11-release-e2e.md
+python scripts/rolling_upgrade.py status --root /srv/platoon --json  # 升级/回滚状态
 ```
 
-发布流程、版本升级步骤与检查清单见 [发布工程](docs/RELEASE.md)。
+发布流程、版本升级步骤与检查清单见 [发布工程](docs/RELEASE.md) 与
+[v1.0 GA 发布检查清单](docs/release-checklist.md)；滚动升级用法见
+[滚动升级与回滚](docs/ROLLING-UPGRADE.md)。
 
 ## 文档
 

@@ -70,9 +70,9 @@ python tools/check_trace.py              # 可追溯性：每个 [MVP] 功能点
 在当前分支上的预期结果（与本指南编写时一致）：
 
 ```text
-143 passed, 1 skipped                   # 不设置 PLATOON_PENDING
-143 passed, 1 skipped                   # PLATOON_PENDING=xfail
-功能点 64 个，其中 MVP 32 个；已有测试覆盖的 MVP：32/32
+148 passed, 1 skipped                   # 不设置 PLATOON_PENDING
+148 passed, 1 skipped                   # PLATOON_PENDING=xfail
+功能点 67 个，其中 MVP 35 个；已有测试覆盖的 MVP：35/35
 ```
 
 > 所有 MVP 功能点均已实现，当前没有 xfailed 用例。`PLATOON_PENDING=xfail` 仍保留：将来新增功能、先写失败用例时，它会把 `NotImplementedError` 记为 xfail，其它失败照常让流水线变红。
@@ -119,6 +119,10 @@ supervision:
   max_rejections: 2
   max_violations: 2
   max_invalid_outputs: 2
+
+rate_limit:                 # 可选：60 秒内最多 60 次变更请求
+  max_requests: 60
+  window_s: 60
 ```
 
 ### 5.2 字段说明
@@ -138,6 +142,8 @@ supervision:
 | `supervision.max_rejections` | 否 | 打回上限，默认 `2` |
 | `supervision.max_violations` | 否 | 违规上限，默认 `2` |
 | `supervision.max_invalid_outputs` | 否 | 无效模型输出上限，默认 `2` |
+| `rate_limit.max_requests` | 否 | 每个窗口内允许的变更请求数，非负整数；`0` 或省略表示不限制 |
+| `rate_limit.window_s` | 否 | 限流窗口秒数，正数，默认 `60` |
 | `workspace.repo` | 否 | 工作区仓库路径；相对路径按声明文件所在目录解析，支持 `~` |
 | `workspace.test` | 否 | 测试命令字符串 |
 
@@ -380,6 +386,7 @@ Agent 的回合来自模型。当前可执行的动作：
 | `outside_workspace` | 工具路径越出该 agent 的工作副本 |
 | `invalid_recording` | 录制不是合法 JSON、版本不支持或缺少必需结构 |
 | `replay_diverged` | 回放结果与录制不一致（任务状态或人类操作位置分叉）；`compare` 的候选运行超时或异常也用它报告 |
+| `rate_limited` | `submit` / `cancel` / `takeover` / `publish` 超过组织声明的 `rate_limit` 阈值，请求未生效 |
 
 ### 7.5 失败原因常量
 
@@ -390,6 +397,8 @@ Agent 的回合来自模型。当前可执行的动作：
 - `agent_suspended`：违规次数超过 `max_violations` 后 agent 被暂停，进行中的任务失败。
 - `invalid_output`：非 scripted 模型连续给出无效输出，超过 `max_invalid_outputs`。
 - `model_unavailable`：启动检查通过后模型调用失败；当前任务失败并通知发起方，组织继续运行。
+- `agent_crashed`：agent 单轮执行抛出未处理异常；当前任务失败并通知发起方，随后重启该 agent，
+  组织继续运行。
 - `org_stopped`：`stop()` 取消未结束任务时带上它。
 
 ---
@@ -477,7 +486,7 @@ python tools/check_trace.py      # 确认你引用的功能点 ID 真实存在
 ## 10. 当前能力边界
 
 下表是 1.0.0 发布包的真实状态。完整测试全绿：
-**143 passed / 1 skipped**（不设置 `PLATOON_PENDING` 也全绿，没有 xfailed）。
+**148 passed / 1 skipped**（不设置 `PLATOON_PENDING` 也全绿，没有 xfailed）。
 
 ### 已实现
 
@@ -500,6 +509,9 @@ python tools/check_trace.py      # 确认你引用的功能点 ID 真实存在
 - 回放对比：同一份录制可在候选组织声明或候选模型下重跑，输出任务状态、打回次数、结果、
   失败原因、预算与模型调用次数差异；不修改原录制
 - 运行期错误恢复：模型调用失败时任务以 `model_unavailable` 失败并通知发起方，组织继续运行
+- GA 加固：外部变更请求限流（`rate_limit` / `rate_limited`）、agent 单轮崩溃捕获与自动重启
+  （`agent_crashed` + `agent_restarted` 事件）、调度线程异常兜底
+- 发布与运维：`scripts/rolling_upgrade.py` 逐节点升级、健康检查、失败自动回滚与手动回滚
 - agent 生命周期：`standby` ↔ `active`，暂停 `suspended`，停止后 `exited`
 - CLI：`platoon validate`、`platoon run`、`platoon replay`、`platoon compare`、交互式 shell、
   `--submit` / `--wait` / `--export` / `--json`，以及稳定退出码和 `Ctrl-C` 优雅收尾
@@ -563,7 +575,7 @@ A：捕获 `PlatoonError`，读 `.location`（字段路径）和 `.reason`（原
 A：角色的 `budget` 字段是上限。agent 回合里的 `spend` 动作扣费；`used >= limit` 即判定耗尽，该 agent 名下 `accepted` / `running` 的任务会以 `budget_exhausted` 失败并通知发起方，之后不再为它取回合。用 `org.budget("dev")` 查单个 agent、`org.budget()` 查全组织。
 
 **Q：`org.supervisor()` 返回什么？**
-A：返回 `{state, reason, task, events}`。有任务打回超限时 `state` 为 `awaiting_human`，`task` 指出任务，`reason` 说明原因；`events` 记录 `agent_lost`、`agent_suspended`、`task_degraded` 等监督事件。`org.violations(agent)` 返回该 agent 的累计违规次数。
+A：返回 `{state, reason, task, events}`。有任务打回超限时 `state` 为 `awaiting_human`，`task` 指出任务，`reason` 说明原因；`events` 记录 `agent_lost`、`agent_suspended`、`task_degraded`、`agent_crashed`、`agent_restarted`、`scheduler_panic` 等监督事件（崩溃/panic 事件带 `reason`）。`org.violations(agent)` 返回该 agent 的累计违规次数。
 
 **Q：人类下发的任务交付后，为什么不用 `accept` 就变成 `succeeded`？**
 A：`deliver` 成功时，如果发起方是 `human`，系统直接把任务置为 `succeeded`，因为没有"人类 agent"来发 `accept`。由 agent 发起的子任务则先进入 `delivered`，等待发起方 `accept` 或 `reject`。

@@ -6,7 +6,7 @@
 ## [1.0.0] - 2026-12-12
 
 首个稳定发布。`pip install platoon` 后提供 `platoon` 命令，支持 Python 3.11 / 3.12 / 3.13。
-本版本覆盖 MVP 的全部 32 个功能点，并包含命令行、确定性回放、回放对比与发布验收工具链。
+本版本覆盖 MVP 的全部 35 个功能点，并包含命令行、确定性回放、回放对比与发布验收工具链。
 
 ### 新增
 
@@ -26,6 +26,16 @@
 - 快速上手：`docs/QUICKSTART.md` 与 `examples/demo/`，不需要真实模型即可跑通完整闭环。
 - 单命令发布脚本：`scripts/launch.sh`、`scripts/demo.sh`、`scripts/clean.sh`。
 - 性能基准：`tools/bench.py` 与 `tests/bench/` 记录 spec / 决策 / pipeline 分层基线。
+
+### GA 加固
+
+- 外部请求限流（F-SUP-006）：组织声明可配置时间窗口内的最大变更请求数；超限请求返回
+  `rate_limited`，不创建任务或调度事件，查询与回放不受影响。
+- 崩溃自动恢复（F-SUP-007）：agent 单轮未处理异常被捕获，当前任务以 `agent_crashed` 失败并通知
+  发起方，随后通过重启钩子恢复该 agent；调度线程继续运行，监督者记录崩溃/重启事件。
+- 滚动升级与回滚（F-REL-001）：新增 `scripts/rolling_upgrade.py`，支持逐节点安装、健康检查、
+  原子切换、失败自动回滚、手动回滚与状态查询。
+- 新增 `docs/release-checklist.md`，记录 v1.0 GA 的构建、测试、安装、升级与回滚验收结果。
 
 ### 发布与打包
 

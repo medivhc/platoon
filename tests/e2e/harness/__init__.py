@@ -13,7 +13,7 @@ from .harness import (
     wait_until,
 )
 from .org_spec import OrgSpec, mvp_org
-from .scripted_model import ACTIONS, WAIT, ScriptedModel, turn
+from .scripted_model import ACTIONS, WAIT, ScriptedModel, panic, turn
 
 __all__ = [
     "ACTIONS",
@@ -31,6 +31,7 @@ __all__ = [
     "garbage",
     "load_api",
     "mvp_org",
+    "panic",
     "reply",
     "stays",
     "turn",

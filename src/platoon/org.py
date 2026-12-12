@@ -412,6 +412,7 @@ class Org:
             workspaces = self.workspaces.create_all(self.spec.name, list(self.spec.roles))
             for workspace in workspaces.values():
                 workspace.test_command = self.spec.workspace.test
+                workspace.test_shell = self.spec.workspace.shell
 
         for name, role in self.spec.roles.items():
             self.agents_by_name[name] = AgentRunner(

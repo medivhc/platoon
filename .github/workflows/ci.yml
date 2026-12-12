@@ -49,15 +49,19 @@ jobs:
         run: python scripts/e2e_release.py --report /tmp/p11-release-e2e.md --json
 
   test:
-    name: 测试 (Python ${{ matrix.python }})
-    runs-on: ubuntu-latest
+    name: 测试 (${{ matrix.os }} / Python ${{ matrix.python }})
+    runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
       matrix:
+        os: [ubuntu-latest, windows-latest]
         python: ["3.11", "3.12", "3.13"]
     env:
       # 因"功能未实现"而失败的用例记为 xfail；其它失败照常让 CI 失败。见 tests/e2e/conftest.py
       PLATOON_PENDING: xfail
+      # Windows 的默认代码页不是 UTF-8；统一子进程与 pytest 的文本编码。
+      PYTHONUTF8: "1"
+      PYTHONIOENCODING: utf-8
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -66,9 +70,79 @@ jobs:
           cache: pip
       - run: pip install -e ".[dev]"
       - name: pytest
-        run: pytest -rx --junitxml=report.xml
+        run: python -m pytest -rx --junitxml=report.xml
       - name: 可追溯性检查
         run: python tools/check_trace.py
       - name: 进度摘要
-        if: always() && matrix.python == '3.12'
+        if: always() && matrix.os == 'ubuntu-latest' && matrix.python == '3.12'
         run: python tools/ci_summary.py report.xml >> "$GITHUB_STEP_SUMMARY"
+
+  android-arm64:
+    name: Android/arm64 (Termux)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      PLATOON_PENDING: xfail
+      PYTHONUTF8: "1"
+      PYTHONIOENCODING: utf-8
+    steps:
+      - uses: actions/checkout@v4
+      - name: 启用 arm64 用户态模拟
+        uses: docker/setup-qemu-action@v3
+        with:
+          platforms: arm64
+      - name: Termux 轻量验收（平台兼容 + 确定性回放）
+        run: |
+          chmod -R a+rX "$GITHUB_WORKSPACE"
+          docker run --rm --platform linux/arm64 --privileged \
+            -v "$GITHUB_WORKSPACE:/workspace:ro" -w /workspace \
+            -e PYTHONPATH=/workspace/src:/workspace \
+            -e PYTHONDONTWRITEBYTECODE=1 \
+            -e PYTHONUTF8=1 \
+            -e PYTHONIOENCODING=utf-8 \
+            termux/termux-docker:aarch64 sh -c '
+              set -eu
+              pkg update -y
+              pkg install -y python git
+              python -m pip install --quiet --disable-pip-version-check pytest pyyaml
+              git config --global --add safe.directory /workspace
+              python -m platoon --version
+              python -m pytest -q -p no:cacheprovider tests/platform
+              python -m platoon run examples/demo/org.yaml \
+                --script examples/demo/turns.yaml \
+                --record-dir "$TMPDIR/recordings" \
+                --submit "交付登录功能" --acceptance "可以登录" --to pm \
+                --wait 10 --wait-state succeeded \
+                --export "$TMPDIR/run.json" --json
+              python -m platoon replay "$TMPDIR/run.json" --task t1
+            '
+
+  package:
+    name: 纯 Python wheel（跨平台产物）
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: pip install -e ".[dev]"
+      - name: 构建通用 wheel
+        run: python -m build --wheel
+      - name: 校验无平台二进制
+        run: |
+          python - <<'PY'
+          from pathlib import Path
+          import zipfile
+          wheels = list(Path("dist").glob("platoon-*.whl"))
+          assert len(wheels) == 1, wheels
+          wheel = wheels[0]
+          assert wheel.name.endswith("-py3-none-any.whl"), wheel.name
+          with zipfile.ZipFile(wheel) as archive:
+              native = [
+                  name for name in archive.namelist()
+                  if name.lower().endswith((".so", ".pyd", ".dll", ".dylib"))
+              ]
+          assert not native, native
+          print(f"universal wheel: {wheel.name}")
+          PY

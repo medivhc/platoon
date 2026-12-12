@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-import shlex
-import shutil
 import subprocess
 from collections.abc import Iterable, Sequence
 from concurrent.futures import ThreadPoolExecutor
@@ -12,6 +10,7 @@ from pathlib import Path
 from typing import Any
 
 from .errors import ERR_FILE_NOT_FOUND, ERR_OUTSIDE_WORKSPACE, PlatoonError
+from .platforms import child_env, safe_rmtree, shell_argv
 
 _TEST_TIMEOUT_S = 120
 # worktree 创建是外部 git 子进程，按角色并行能把启动时间从“角色数 × 单次 git”压到
@@ -26,6 +25,7 @@ class Workspace:
     root: Path
     base_sha: str
     test_command: str
+    test_shell: str = "auto"
 
     def resolve_path(self, path: str) -> Path:
         """把相对路径解析到工作区内；越界抛 ``PlatoonError(outside_workspace)``。"""
@@ -50,7 +50,10 @@ class Workspace:
         target.write_text(content, encoding="utf-8")
 
     def run_tests(self) -> dict[str, Any]:
-        argv = shlex.split(self.test_command)
+        try:
+            argv = shell_argv(self.test_command, shell=self.test_shell)
+        except ValueError as exc:
+            return {"passed": False, "output": str(exc)}
         if not argv:
             return {"passed": False, "output": "测试命令为空"}
         try:
@@ -59,9 +62,15 @@ class Workspace:
                 cwd=self.root,
                 capture_output=True,
                 text=True,
+                encoding="utf-8",
+                errors="replace",
+                env=child_env(),
                 timeout=_TEST_TIMEOUT_S,
                 check=False,
             )
+        except (OSError, ValueError) as exc:
+            # 命令不存在、PowerShell 策略拒绝等都属于“测试没通过”，不应打断组织。
+            return {"passed": False, "output": str(exc)}
         except subprocess.TimeoutExpired as exc:
             output = _merge_output(exc.stdout, exc.stderr)
             return {"passed": False, "output": output}
@@ -125,7 +134,7 @@ class WorkspaceManager:
     def _add(self, path: Path) -> Workspace:
         if path.exists():
             _git(self.repo, "worktree", "remove", "--force", str(path), check=False)
-            shutil.rmtree(path, ignore_errors=True)
+            safe_rmtree(path)
         _git(self.repo, "worktree", "add", "--detach", str(path), self._base_sha)
         workspace = Workspace(root=path, base_sha=self._base_sha, test_command="")
         workspace._manager = self  # type: ignore[attr-defined]
@@ -134,13 +143,13 @@ class WorkspaceManager:
     def _remove_paths(self, paths: Iterable[Path]) -> None:
         for path in paths:
             _git(self.repo, "worktree", "remove", "--force", str(path), check=False)
-            shutil.rmtree(path, ignore_errors=True)
+            safe_rmtree(path)
         _git(self.repo, "worktree", "prune", check=False)
 
     def remove(self, workspace: Workspace) -> None:
         path = Path(workspace.root)
         _git(self.repo, "worktree", "remove", "--force", str(path), check=False)
-        shutil.rmtree(path, ignore_errors=True)
+        safe_rmtree(path)
         if path in self._created:
             self._created.remove(path)
         _git(self.repo, "worktree", "prune", check=False)
@@ -148,7 +157,7 @@ class WorkspaceManager:
     def cleanup(self) -> None:
         for path in list(reversed(self._created)):
             _git(self.repo, "worktree", "remove", "--force", str(path), check=False)
-            shutil.rmtree(path, ignore_errors=True)
+            safe_rmtree(path)
         self._created.clear()
         _git(self.repo, "worktree", "prune", check=False)
 
@@ -173,6 +182,9 @@ def _git(cwd: Path, *args: str, check: bool = True) -> str:
         ["git", "-C", str(cwd), *args],
         capture_output=True,
         text=True,
+        encoding="utf-8",
+        errors="replace",
+        env=child_env(),
         check=False,
     )
     if check and completed.returncode != 0:

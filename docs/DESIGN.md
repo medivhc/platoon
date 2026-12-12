@@ -191,6 +191,7 @@ rate_limit:                   # 可选；省略或 max_requests=0 表示不限�
 workspace:                    # 可选
   repo: /path/to/git/repo
   test: "/usr/bin/python check.py"
+  shell: auto                 # 可选：auto/direct/sh/bash/powershell/pwsh/cmd
 ```
 
 MVP 校验规则：
@@ -206,6 +207,8 @@ MVP 校验规则：
 - `supervision` 缺省时使用与标准组织一致的默认值；数值必须为正。
 - `rate_limit` 可选；`max_requests` 是非负整数，`window_s` 是正数。`max_requests=0` 表示不限制。
 - `workspace` 若存在，`repo` 必须是存在且已有至少一个 commit 的 git 仓库；`test` 非空。
+  `shell` 可选，默认 `auto`；只接受 `auto` / `direct` / `sh` / `bash` / `powershell` /
+  `pwsh` / `cmd`，非法值报 `invalid_org_spec`，`location` 为 `workspace.shell`。
 - 多余字段忽略（向前兼容）。
 
 ### 3.2 启动顺序

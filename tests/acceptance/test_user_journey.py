@@ -12,6 +12,8 @@ import subprocess
 import sys
 from pathlib import Path
 
+import pytest
+
 REPO = Path(__file__).resolve().parents[2]
 SCRIPTS = REPO / "scripts"
 DEMO = REPO / "examples" / "demo"
@@ -29,6 +31,11 @@ CANCEL_TURNS = """\
 dev:
   - {action: wait}
 """
+
+pytestmark = pytest.mark.skipif(
+    os.name == "nt",
+    reason="这些用例执行 POSIX shell 单命令脚本；Windows 路径由 test_windows_scripts.py 覆盖",
+)
 
 
 def _run(

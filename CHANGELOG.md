@@ -7,6 +7,9 @@
 
 ### 新增
 
+- 跨平台支持（W-40）：Windows/PowerShell 与 Android/Termux 节点。新增 `install.ps1`、
+  `scripts/*.ps1`、`scripts/check.sh|ps1` 与 [`docs/PLATFORMS.md`](docs/PLATFORMS.md)；
+  工作区测试命令支持 `workspace.shell` 平台分支；CI 增加 Windows 与 Termux arm64 矩阵。
 - HTTP / webhook 渠道（F-COMM-004）：`platoon serve` 提供任务提交、任务查询、健康检查与用量查询，
   支持可选共享令牌、组织限流与稳定 HTTP 错误码。
 - 预算与用量明细（F-BUDGET-004）：`Org.usage()`、CLI `usage` 与 `GET /usage` 增加剩余、
@@ -30,11 +33,14 @@
 - 新增三条真实用户旅程验收：`./install.sh` 安装 → 启动 → 执行 scripted 回合 → 取消 → 回放、
   HTTP 渠道提交与查询、CLI 预算与用量明细。用例只通过安装后的 `platoon` 子进程工作，
   任何一条失败都会让测试套件变红。
+- 新增 4 条已安装 CLI 的 P3 闭环验收：`run --submit --export` → `replay`、分叉/损坏录制与
+  修复后重放、真实 `Ctrl-C` 导出并退出 130、`--submit` 缺少 `--to` 的启动前校验。见
+  [`docs/acceptance/p3-stage2.md`](docs/acceptance/p3-stage2.md) 第 8 节。
 
 ### 文档
 
 - 同步 `FEATURES.md`、`docs/DESIGN.md`、`docs/USER-GUIDE.md`、`docs/QUICKSTART.md`、
-  `docs/specs/stage2-scenarios.md` 与 P14 验收清单。
+  `docs/specs/stage2-scenarios.md` 与 P14 验收清单；刷新阶段二验收清单的当前证据。
 - `docs/VISION.md` 路线图功能点数量同步为当前 `FEATURES.md`：MVP 44、V2 27、后续 7。
 
 

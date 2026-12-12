@@ -10,8 +10,11 @@ import subprocess
 import sys
 from pathlib import Path
 
-# 工作区仓库的测试命令：ok.txt 的内容是 yes 时通过
-WORKSPACE_TEST = f"{sys.executable} check.py"
+# 工作区仓库的测试命令：ok.txt 的内容是 yes 时通过。
+# Windows 的解释器可能位于带空格的路径（如 ``C:\Program Files\...``），需要整体加引号；
+# ``platoon.platforms.split_command_line`` 会按平台规则把外层引号剥掉。
+_PYTHON_EXE = f'"{sys.executable}"' if " " in sys.executable else sys.executable
+WORKSPACE_TEST = f"{_PYTHON_EXE} check.py"
 CHECK_PY = "import sys\nsys.exit(0 if open('ok.txt').read().strip() == 'yes' else 1)\n"
 
 

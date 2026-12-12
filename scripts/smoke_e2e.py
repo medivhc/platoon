@@ -102,6 +102,9 @@ def _clean_env(*, source: bool = False) -> dict[str, str]:
     for name in ("PYTHONPATH", "PYTHONHOME"):
         env.pop(name, None)
     env["PYTHONNOUSERSITE"] = "1"
+    # Windows 默认代码页不是 UTF-8；统一子进程的文本编码，避免中文输出乱码。
+    env.setdefault("PYTHONUTF8", "1")
+    env.setdefault("PYTHONIOENCODING", "utf-8")
     if source:
         # 仓库测试用：从未安装的源码树跑，避免被环境里残留的旧 platoon 干扰。
         # 安装后 smoke 不应传 --source，否则会掩盖安装问题。
@@ -138,6 +141,8 @@ def _run(
             cwd=cwd,
             env=env or _clean_env(),
             text=True,
+            encoding="utf-8",
+            errors="replace",
             capture_output=True,
             timeout=timeout,
             check=False,

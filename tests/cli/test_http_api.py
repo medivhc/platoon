@@ -7,10 +7,11 @@ from __future__ import annotations
 
 import json
 import os
-import select
+import queue
 import signal
 import subprocess
 import sys
+import threading
 import time
 from pathlib import Path
 from typing import Any
@@ -99,19 +100,22 @@ def server(tmp_path: Path):
     )
     try:
         assert proc.stdout is not None
-        ready, _, _ = select.select([proc.stdout], [], [], 20)
-        if not ready:
-            raise AssertionError(f"HTTP 服务未在 20s 内启动：{proc.stderr.read() if proc.stderr else ''}")
-        line = proc.stdout.readline()
+        line = _readline(proc.stdout, timeout=20)
         if not line:
-            raise AssertionError(f"HTTP 服务启动失败：{proc.stderr.read() if proc.stderr else ''}")
+            detail = _stderr_when_stopped(proc)
+            raise AssertionError(f"HTTP 服务启动失败：{detail}")
         info = json.loads(line)
         assert info["event"] == "listening"
         yield info["url"]
     finally:
         try:
             if proc.poll() is None:
-                proc.send_signal(signal.SIGINT)
+                # Windows 的 Popen.send_signal(SIGINT) 不能可靠地走 Ctrl+C 路径；
+                # 清理阶段用 terminate 即可，服务语义由 POSIX CI 覆盖。
+                if os.name == "nt":
+                    proc.terminate()
+                else:
+                    proc.send_signal(signal.SIGINT)
                 try:
                     proc.wait(timeout=10)
                 except subprocess.TimeoutExpired:
@@ -122,6 +126,27 @@ def server(tmp_path: Path):
             for stream in (proc.stdout, proc.stderr):
                 if stream is not None:
                     stream.close()
+
+
+def _readline(stream: Any, *, timeout: float) -> str:
+    """从管道读一行，带超时；兼容 Windows 上 select 不支持管道的事实。"""
+    lines: queue.Queue[str] = queue.Queue(maxsize=1)
+    threading.Thread(target=lambda: lines.put(stream.readline()), daemon=True).start()
+    try:
+        return lines.get(timeout=timeout)
+    except queue.Empty:
+        return ""
+
+
+def _stderr_when_stopped(proc: subprocess.Popen[str]) -> str:
+    if proc.poll() is None:
+        proc.terminate()
+        try:
+            proc.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+    assert proc.stderr is not None
+    return proc.stderr.read()
 
 
 @pytest.mark.feature("F-COMM-004")

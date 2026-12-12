@@ -218,3 +218,13 @@ ruff check / ruff format --check / mypy（三个目标文件）
 ```
 
 复现探针使用 `mvp_org()` + `ScriptedModel` / `FakeLLM`，临时脚本放在 `/tmp/opencode`，未提交到仓库。建议后续把 P8-01、P8-02、P8-03 分别补成 e2e 用例后再修。
+
+## 后续处理（P14，2026-12-12）
+
+- **P8-06 已修复**：`version` 缺失即 `invalid_recording`，不再默认当前版本。
+- **P8-07 已修复**：校验 `messages` 元素字段，以及 `model_calls` 的 `observation` / `turn` /
+  `invalid` / `text` / `cost` / `messages` 类型；类型错误在回放前拒绝。
+- **P8-05 保持现语义并补文档**：文件不存在/不可读仍是 CLI `cli_error`（退出码 1），
+  文件存在但结构损坏才是 `invalid_recording`（退出码 2）。
+- 新增损坏 JSON、版本不匹配、缺必需列表、元素字段错误与修复后重放用例，见
+  [`p14-p3-loop.md`](../acceptance/p14-p3-loop.md)。

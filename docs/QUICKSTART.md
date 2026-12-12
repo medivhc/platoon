@@ -231,7 +231,10 @@ platoon replay /tmp/broken.json
 ```
 
 注意：如果录制文件根本不存在，CLI 会以 `cli_error` 退出码 1 报错；`invalid_recording`
-针对的是文件存在但内容损坏的情况。
+针对的是文件存在但内容损坏的情况。缺少 `version`、版本不是 `1`、缺少
+`messages` / `task_events` / `model_calls` 列表，或列表元素字段类型错误，同样返回
+`invalid_recording` 和退出码 2；错误信息会指出具体字段。修好文件后可以直接重新执行
+`platoon replay`。
 
 错误码与退出码约定见[用户指南第 6.3 节](USER-GUIDE.md#63-命令行cli)。
 

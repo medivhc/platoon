@@ -680,9 +680,18 @@ MVP 至少包含：
 `model_calls` 元素至少含 `role/observation/turn`。额外元数据可以存在文件里，但不要依赖测试读取。
 阶段三起导出还会附带 `tasks` 任务快照与 `budget` 预算快照，只供 `compare()` 作基线；它们不是
 `F-REC-002` 回放契约的一部分。
-读取时同时校验 `human_actions`：动作必须属于 `submit/publish/cancel/takeover/stop`，payload 必须是对象，
-各动作的必需字段（目标、验收标准、接收人、频道、任务、接管决策等）必须是正确类型的字符串；
-`task_events.state` 必须是已知任务状态。任一校验失败都抛 `invalid_recording`，不进入回放。
+
+读取时做完整结构校验，任何一项失败都抛 `invalid_recording`，不进入回放：
+
+- `version` 必须存在且等于当前录制版本；缺失、布尔值、字符串或未来版本都拒绝，不能静默按当前版本读取。
+- `messages` / `task_events` / `model_calls` 必须显式存在且是列表；`human_actions` 可以缺失，视为没有人类操作。
+- `messages` 元素必须是对象，`source/target/event` 是字符串，`task` 是字符串或 `null`。
+- `model_calls` 元素的 `role` 是字符串，`observation` 是对象，`turn` 是对象或 `null`；可选的
+  `invalid` 是布尔值，`text` 是字符串或 `null`，`cost` 是非布尔整数或 `null`，`messages` 是列表或 `null`。
+- `task_events.state` 必须是已知任务状态。
+- `human_actions` 的动作必须属于 `submit/publish/cancel/takeover/stop`，payload 必须是对象，
+  各动作的必需字段（目标、验收标准、接收人、频道、任务、接管决策等）必须是正确类型的字符串；
+  `after_seq` 必须是非负整数并按非递减顺序排列。
 
 ### 15.2 导出
 

@@ -80,6 +80,42 @@
 - Then 系统立即抛出 `replay_diverged`，指出越界的 `after_seq`
 - And 不等待回放超时
 
+### F-REC-002-m 损坏的 JSON 文件被拒绝
+
+- Given 一份不是合法 JSON 的录制文件
+- When 用户调用回放
+- Then 系统抛出 `invalid_recording`，原因包含 JSON 解析失败
+- And 不输出 traceback、不启动回放
+
+### F-REC-002-n 版本缺失或不支持被拒绝
+
+- Given 一份录制，缺少 `version`，或版本为 `0` / `2` / 字符串 / 布尔值
+- When 用户调用回放
+- Then 系统抛出 `invalid_recording`，指出缺失或不受支持的版本
+- And 不把缺失版本静默当作当前版本
+
+### F-REC-002-o 必需列表缺失被拒绝
+
+- Given 一份录制，缺少 `messages`、`task_events` 或 `model_calls`
+- When 用户调用回放
+- Then 系统抛出 `invalid_recording`，指出缺少的列表
+- And 不进入回放
+
+### F-REC-002-p 录制元素字段损坏被拒绝
+
+- Given 一份录制的 `messages` 元素缺少来源/目标/事件，或 `model_calls` 的
+  `observation` / `turn` / `cost` 类型错误
+- When 用户调用回放
+- Then 系统抛出 `invalid_recording`，指出具体列表与元素
+- And 不把类型错误降级为 `replay_diverged` 或静默跳过
+
+### F-REC-002-q 修复录制后可以恢复回放
+
+- Given 一份原本可回放的录制被注入损坏内容
+- When 用户先回放失败，再把同一文件修复为原始内容
+- Then 第二次回放成功，任务状态与原始录制一致
+- And 不需要重启进程或清理回放临时目录
+
 ---
 
 ## 2. Agent 运行时

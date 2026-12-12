@@ -13,6 +13,20 @@
   模型调用次数/成本、显式 spend 与利用率；`Org.budget()` 保持 `{used, limit}` 兼容。
 - `docs/acceptance/w18-install-real.md`：真实干净环境安装 smoke 与 HTTP 渠道证据。
 
+### 修复
+
+- 录制读取不再把缺失的 `version` 静默当作当前版本；版本缺失、类型错误或未来版本都以
+  `invalid_recording` 拒绝。
+- `messages` / `task_events` / `model_calls` 成为显式必需列表；消息字段、模型调用的
+  `observation` / `turn` / `cost` 类型和人类操作 `after_seq` 顺序都会在回放前校验。
+- 增加损坏 JSON、版本不匹配、缺字段、元素类型错误与“修复同一文件后重新回放”的 e2e/CLI 用例。
+
+### 文档
+
+- 同步 `FEATURES.md`、`docs/DESIGN.md`、`docs/USER-GUIDE.md`、`docs/QUICKSTART.md`、
+  `docs/specs/stage2-scenarios.md` 与 P14 验收清单。
+
+
 ## [1.0.0] - 2026-12-12
 
 首个稳定版本。MVP 35 个功能点全部实现，支持 Python 3.11 / 3.12 / 3.13。完整说明、安装方式、

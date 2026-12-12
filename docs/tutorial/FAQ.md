@@ -258,7 +258,8 @@ except PlatoonError as exc:
 
 ### Q21：`invalid_recording` 和 `replay_diverged` 有什么区别？
 
-- `invalid_recording`：录制本身不合法，例如不是 JSON、版本不支持、缺少必需字段、人类动作非法。
+- `invalid_recording`：录制本身不合法，例如不是 JSON、缺少 `version` 或版本不支持、缺少
+  `messages` / `task_events` / `model_calls`、元素字段类型错误、人类动作非法。
 - `replay_diverged`：录制合法，但回放出来的任务状态或人类操作位置与录制不一致。
 
 两者都是契约错误，CLI 退出码为 2，不会打印 traceback。

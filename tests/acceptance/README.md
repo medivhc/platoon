@@ -27,6 +27,7 @@
 | 12 | 启动前参数校验 | `platoon run --submit` 缺少 `--to`，不创建录制目录 | `test_cli_submit_without_to_fails_before_launch` |
 | 13 | CLI 回放发布与停止 | 安装后的 `platoon run` + `publish` / `stop` + 回放 | `test_cli_replay_publish_and_stop_journey` |
 | 14 | CLI 回放人工接管 | 安装后的 `platoon run` + 三次打回 + `takeover` + 回放 | `test_cli_replay_takeover_journey` |
+| 15 | 完整用户旅程：安装 → 创建组织 → 下发 → 审批/返工 → 回放 | `./install.sh` + 手写 org/turns + `platoon validate` + `run --submit --export` + `replay` | `test_install_create_org_submit_approve_and_replay` |
 
 ## 运行
 
@@ -36,11 +37,15 @@ PLATOON_PENDING=xfail pytest tests/ -q   # CI 同款全量门槛
 ```
 
 这些用例会在临时目录里启动真实子进程，不会改写仓库里的 `recordings/`。`demo.sh` 的录制输出
-通过 `PLATOON_DEMO_OUT` 指向 pytest 的临时目录。
+通过 `PLATOON_DEMO_OUT` 指向 pytest 的临时目录。完整旅程也可以单独运行，并把报告写到 docs：
+
+```bash
+python scripts/journey_e2e.py --report docs/acceptance/p27-user-journey.md
+```
 
 ## 发布前检查
 
-- [ ] 十四条验收路径全部通过
+- [ ] 十五条验收路径全部通过
 - [ ] `README.md` 的「5 分钟快速上手」命令与 `scripts/` 实际行为一致
 - [ ] `examples/demo/run.json` 能被当前版本回放
 - [ ] `scripts/clean.sh` 不会误删源码、`.git` 或 `examples/`

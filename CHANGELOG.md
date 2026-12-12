@@ -49,6 +49,10 @@
 - P22 补测已安装 CLI 的发布/停止与人工接管回放；CLI 错误恢复增加版本缺失后修复、模型调用
   元素损坏、人类操作 `after_seq` 越界与未知 `--task` 的稳定错误码断言。见
   [`docs/acceptance/p3-stage2.md`](docs/acceptance/p3-stage2.md) 第 9 节。
+- P27 新增完整用户旅程 e2e：`scripts/journey_e2e.py` 从 `./install.sh` 安装开始，手写组织声明
+  与回合脚本，完成校验、下发、PM 打回/返工/验收、导出与确定性回放；`tests/acceptance/`
+  用真实子进程守护同一旅程。报告写入
+  [`docs/acceptance/p27-user-journey.md`](docs/acceptance/p27-user-journey.md)。
 
 ### 文档
 

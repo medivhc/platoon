@@ -2,7 +2,7 @@
 
 本指南面向第一次使用 Platoon 的开发者，说明如何安装、启动、下发任务、定义组织，以及当前版本实际能做什么、还不能做什么。只想先跑起来，直接看[5 分钟快速上手](QUICKSTART.md)；想按步骤学习，看[新手教程](tutorial/README.md)。
 
-> 重要：本文只描述**当前代码的真实行为**。MVP 的 44 个功能点已全部实现并有测试覆盖，其中 CLI 的 9 个功能点（F-CLI-001 ～ F-CLI-009）把校验、运行、查询、人工操作、录制与回放固定为稳定命令契约；阶段二补齐了 CLI 回放、回放一致性校验和运行期错误恢复；阶段三补上回放对比（`platoon compare`）；阶段四补上发布脚本、示例回放与用户视角验收；1.0 统一版本与发布元数据，提供一键安装、安装后 smoke、CHANGELOG、release notes、版本一致性检查、sdist/wheel 构建、干净环境安装验证与一键端到端验收；W18 发布后迭代补充 HTTP / webhook 渠道、预算用量明细与真实干净环境安装证据。流程见[发布工程](RELEASE.md)。真实模型适配器、Zenoh 通信层等面向完整产品的能力列在[第 10 节](#10-当前能力边界)。
+> 重要：本文只描述**当前代码的真实行为**。MVP 的 49 个功能点已全部实现并有测试覆盖，其中 CLI 的 9 个功能点（F-CLI-001 ～ F-CLI-009）把校验、运行、查询、人工操作、录制与回放固定为稳定命令契约；阶段二补齐了 CLI 回放、回放一致性校验和运行期错误恢复；阶段三补上回放对比（`platoon compare`）；阶段四补上发布脚本、示例回放与用户视角验收；1.0 统一版本与发布元数据，提供一键安装、安装后 smoke、CHANGELOG、release notes、版本一致性检查、sdist/wheel 构建、干净环境安装验证与一键端到端验收；W18 发布后迭代补充 HTTP / webhook 渠道、预算用量明细与真实干净环境安装证据。流程见[发布工程](RELEASE.md)。真实模型适配器、Zenoh 通信层等面向完整产品的能力列在[第 10 节](#10-当前能力边界)。
 
 ---
 
@@ -79,8 +79,8 @@ python tools/check_trace.py              # 可追溯性：每个 [MVP] 功能点
 在当前分支上的预期结果（与本指南编写时一致）：
 
 ```text
-313 passed, 4 skipped                   # 不设置 PLATOON_PENDING
-313 passed, 4 skipped                   # PLATOON_PENDING=xfail
+317 passed, 4 skipped                   # 不设置 PLATOON_PENDING
+317 passed, 4 skipped                   # PLATOON_PENDING=xfail
 功能点 83 个，其中 MVP 49 个；已有测试覆盖的 MVP：49/49
 ```
 

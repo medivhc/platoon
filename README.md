@@ -112,6 +112,7 @@ python scripts/rolling_upgrade.py status --root /srv/platoon --json  # 升级/�
 ## 文档
 
 - [跨平台支持](docs/PLATFORMS.md)：Windows/PowerShell、Android/Termux、路径/shell/信号差异与 CI 矩阵
+- [跨平台冒烟（2026-12）](docs/cross-platform.md)：Linux / Termux arm64 实测，Windows/macOS 覆盖边界与复现命令
 - [新手教程](docs/tutorial/README.md)：安装 → 首个任务 → 验收闭环三篇，附 [FAQ](docs/tutorial/FAQ.md)
 - [5 分钟快速上手](docs/QUICKSTART.md)：安装、单命令 demo、回放、取消与清理
 - [tracekit 接入与埋点](docs/TRACING.md)：开启 NDJSON 事件、pipeline/派工/收工/验收事件与查询命令

@@ -12,6 +12,7 @@ from typing import Any, NoReturn
 import yaml
 
 from .errors import ERR_INVALID_ORG_SPEC, ERR_UNKNOWN_AGENT, TOOL_NAMES, PlatoonError
+from .platforms import SHELLS, child_env
 from .ratelimit import RateLimitSpec
 
 _REQUIRED_ROLE_FIELDS = ("reports_to", "budget", "model")
@@ -45,6 +46,7 @@ class KnowledgeSpec:
 class WorkspaceSpec:
     repo: Path
     test: str
+    shell: str = "auto"
 
 
 @dataclass(frozen=True)
@@ -115,6 +117,8 @@ class OrgSpec:
                 "repo": str(self.workspace.repo),
                 "test": self.workspace.test,
             }
+            if self.workspace.shell != "auto":
+                result["workspace"]["shell"] = self.workspace.shell
         return result
 
 
@@ -191,7 +195,11 @@ def parse_spec(data: Mapping[str, Any]) -> OrgSpec:
     workspace = None
     raw_workspace = data.get("workspace")
     if raw_workspace is not None:
-        workspace = WorkspaceSpec(repo=Path(raw_workspace["repo"]), test=raw_workspace["test"])
+        workspace = WorkspaceSpec(
+            repo=Path(raw_workspace["repo"]),
+            test=raw_workspace["test"],
+            shell=str(raw_workspace.get("shell", "auto")).strip().lower() or "auto",
+        )
 
     return OrgSpec(
         name=data["org"],
@@ -309,6 +317,10 @@ def validate_spec(data: Mapping[str, Any]) -> None:
         test = raw_workspace.get("test")
         if not isinstance(test, str) or not test.strip():
             _invalid("workspace.test", "test 必须是非空字符串")
+        shell = raw_workspace.get("shell", "auto")
+        if not isinstance(shell, str) or shell.strip().lower() not in SHELLS:
+            allowed = ", ".join(sorted(SHELLS))
+            _invalid("workspace.shell", f"shell 必须是以下之一：{allowed}")
         _validate_git_repo(Path(repo), "workspace.repo")
 
 
@@ -376,6 +388,9 @@ def _validate_git_repo(repo: Path, location: str) -> None:
             ["git", "-C", str(repo), "rev-parse", "--verify", "HEAD"],
             capture_output=True,
             text=True,
+            encoding="utf-8",
+            errors="replace",
+            env=child_env(),
             check=False,
         )
     except OSError as exc:

@@ -29,6 +29,11 @@ import pytest
 REPO = Path(__file__).resolve().parents[2]
 INSTALL = REPO / "install.sh"
 TOKEN = "p17-secret"
+
+pytestmark = pytest.mark.skipif(
+    os.name == "nt",
+    reason="三条旅程都通过 POSIX install.sh 安装；Windows 由 tests/acceptance/test_windows_scripts.py 覆盖",
+)
 DEFAULT_TIMEOUT = 20.0
 TERMINAL_STATES = {"succeeded", "failed", "cancelled"}
 

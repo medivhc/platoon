@@ -8,6 +8,8 @@ import subprocess
 import sys
 from pathlib import Path
 
+import pytest
+
 REPO = Path(__file__).resolve().parents[2]
 SMOKE = REPO / "scripts" / "smoke_e2e.py"
 INSTALL = REPO / "install.sh"
@@ -26,6 +28,10 @@ def _run(args: list[str], *, timeout: int = 180) -> subprocess.CompletedProcess[
     )
 
 
+@pytest.mark.skipif(
+    os.name == "nt",
+    reason="检查 POSIX install.sh 的 bash 语法与可执行位；Windows 使用 install.ps1",
+)
 def test_install_script_is_executable_and_wires_venv_pip_entry_and_smoke() -> None:
     assert INSTALL.is_file(), "缺少仓库根目录的一键安装脚本 install.sh"
     assert os.access(INSTALL, os.X_OK), "install.sh 必须可执行"

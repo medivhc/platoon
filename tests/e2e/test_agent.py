@@ -9,6 +9,7 @@ import subprocess
 
 import pytest
 
+from platoon.platforms import split_command_line
 from tests.e2e.conftest import WORKSPACE_TEST
 from tests.e2e.flows import ACCEPT, GOAL, delegate_to_dev, deliver_ok
 from tests.e2e.harness import (
@@ -193,7 +194,7 @@ def test_F_AGENT_005_b_delivered_change_merges_back_into_the_workspace(spec, wor
     change = t["result"]["change"]
 
     subprocess.run(["git", "apply", "-"], input=change, text=True, cwd=workspace, check=True)
-    assert subprocess.run(WORKSPACE_TEST.split(), cwd=workspace).returncode == 0
+    assert subprocess.run(split_command_line(WORKSPACE_TEST), cwd=workspace).returncode == 0
 
 
 # ---------------------------------------------------------- AGENT-006 ----

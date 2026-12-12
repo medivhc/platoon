@@ -11,7 +11,7 @@
 | --- | --- |
 | Python | 3.11 或更高 |
 | 运行时依赖 | `pyyaml>=6`（安装 Platoon 时自动安装） |
-| 命令行 | 任意 POSIX shell；Windows 请使用 PowerShell 或 Git Bash |
+| 命令行 | 任意 POSIX shell；Windows 10/11 请使用 PowerShell（也可用 Git Bash） |
 | `git` | 从仓库克隆、使用工作区能力时需要 |
 
 先确认版本：
@@ -45,6 +45,16 @@ source .venv/bin/activate          # Windows PowerShell: .venv\Scripts\Activate.
 ./install.sh --no-smoke            # 只安装
 ./install.sh --wheel dist/platoon-1.0.0-py3-none-any.whl
 ```
+
+Windows 使用功能等价的 PowerShell 脚本：
+
+```powershell
+.\install.ps1 -Dev
+.\install.ps1 -NoSmoke
+.\install.ps1 -Wheel dist\platoon-1.0.0-py3-none-any.whl
+```
+
+Android/Termux 的安装、临时目录与端口限制见 [跨平台支持](../PLATFORMS.md)。
 
 也可以手动安装：
 

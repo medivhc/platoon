@@ -8,14 +8,33 @@ else
   ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 fi
 
-PYTHON_BIN="${PLATOON_PYTHON:-python3}"
+if [ -n "${PLATOON_PYTHON:-}" ]; then
+  PYTHON_BIN="$PLATOON_PYTHON"
+elif command -v python3 >/dev/null 2>&1; then
+  PYTHON_BIN="python3"
+elif command -v python >/dev/null 2>&1; then
+  PYTHON_BIN="python"
+else
+  PYTHON_BIN="python3"
+fi
 
 # 解析出的解释器命令。调用方在 ensure_platoon 返回后读取它。
 PLATOON_PYTHON_CMD=""
 
-_platoon_python() {
+_venv_python() {
+  # Git Bash / MSYS 下 venv 是 Scripts/python.exe；Android/Termux 与 Linux 是 bin/python。
   if [ -x "$ROOT/.venv/bin/python" ]; then
     printf '%s\n' "$ROOT/.venv/bin/python"
+  elif [ -x "$ROOT/.venv/Scripts/python.exe" ]; then
+    printf '%s\n' "$ROOT/.venv/Scripts/python.exe"
+  fi
+}
+
+_platoon_python() {
+  local venv_python
+  venv_python="$(_venv_python)"
+  if [ -n "$venv_python" ]; then
+    printf '%s\n' "$venv_python"
   else
     printf '%s\n' "$PYTHON_BIN"
   fi
@@ -52,10 +71,10 @@ ensure_platoon() {
     return 0
   fi
 
-  if [ ! -x "$ROOT/.venv/bin/python" ]; then
+  if [ -z "$(_venv_python)" ]; then
     "$PYTHON_BIN" -m venv "$ROOT/.venv"
   fi
-  py="$ROOT/.venv/bin/python"
+  py="$(_venv_python)"
   "$py" -m pip install --quiet --disable-pip-version-check -e "$ROOT"
 
   if ! "$py" -c 'import platoon, yaml' >/dev/null 2>&1; then

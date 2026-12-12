@@ -25,6 +25,12 @@
   `observation` / `turn` / `cost` 类型和人类操作 `after_seq` 顺序都会在回放前校验。
 - 增加损坏 JSON、版本不匹配、缺字段、元素类型错误与“修复同一文件后重新回放”的 e2e/CLI 用例。
 
+### 测试
+
+- 新增三条真实用户旅程验收：`./install.sh` 安装 → 启动 → 执行 scripted 回合 → 取消 → 回放、
+  HTTP 渠道提交与查询、CLI 预算与用量明细。用例只通过安装后的 `platoon` 子进程工作，
+  任何一条失败都会让测试套件变红。
+
 ### 文档
 
 - 同步 `FEATURES.md`、`docs/DESIGN.md`、`docs/USER-GUIDE.md`、`docs/QUICKSTART.md`、

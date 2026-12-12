@@ -1,8 +1,8 @@
 # 用户视角发布验收
 
 `tests/acceptance/` 是发布前的最后一道产品闸门：它不 import `platoon` 的内部模块，也不使用
-`tests/e2e/harness`，而是像真实用户一样执行 `scripts/` 下的单命令脚本或
-`python -m platoon` 子进程。
+`tests/e2e/harness`，而是像真实用户一样执行 `install.sh`、`scripts/` 下的单命令脚本或
+安装后的 `platoon` 子进程。
 
 与按功能点组织的 `tests/e2e/` 互补：
 
@@ -18,6 +18,9 @@
 | 3 | 不跑组织，直接回放随包录制 | `platoon replay examples/demo/run.json --task t1` | `test_committed_demo_recording_replays_without_the_original_run` |
 | 4 | 错误路径 | 缺失声明、非法声明、损坏录制 | `test_user_gets_actionable_errors_without_traceback` |
 | 5 | 清理现场 | `./scripts/clean.sh` / `--all` | `test_clean_removes_generated_artifacts_without_touching_venv` |
+| 6 | 安装 → 启动 → 回合 → 取消 → 回放 | `./install.sh` + 安装后的 `platoon run` + `submit/task/cancel/export/quit` | `test_user_installs_then_launches_turns_and_cancels` |
+| 7 | HTTP 渠道 | 安装后的 `platoon serve` + `POST /tasks` + `GET /tasks/{id}` + `GET /usage` | `test_http_channel_journey` |
+| 8 | 预算明细 | 安装后的 `platoon run` + `submit/usage/budget` | `test_budget_detail_journey` |
 
 ## 运行
 
@@ -31,7 +34,7 @@ PLATOON_PENDING=xfail pytest tests/ -q   # CI 同款全量门槛
 
 ## 发布前检查
 
-- [ ] 五条验收路径全部通过
+- [ ] 八条验收路径全部通过
 - [ ] `README.md` 的「5 分钟快速上手」命令与 `scripts/` 实际行为一致
 - [ ] `examples/demo/run.json` 能被当前版本回放
 - [ ] `scripts/clean.sh` 不会误删源码、`.git` 或 `examples/`

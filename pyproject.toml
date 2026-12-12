@@ -88,3 +88,9 @@ ignore_missing_imports = true
 warn_unused_ignores = true
 warn_redundant_casts = true
 check_untyped_defs = true
+
+# vendored SDK 原样跟随上游，不参与本项目的类型检查；`exclude` 不会跳过被
+# platoon.tracing 传递导入的模块，因此还需要显式忽略。
+[[tool.mypy.overrides]]
+module = ["platoon._vendor.*"]
+ignore_errors = true

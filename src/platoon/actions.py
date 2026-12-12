@@ -135,12 +135,28 @@ class ActionExecutor:
             else:
                 context.tasks.transition(task.id, "delivered")
                 context.notify(str(task.issuer), task.observation("task_delivered"))
+            trace_emit(
+                "task.deliver",
+                task=task.id,
+                parent=task.parent,
+                by=context.actor,
+                result="success",
+                next_state=task.state,
+            )
             return _result("deliver", result={"task": task.snapshot()})
 
         reason = str(turn.get("reason", ""))
         context.tasks.fail(task.id, reason)
         if task.issuer != HUMAN:
             context.notify(str(task.issuer), task.observation("task_failed"))
+        trace_emit(
+            "task.deliver",
+            task=task.id,
+            parent=task.parent,
+            by=context.actor,
+            result="failed",
+            next_state=task.state,
+        )
         return _result("deliver", result={"task": task.snapshot()})
 
     def _reject(self, turn: Mapping[str, Any], context: ActionContext) -> ActionResult:

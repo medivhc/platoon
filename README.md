@@ -56,7 +56,7 @@ python scripts/rolling_upgrade.py status --root /srv/platoon --json  # 升级/�
 
 - [新手教程](docs/tutorial/README.md)：安装 → 首个任务 → 验收闭环三篇，附 [FAQ](docs/tutorial/FAQ.md)
 - [5 分钟快速上手](docs/QUICKSTART.md)：安装、单命令 demo、回放、取消与清理
-- [tracekit 接入与埋点](docs/TRACING.md)：开启 NDJSON 事件、pipeline/派工/验收事件与查询命令
+- [tracekit 接入与埋点](docs/TRACING.md)：开启 NDJSON 事件、pipeline/派工/收工/验收事件与查询命令
 - [变更日志](CHANGELOG.md)：1.0.0 的对外变更、发布与已知边界
 - [v1.0.0 发布说明](docs/release-notes/v1.0.0.md)：亮点、一键安装、smoke、升级与已知边界
 - [W17 v1.0.0 发布验收](docs/acceptance/w17-release.md)：tag、构建、安装、smoke 与质量门槛证据

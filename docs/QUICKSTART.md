@@ -231,10 +231,19 @@ pytest tests/acceptance/test_user_journey.py::test_user_can_launch_send_cancel_a
 ```bash
 platoon validate /tmp/does-not-exist.yaml
 # invalid_org_spec: ...（退出码 2，没有 traceback）
+# 提示：检查组织声明的必填字段与角色引用，可先运行 `platoon validate <spec>` 预检。
 
 printf '{broken' > /tmp/broken.json
 platoon replay /tmp/broken.json
 # invalid_recording: ...（退出码 2，没有 traceback）
+# 提示：确认录制由当前版本导出且未被手工修改……
+```
+
+不确定命令参数时，先看分组帮助和示例：
+
+```bash
+platoon --help
+platoon run --help
 ```
 
 注意：如果录制文件根本不存在，CLI 会以 `cli_error` 退出码 1 报错；`invalid_recording`

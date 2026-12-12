@@ -79,8 +79,8 @@ python tools/check_trace.py              # 可追溯性：每个 [MVP] 功能点
 在当前分支上的预期结果（与本指南编写时一致）：
 
 ```text
-322 passed, 4 skipped                   # 不设置 PLATOON_PENDING
-322 passed, 4 skipped                   # PLATOON_PENDING=xfail
+349 passed, 4 skipped                   # 不设置 PLATOON_PENDING
+349 passed, 4 skipped                   # PLATOON_PENDING=xfail
 功能点 83 个，其中 MVP 49 个；已有测试覆盖的 MVP：49/49
 ```
 
@@ -310,6 +310,9 @@ platoon permissions org.yaml --json
 
 - CLI 命令与输出对应 `FEATURES.md` 第 15 节的 F-CLI-001 ～ F-CLI-009；场景见
   [`specs/cli-scenarios.md`](specs/cli-scenarios.md)。
+- `platoon --help` 按“组织与任务 / 录制与回放 / 渠道”分组，并给出常用示例与退出码表；每个
+  子命令的 `--help` 末尾也有可直接运行的示例。出错时 stderr 先给出稳定错误码与原因，再给出
+  一行 `提示：...` 修复建议，例如非法声明会建议先运行 `platoon validate`。
 - `--script`：给 `scripted` 角色预排回合的 YAML/JSON，格式是 `角色名: [回合, ...]`；不提供时所有角色保持 `wait`。
 - `--submit` 需要配合 `--to`；参数错误会在启动组织之前失败，不会留下录制目录或工作副本。
 - `--wait` 是等待秒数（默认 5 秒），`--wait-state` 可重复指定要等待的状态。等待超时且任务正在
@@ -728,7 +731,7 @@ python tools/check_trace.py      # 确认你引用的功能点 ID 真实存在
 ## 10. 当前能力边界
 
 下表是当前代码的真实状态（1.0.0 发布包 + Unreleased 增量）。完整测试全绿：
-**322 passed / 4 skipped**（不设置 `PLATOON_PENDING` 也全绿，没有 xfailed；跳过项为 Windows 专用脚本用例与 API 已存在的自检）。
+**349 passed / 4 skipped**（不设置 `PLATOON_PENDING` 也全绿，没有 xfailed；跳过项为 Windows 专用脚本用例与 API 已存在的自检）。
 
 ### 已实现
 

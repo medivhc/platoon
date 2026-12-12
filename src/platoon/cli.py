@@ -11,10 +11,25 @@ import sys
 import time
 from collections import deque
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, NoReturn
 
 from . import __version__
-from .errors import ACTION_NAMES, TASK_STATES, PlatoonError
+from .errors import (
+    ACTION_NAMES,
+    ERR_FILE_NOT_FOUND,
+    ERR_INVALID_ORG_SPEC,
+    ERR_INVALID_RECORDING,
+    ERR_INVALID_STATE,
+    ERR_KB_NOT_FOUND,
+    ERR_MODEL_UNAVAILABLE,
+    ERR_REPLAY_DIVERGED,
+    ERR_TASK_ALREADY_ENDED,
+    ERR_TOOL_NOT_ALLOWED,
+    ERR_UNKNOWN_AGENT,
+    ERR_UNKNOWN_TASK,
+    TASK_STATES,
+    PlatoonError,
+)
 from .platforms import split_command_line
 
 if TYPE_CHECKING:
@@ -25,6 +40,63 @@ if TYPE_CHECKING:
 # 命令时再导入，模块加载阶段只保留 argparse 与错误常量。
 
 _TERMINAL = {"succeeded", "failed", "cancelled"}
+
+# 对外承诺的稳定退出码（F-CLI-009）。新增命令也必须复用这些常量，不要直接写数字。
+EXIT_OK = 0
+EXIT_LOCAL_ERROR = 1
+EXIT_CONTRACT_ERROR = 2
+EXIT_TIMEOUT = 3
+EXIT_INTERRUPTED = 130
+
+# 错误码到修复建议的映射。错误码保持稳定，提示会随 UX 迭代调整。
+_ERROR_HINTS: dict[str, str] = {
+    ERR_INVALID_ORG_SPEC: "检查组织声明的必填字段与角色引用，可先运行 `platoon validate <spec>` 预检。",
+    ERR_MODEL_UNAVAILABLE: "把该角色的 model 改为 scripted，或配置模型 provider 与凭据后重试。",
+    ERR_INVALID_RECORDING: "确认录制由当前版本导出且未被修改；可用 `platoon run --export <path>` 重新生成。",
+    ERR_REPLAY_DIVERGED: "用导出时的同一版本与配置回放；若改过组织声明或脚本，请重新导出录制。",
+    ERR_FILE_NOT_FOUND: "检查路径是否存在，或先用 `platoon run ... --export <path>` 生成文件。",
+    ERR_UNKNOWN_AGENT: "运行 `platoon validate <spec>`，或在交互 shell 里用 `agents` 查看可用角色。",
+    ERR_UNKNOWN_TASK: "在交互 shell 里运行 `tasks` 查看任务 ID，或确认录制中的任务是否已结束。",
+    ERR_KB_NOT_FOUND: "先确认组织声明里的 knowledge 键名，再在 shell 中执行 `kb <key>`。",
+    ERR_INVALID_STATE: "在 shell 中执行 `task <id>` 查看当前状态，再选择允许的操作。",
+    ERR_TASK_ALREADY_ENDED: "终态任务不能再操作；如需继续，请重新提交任务。",
+    ERR_TOOL_NOT_ALLOWED: "把该工具加入组织声明的 tools 白名单，然后重启组织。",
+}
+
+
+def _hint_for(code: str, reason: str) -> str | None:
+    """返回可执行的修复建议；没有合适建议时返回 ``None``。"""
+    hint = _ERROR_HINTS.get(code)
+    if code == ERR_INVALID_ORG_SPEC and ("无法读取" in reason or "No such file" in reason):
+        return "检查组织声明路径是否存在，以及 YAML 缩进与必填字段；可先运行 `platoon validate <spec>` 预检。"
+    if hint is not None:
+        return hint
+    if code == "timeout":
+        return "增大 `--wait`，或用 `--wait-state` 选择更早的状态；已请求的录制仍会导出。"
+    if code == "interrupted":
+        return "已安全停止；需要继续时重新运行命令即可。"
+    if code != "cli_error":
+        return None
+    if "未知命令" in reason:
+        return "在交互 shell 里运行 `help` 查看分组命令，或退出后用 `platoon --help`。"
+    if "脚本" in reason:
+        return "脚本格式是“角色名 → 回合列表”的 YAML/JSON，例如 `pm: [{action: wait}]`。"
+    if "用法" in reason or "需要" in reason:
+        return "运行 `platoon --help` 或对应子命令的 `--help` 查看参数格式与示例。"
+    if "文件" in reason or "路径" in reason or "No such file" in reason:
+        return "检查路径是否正确，或先用 `platoon run ... --export <path>` 生成录制。"
+    return "运行 `platoon --help` 查看命令分组与示例。"
+
+
+class _ArgumentParser(argparse.ArgumentParser):
+    """参数错误时统一退出码并给出帮助入口。"""
+
+    def error(self, message: str) -> NoReturn:
+        self.print_usage(sys.stderr)
+        self.exit(
+            EXIT_CONTRACT_ERROR,
+            f"{self.prog}: 参数错误：{message}\n提示：运行 `{self.prog} --help` 查看用法与示例。\n",
+        )
 
 
 class ScriptedFileModel:
@@ -65,7 +137,7 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     if args.command is None:
         parser.print_help()
-        return 0
+        return EXIT_OK
     try:
         if args.command == "validate":
             return _cmd_validate(args)
@@ -97,18 +169,63 @@ def main(argv: list[str] | None = None) -> int:
             return _cmd_permissions(args)
     except PlatoonError as exc:
         _print_error(exc.code, exc.reason or str(exc))
-        return 2
+        return EXIT_CONTRACT_ERROR
     except KeyboardInterrupt:
         _print_error("interrupted", "已中断")
-        return 130
+        return EXIT_INTERRUPTED
     except (OSError, ValueError) as exc:
         _print_error("cli_error", str(exc))
-        return 1
+        return EXIT_LOCAL_ERROR
     finally:
         from .tracing import shutdown
 
         shutdown()
-    return 1
+    return EXIT_LOCAL_ERROR
+
+
+_MAIN_EPILOG = """\
+命令分组：
+  组织与任务
+    validate   校验组织声明
+    run        启动组织，可选下发任务并等待
+  录制与回放
+    replay     确定性回放一份录制
+    compare    用同一份录制对比配置变更的影响
+  渠道
+    serve      启动 HTTP / webhook 渠道
+
+示例：
+  platoon validate examples/org.yaml
+  platoon run examples/org.yaml --script script.yaml --submit "交付登录功能" --to pm --wait 10
+  platoon replay recordings/run.json --json
+  platoon compare recordings/run.json --org candidate.yaml
+  platoon serve examples/org.yaml --port 8080
+
+退出码：
+  0   成功
+  1   本地/IO 错误（例如文件不存在、脚本格式错误）
+  2   契约/参数错误（例如非法声明、非法录制、参数缺失）
+  3   等待超时
+  130 人工中断
+
+每个子命令都有独立示例，例如 `platoon run --help`。
+"""
+
+
+def _add_command(
+    sub: Any,
+    name: str,
+    summary: str,
+    examples: list[str],
+) -> argparse.ArgumentParser:
+    """新增一个带示例的子命令；示例统一放在 ``--help`` 末尾。"""
+    epilog = "示例：\n" + "\n".join(f"  {line}" for line in examples)
+    return sub.add_parser(
+        name,
+        help=summary,
+        epilog=epilog,
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+    )
 
 
 def _add_membership_args(parser: argparse.ArgumentParser, *, json_flag: bool = True) -> None:
@@ -120,21 +237,47 @@ def _add_membership_args(parser: argparse.ArgumentParser, *, json_flag: bool = T
 
 
 def _build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(prog="platoon", description="像公司一样组织 agent")
+    parser = _ArgumentParser(
+        prog="platoon",
+        description="像公司一样组织 agent。\n\n运行 `platoon <命令> --help` 查看子命令参数与示例。",
+        epilog=_MAIN_EPILOG,
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+    )
     parser.add_argument("--version", action="version", version=f"platoon {__version__}")
-    sub = parser.add_subparsers(dest="command")
+    sub = parser.add_subparsers(dest="command", title="命令", metavar="<命令>")
 
-    validate = sub.add_parser("validate", help="校验组织声明")
-    validate.add_argument("spec", type=Path)
+    validate = _add_command(
+        sub,
+        "validate",
+        "校验组织声明",
+        [
+            "platoon validate examples/org.yaml",
+            "platoon validate org.yaml --json",
+        ],
+    )
+    validate.add_argument("spec", type=Path, help="组织声明 YAML 路径")
     validate.add_argument("--json", action="store_true", help="以 JSON 输出结果")
 
-    run = sub.add_parser("run", help="启动一个组织")
-    run.add_argument("spec", type=Path)
+    run = _add_command(
+        sub,
+        "run",
+        "启动一个组织",
+        [
+            'platoon run examples/org.yaml --script script.yaml --submit "交付登录功能" --to pm --wait 10',
+            "platoon run org.yaml --record-dir recordings --export run.json",
+        ],
+    )
+    run.add_argument("spec", type=Path, help="组织声明 YAML 路径")
     run.add_argument("--script", type=Path, help="scripted 回合脚本（YAML/JSON）")
-    run.add_argument("--record-dir", type=Path, default=Path("recordings"))
+    run.add_argument(
+        "--record-dir",
+        type=Path,
+        default=Path("recordings"),
+        help="录制输出目录，默认 recordings",
+    )
     run.add_argument("--submit", metavar="GOAL", help="启动后立即下发一个目标")
     run.add_argument("--acceptance", default="", help="目标的验收标准")
-    run.add_argument("--to", metavar="ROLE", help="目标交给哪个角色")
+    run.add_argument("--to", metavar="ROLE", help="目标交给哪个角色；使用 --submit 时必填")
     run.add_argument("--wait", type=float, default=None, metavar="SECONDS", help="等待任务的秒数")
     run.add_argument(
         "--wait-state",
@@ -147,8 +290,16 @@ def _build_parser() -> argparse.ArgumentParser:
     run.add_argument("--json", action="store_true", help="以 JSON 输出结果")
     run.add_argument("--as", dest="actor", metavar="MEMBER", help="以哪个成员身份进入 shell")
 
-    replay = sub.add_parser("replay", help="确定性回放一份录制")
-    replay.add_argument("recording", type=Path)
+    replay = _add_command(
+        sub,
+        "replay",
+        "确定性回放一份录制",
+        [
+            "platoon replay recordings/run.json --json",
+            "platoon replay run.json --task t1 --json",
+        ],
+    )
+    replay.add_argument("recording", type=Path, help="要回放的录制文件")
     replay.add_argument(
         "--task",
         dest="task_ids",
@@ -158,16 +309,37 @@ def _build_parser() -> argparse.ArgumentParser:
     )
     replay.add_argument("--json", action="store_true", help="以 JSON 输出结果")
 
-    compare = sub.add_parser("compare", help="用同一份录制对比配置变更的影响")
-    compare.add_argument("recording", type=Path)
+    compare = _add_command(
+        sub,
+        "compare",
+        "用同一份录制对比配置变更的影响",
+        [
+            "platoon compare recordings/run.json",
+            "platoon compare recordings/run.json --org candidate.yaml --json",
+        ],
+    )
+    compare.add_argument("recording", type=Path, help="基线录制文件")
     compare.add_argument("--org", dest="spec", type=Path, help="候选组织声明；默认用录制中的声明")
     compare.add_argument("--script", type=Path, help="候选 scripted 回合脚本；默认沿用录制回合")
     compare.add_argument("--json", action="store_true", help="以 JSON 输出结果")
 
-    serve = sub.add_parser("serve", help="启动 HTTP / webhook 渠道")
-    serve.add_argument("spec", type=Path)
+    serve = _add_command(
+        sub,
+        "serve",
+        "启动 HTTP / webhook 渠道",
+        [
+            "platoon serve examples/org.yaml --port 8080",
+            "platoon serve org.yaml --token secret --json",
+        ],
+    )
+    serve.add_argument("spec", type=Path, help="组织声明 YAML 路径")
     serve.add_argument("--script", type=Path, help="scripted 回合脚本（YAML/JSON）")
-    serve.add_argument("--record-dir", type=Path, default=Path("recordings"))
+    serve.add_argument(
+        "--record-dir",
+        type=Path,
+        default=Path("recordings"),
+        help="录制输出目录，默认 recordings",
+    )
     serve.add_argument("--host", default="127.0.0.1", help="监听地址，默认 127.0.0.1")
     serve.add_argument("--port", type=int, default=8080, help="监听端口；0 表示由系统分配")
     serve.add_argument(
@@ -235,7 +407,7 @@ def _cmd_validate(args: argparse.Namespace) -> int:
         "workspace": str(spec.workspace.repo) if spec.workspace is not None else None,
     }
     _emit(summary, as_json=args.json)
-    return 0
+    return EXIT_OK
 
 
 def _cmd_run(args: argparse.Namespace) -> int:
@@ -244,7 +416,7 @@ def _cmd_run(args: argparse.Namespace) -> int:
     # 参数错误在启动组织之前失败：否则会先创建 record_dir / worktree 再退出。
     if args.submit and not args.to:
         _print_error("cli_error", "--submit 需要同时提供 --to")
-        return 2
+        return EXIT_CONTRACT_ERROR
 
     scripts = _load_scripts(args.script) if args.script is not None else {}
     model = ScriptedFileModel(scripts)
@@ -261,10 +433,10 @@ def _cmd_run(args: argparse.Namespace) -> int:
                 _export_if_requested(org, args)
                 _emit(org.task(task_id), args.json)
                 _print_error("timeout", f"任务 {task_id} 未在 {wait_seconds}s 内进入 {sorted(states)}")
-                return 3
+                return EXIT_TIMEOUT
             _export_if_requested(org, args)
             _emit(org.task(task_id), args.json)
-            return 0
+            return EXIT_OK
 
         if not sys.stdin.isatty():
             code = _repl(org, as_json=args.json, actor=args.actor)
@@ -276,7 +448,7 @@ def _cmd_run(args: argparse.Namespace) -> int:
     except KeyboardInterrupt:
         _export_if_requested(org, args)
         _print_error("interrupted", "已中断，组织已停止")
-        return 130
+        return EXIT_INTERRUPTED
     finally:
         org.stop()
 
@@ -306,7 +478,7 @@ def _cmd_serve(args: argparse.Namespace) -> int:
             _export_if_requested(org, args)
         finally:
             org.stop()
-    return 0
+    return EXIT_OK
 
 
 def _membership_registry(spec_path: Path, record_dir: Path):
@@ -420,7 +592,7 @@ def _cmd_replay(args: argparse.Namespace) -> int:
             },
             args.json,
         )
-        return 0
+        return EXIT_OK
     finally:
         if org is not None:
             org.stop()
@@ -435,7 +607,7 @@ def _cmd_compare(args: argparse.Namespace) -> int:
         print(json.dumps(result, ensure_ascii=False, indent=2))
     else:
         _print_comparison(result)
-    return 0
+    return EXIT_OK
 
 
 def _print_comparison(result: dict[str, Any]) -> None:
@@ -516,16 +688,16 @@ def _repl(org: Org, *, as_json: bool, actor: str | None = None) -> int:
             try:
                 line = input(f"{state.actor}> ")
             except EOFError:
-                return 0
+                return EXIT_OK
         else:
             line = sys.stdin.readline()
             if not line:
-                return 0
+                return EXIT_OK
         line = line.strip()
         if not line or line.startswith("#"):
             continue
         if not _dispatch(org, line, as_json=as_json, state=state):
-            return 0
+            return EXIT_OK
 
 
 def _parse_audit_filters(tokens: list[str]) -> dict[str, Any]:
@@ -748,43 +920,56 @@ def _emit(value: Any, as_json: bool) -> None:
         print(value)
 
 
-def _print_error(code: str, reason: str) -> None:
+def _print_error(code: str, reason: str, *, hint: str | None = None) -> None:
+    """输出稳定错误码、原因与可执行的修复建议。"""
     print(f"{code}: {reason}", file=sys.stderr)
+    advice = hint if hint is not None else _hint_for(code, reason)
+    if advice:
+        print(f"提示：{advice}", file=sys.stderr)
 
 
 _HELP = """\
-命令：
-  agents                     列出 agent
-  tree                       汇报树
-  tasks                      全部任务
-  task <id>                  查询任务
-  submit --to <role> [--acceptance <text>] <goal>
-                             下发任务
-  cancel <id>                取消任务
-  takeover <id> <continue|deliver|cancel> [payload]
-                             人工接管
-  publish <channel> <json>   向频道发布
-  received <agent>           查看 agent 收到的频道消息
-  kb <key>                   读取共享知识
-  budget [agent]             查询预算
-  usage [agent]              查询预算与用量明细
-  supervisor                 监督状态
-  violations <agent>         违规次数
-  approvals                  等待人工接管的任务
-  whoami                     当前成员与角色
-  members                    成员列表
-  member <name>              成员详情
-  invite <name> [role]       邀请成员（owner/admin）
-  invitations [status]       邀请列表（owner/admin）
-  accept <token>             接受邀请
-  revoke <token>             撤销邀请（owner/admin）
-  remove <name>              移除成员（owner/admin）
-  role <name> <role>         修改成员角色（仅 owner）
-  permissions                角色权限矩阵
-  su <member>                切换当前成员
-  audit [--action A] [--actor M] [--target T] [--outcome O] [--since ISO] [--limit N]
-                             查询审计日志（owner/admin）
-  export <path>              导出录制
-  recording <path>           读取录制摘要
-  stop / quit                停止组织并退出
+命令分组：
+  组织与任务
+    agents                     列出 agent
+    tree                       汇报树
+    tasks                      全部任务
+    task <id>                  查询任务
+    submit --to <role> [--acceptance <text>] <goal>
+                               下发任务
+    cancel <id>                取消任务
+    takeover <id> <continue|deliver|cancel> [payload]
+                               人工接管
+    approvals                  等待人工接管的任务
+    supervisor                 监督状态
+    violations <agent>         违规次数
+  查询
+    received <agent>           查看 agent 收到的频道消息
+    kb <key>                   读取共享知识
+    budget [agent]             查询预算
+    usage [agent]              查询预算与用量明细
+    audit [--action A] [--actor M] [--target T] [--outcome O] [--since ISO] [--limit N]
+                               查询审计日志（owner/admin）
+  成员与权限
+    whoami                     当前成员与角色
+    members                    成员列表
+    member <name>              成员详情
+    invite <name> [role]       邀请成员（owner/admin）
+    invitations [status]       邀请列表（owner/admin）
+    accept <token>             接受邀请
+    revoke <token>             撤销邀请（owner/admin）
+    remove <name>              移除成员（owner/admin）
+    role <name> <role>         修改成员角色（仅 owner）
+    permissions                角色权限矩阵
+    su <member>                切换当前成员
+  渠道
+    publish <channel> <json>   向频道发布
+  录制
+    export <path>              导出录制
+    recording <path>           读取录制摘要
+  退出
+    stop / quit                停止组织并退出
+    help                       显示本帮助
+
+提示：命令写错时会给出修复建议；退出后用 `platoon --help` 查看命令分组与示例。
 """

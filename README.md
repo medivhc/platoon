@@ -123,6 +123,7 @@ python scripts/rolling_upgrade.py status --root /srv/platoon --json  # 升级/�
 - [P11 多 Python 矩阵](docs/acceptance/p11-python-matrix.md)：3.11 / 3.12 / 3.13 测试结果
 - [P9 发布启动包验收](docs/acceptance/p9-launch-pack.md)：单命令脚本、示例回放与用户路径验收结果
 - [产品愿景](docs/VISION.md)：问题、核心洞察、目标用户、路线图、已定决策
+- [开源协议对比](docs/license-comparison.md)：Apache-2.0 / MIT / BSD-3 / MPL-2.0 / GPL-3.0 的适用性、双许可与附加条款评估
 - [功能文档](FEATURES.md)：按模块列出的全部功能点（只描述外部行为，不涉及实现），每个功能点有稳定 ID，并标注 MVP / V2 / 后续
 - [内部设计](docs/DESIGN.md)：模块划分、调度、任务状态机、监督、录制回放、工作区与 agent 循环（W-01 定稿）
 - [e2e 测试约定](tests/e2e/README.md)：测试边界、目录结构、写用例的规则
@@ -154,3 +155,9 @@ platoon compare run.json --org examples/tutorial/hello-org.yaml   # 显式指定
 
 - 语言：Python
 - 通信层：Zenoh
+
+## 协议
+
+Platoon 采用 [Apache-2.0](LICENSE)。你可以闭源修改、再分发和商业使用；分发时请保留
+`LICENSE`（以及仓库提供的 `NOTICE`），并标注修改过的文件。协议选择理由、双许可与
+附加条款评估见 [开源协议对比](docs/license-comparison.md)。

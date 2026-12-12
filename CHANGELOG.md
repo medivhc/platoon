@@ -36,6 +36,10 @@
 
 ### 修复
 
+- 发布演练失败路径加固（W-80 续作）：POSIX 超时后终止整个子进程组，避免 pip / pytest 孙进程
+  残留；缺失解释器、缺失必需依赖与命令构造失败保留错误说明并返回非零；子进程输出按 UTF-8
+  解码并对非法字节做替换；Markdown 报告记录工作树是否干净。最新 main 复验为
+  `319 passed, 4 skipped`，`full` 演练 11/11 通过。
 - 回放补齐消息层校验（P28）：回放期间同样记录 agent 消息，并与录制逐条比对；消息缺失、
   顺序或内容被篡改都会以 `replay_diverged` 失败，而不是只看任务终态就判定 `verified`。
   `platoon replay --json` 增加 `message_count` / `task_event_count` / `human_action_count`。

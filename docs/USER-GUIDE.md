@@ -589,8 +589,9 @@ python tools/check_trace.py      # 确认你引用的功能点 ID 真实存在
 - 运行期错误恢复：模型调用失败时任务以 `model_unavailable` 失败并通知发起方，组织继续运行
 - GA 加固：外部变更请求限流（`rate_limit` / `rate_limited`）、agent 单轮崩溃捕获与自动重启
   （`agent_crashed` + `agent_restarted` 事件）、调度线程异常兜底
-- 发布与运维：`scripts/rehearse_release.py` 一键发布演练（quick / standard / full），
-  `scripts/rolling_upgrade.py` 逐节点升级、健康检查、失败自动回滚与手动回滚
+- 发布与运维：`scripts/rehearse_release.py` 一键发布演练（quick / standard / full），支持
+  `--only` / `--skip` / `--report` / `--json`；失败与超时保留输出尾部，POSIX 超时会终止整个
+  子进程组，`scripts/rolling_upgrade.py` 逐节点升级、健康检查、失败自动回滚与手动回滚
 - agent 生命周期：`standby` ↔ `active`，暂停 `suspended`，停止后 `exited`
 - 多成员组织：`members` 声明、owner/admin/member 权限矩阵、`inv_...` token 邀请/接受/撤销、
   成员移除与角色变更、最后 owner 保护、按成员记录任务发起者，以及持久化审计日志

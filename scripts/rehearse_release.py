@@ -21,6 +21,7 @@ import os
 import platform
 import shlex
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
@@ -242,6 +243,7 @@ def _environment() -> dict[str, Any]:
         "repo": str(ROOT),
         "git_head": _git("rev-parse", "--short", "HEAD"),
         "git_branch": _git("rev-parse", "--abbrev-ref", "HEAD"),
+        "git_dirty": bool(_git("status", "--porcelain")),
     }
 
 
@@ -268,13 +270,36 @@ def _env() -> dict[str, str]:
     return env
 
 
-def _skip_reason(step: Step) -> str | None:
+def _preflight(step: Step) -> tuple[str, str] | None:
+    """返回 ``(status, reason)``：平台不适用记为跳过，缺少依赖记为启动错误。"""
     if step.posix_only and os.name == "nt":
-        return "仅 POSIX 平台执行"
-    for executable in step.requires:
-        if shutil.which(executable) is None:
-            return f"未找到可执行文件：{executable}"
+        return "skipped", "仅 POSIX 平台执行"
+    missing = [executable for executable in step.requires if shutil.which(executable) is None]
+    if missing:
+        return "error", f"缺少必需的可执行文件：{', '.join(missing)}"
     return None
+
+
+def _command_for(step: Step, ctx: Context) -> tuple[list[str], str | None]:
+    """构造步骤命令；构造本身失败时返回空命令与可复核的错误说明。"""
+    try:
+        return step.command(ctx), None
+    except Exception as exc:
+        # 启动错误必须转成结果，不能中断整场演练。
+        return [], f"启动命令失败：{type(exc).__name__}: {exc}"
+
+
+def _kill_process_group(process: subprocess.Popen[str]) -> None:
+    """超时后终止整个子进程组，避免 pip / pytest 等孙进程继续运行。"""
+    if os.name == "nt":
+        process.kill()
+        return
+    try:
+        os.killpg(process.pid, signal.SIGKILL)
+    except ProcessLookupError:
+        return
+    except OSError:
+        process.kill()
 
 
 def _run_step(
@@ -285,36 +310,44 @@ def _run_step(
     progress: Callable[[str], None] | None = None,
 ) -> StepResult:
     """执行一步；超时、启动失败与普通失败都转换成结果，不抛异常。"""
-    command = step.command(ctx)
-    reason = _skip_reason(step)
-    if reason is not None:
+    started = time.perf_counter()
+    command, command_error = _command_for(step, ctx)
+    if command_error is not None:
         if progress is not None:
-            progress(f"跳过：{reason}")
-        return StepResult(step=step, command=command, status="skipped", output_tail=reason)
+            progress(f"错误：{command_error}")
+        return StepResult(
+            step=step,
+            command=command,
+            status="error",
+            duration_s=round(time.perf_counter() - started, 3),
+            output_tail=_tail(command_error),
+        )
+
+    preflight = _preflight(step)
+    if preflight is not None:
+        status, reason = preflight
+        if progress is not None:
+            progress(f"{'错误' if status == 'error' else '跳过'}：{reason}")
+        return StepResult(step=step, command=command, status=status, output_tail=reason)
 
     limit = timeout if timeout is not None else step.timeout
     if progress is not None:
         progress(f"$ {shlex.join(command)}")
-    started = time.perf_counter()
+    popen_kwargs: dict[str, Any] = {}
+    if os.name != "nt":
+        # 独立的会话/进程组让超时可以连同孙进程一起终止。
+        popen_kwargs["start_new_session"] = True
     try:
-        completed = subprocess.run(
+        process = subprocess.Popen(
             command,
             cwd=ROOT,
             env=_env(),
             text=True,
-            capture_output=True,
-            timeout=limit,
-            check=False,
-        )
-    except subprocess.TimeoutExpired as exc:
-        duration = time.perf_counter() - started
-        output = "\n".join(part for part in (exc.stdout, exc.stderr) if part)
-        return StepResult(
-            step=step,
-            command=command,
-            status="timeout",
-            duration_s=round(duration, 3),
-            output_tail=_tail(output or f"超过 {limit:g}s 未完成"),
+            encoding="utf-8",
+            errors="replace",
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            **popen_kwargs,
         )
     except OSError as exc:
         duration = time.perf_counter() - started
@@ -326,13 +359,32 @@ def _run_step(
             output_tail=_tail(str(exc)),
         )
 
+    try:
+        stdout, stderr = process.communicate(timeout=limit)
+    except subprocess.TimeoutExpired:
+        _kill_process_group(process)
+        try:
+            stdout, stderr = process.communicate(timeout=5)
+        except subprocess.TimeoutExpired:
+            process.kill()
+            stdout, stderr = process.communicate()
+        duration = time.perf_counter() - started
+        output = "\n".join(part for part in (stdout, stderr) if part)
+        return StepResult(
+            step=step,
+            command=command,
+            status="timeout",
+            duration_s=round(duration, 3),
+            output_tail=_tail(output or f"超过 {limit:g}s 未完成"),
+        )
+
     duration = time.perf_counter() - started
-    output = "\n".join(part for part in (completed.stdout, completed.stderr) if part)
+    output = "\n".join(part for part in (stdout, stderr) if part)
     return StepResult(
         step=step,
         command=command,
-        status="passed" if completed.returncode == 0 else "failed",
-        exit_code=completed.returncode,
+        status="passed" if process.returncode == 0 else "failed",
+        exit_code=process.returncode,
         duration_s=round(duration, 3),
         output_tail=_tail(output),
     )
@@ -353,17 +405,26 @@ def execute(
         if progress is not None:
             progress(f"[{index}/{len(plan)}] {step.id} · {step.title}")
         if stopped:
+            command, command_error = _command_for(step, ctx)
             results.append(
                 StepResult(
                     step=step,
-                    command=step.command(ctx),
-                    status="skipped",
-                    output_tail="前一步失败，--fail-fast 停止后续步骤",
+                    command=command,
+                    status="error" if command_error is not None else "skipped",
+                    output_tail=command_error or "前一步失败，--fail-fast 停止后续步骤",
                 )
             )
             continue
         if dry_run:
-            results.append(StepResult(step=step, command=step.command(ctx), status="planned"))
+            command, command_error = _command_for(step, ctx)
+            results.append(
+                StepResult(
+                    step=step,
+                    command=command,
+                    status="error" if command_error is not None else "planned",
+                    output_tail=command_error or "",
+                )
+            )
             continue
         result = _run_step(step, ctx, timeout=timeout, progress=progress)
         results.append(result)
@@ -437,6 +498,7 @@ def _markdown(summary: dict[str, Any]) -> str:
         + (f"，`--only {','.join(summary['only'])}`" if summary["only"] else "")
         + (f"，`--skip {','.join(summary['skip'])}`" if summary["skip"] else ""),
         f"- 分支：`{env['git_branch']}` @ `{env['git_head']}`",
+        f"- 工作树：{'有未提交变更' if env.get('git_dirty') else '干净'}",
         f"- 环境：Python {env['python']}；{env['platform']}；{env['cpu_count']} 逻辑核",
         f"- 工作目录：`{summary['workdir']}`",
         f"- 结论：**{'通过' if summary['ok'] else '失败'}**"

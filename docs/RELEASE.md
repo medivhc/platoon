@@ -158,7 +158,7 @@ git push origin v1.0.0
 - [ ] `python tools/check_version.py` 通过
 - [ ] `pytest` 在 3.11 / 3.12 / 3.13 全绿
 - [ ] `ruff check .`、`ruff format --check .`、`mypy` 全绿
-- [ ] `python tools/check_trace.py` 输出 `MVP 44/44`
+- [ ] `python tools/check_trace.py` 输出 `MVP 49/49`
 - [ ] `python -m build` 生成 sdist 与 wheel
 - [ ] `python scripts/verify_release.py` 在干净 venv 通过
 - [ ] `./install.sh` 在干净 venv 安装并通过 `init → turn → task → replay`
@@ -211,4 +211,6 @@ python scripts/rehearse_release.py --report /tmp/opencode/w80-rehearsal.md
 步骤按固定顺序执行：`version → trace → lint → format → types → tests → build → wheel →
 smoke → install → e2e`。脚本会移除 `PLATOON_PENDING`，避免未实现用例在发布演练里被记成 xfail；
 `install` 只在 POSIX 平台且存在 `bash` 时执行，其他平台记为跳过。任一失败、超时或启动错误返回 1。
-演练不会替代第 8 节的外部动作（合入 main、升版本、tag、上传 PyPI、创建 GitHub Release）。
+POSIX 上超时会终止整个子进程组，避免 pip / pytest 孙进程残留；缺失解释器或必需依赖、命令构造
+失败都会保留错误说明。Markdown 报告同时记录工作树是否干净。演练不会替代第 8 节的外部动作
+（合入 main、升版本、tag、上传 PyPI、创建 GitHub Release）。

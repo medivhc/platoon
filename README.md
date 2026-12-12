@@ -95,7 +95,9 @@ curl -s -H "Authorization: Bearer secret" localhost:8080/usage
 ```bash
 python tools/check_version.py     # 版本一致性：pyproject / __version__ / CHANGELOG
 python scripts/rehearse_release.py --profile quick  # 发布演练：版本、追溯、lint、类型、测试
-python scripts/rehearse_release.py                  # 完整演练：再加构建、安装与端到端验收
+python scripts/rehearse_release.py --report /tmp/opencode/w80-release-drill.md
+                                                    # 完整演练：再加构建、安装与端到端验收
+                                                    # 失败/超时保留输出尾部并终止整个进程组
 python -m build                   # 生成 sdist 与 wheel
 python scripts/verify_release.py  # 全新 venv 安装 wheel 并跑通 run → replay
 python scripts/e2e_release.py     # 一键验收并更新 docs/acceptance/p11-release-e2e.md

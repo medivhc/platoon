@@ -26,8 +26,8 @@ python -m tests.bench --suite e2e --throughput-tasks 500 --throughput-rounds 5
 - `bench_pipeline.py`：调度派发、动作执行、任务状态机、快照发布、录制导出；
 - `bench_e2e.py`：真实组织上的启动、任务延迟、顺序吞吐与阶段拆解；
 - `test_bench_smoke.py`：基准脚本自身的冒烟测试，随默认 `pytest` 运行；
-- `test_bench_thresholds.py` + `thresholds.json`：热路径（含 CLI 冷启动）中位数阈值断言，
-  随默认 `pytest` 运行。
+- `test_bench_thresholds.py` + `thresholds.json`：热路径中位数阈值断言，随默认 `pytest` 运行；
+  同时校验 P61 发布后关键路径的 2× 余量、闭区间、冷启动、参数匹配与非法配置边界。
 
 ## 口径
 

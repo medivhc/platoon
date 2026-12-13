@@ -3,9 +3,9 @@
 本文件记录面向 GA 的后续工作。每个阶段先在分支写目标清单，实现完成后回填结果与验收证据，
 让“下一阶段做什么、做到什么程度算完成”保持可追溯。
 
-当前基线：`main` 已正式发布 v1.2.0，并完成 P58 验收边界、P59 发布定稿、P60 新用户走查、
-P61 发布后验收与基准刷新，以及 P62 新用户视角走查与热路径性能阈值断言；全量测试
-`622 passed, 4 skipped`，MVP 功能点覆盖 `50/50`。
+当前基线：`main` 已正式发布 v1.2.0，并完成 P58 验收边界、P59 发布定稿与 P60 新用户走查；
+P61 完成发布后验收与基准刷新，P62 把热路径阈值断言接入默认测试，P63 完成发布清单与
+安装/升级/回滚脚本一致性核验，全量测试 `632 passed, 4 skipped`，MVP 功能点覆盖 `50/50`。
 
 ## P46 · GA 打磨（`p46-ga-polish`）
 
@@ -430,35 +430,36 @@ CHANGELOG 记录。
 
 ### 执行结果（2026-12-13）
 
-- 安装后 smoke 4/4 通过；首跑、验收闭环、成员流、审批流、回放/对比与 HTTP 渠道均跑通。
-- 未发现 P1；记录 3 个 P2（教程版本号过期、`stop`/`quit` 录制语义不一致、`takeover deliver`
-  JSON 引号提示不足）与 3 个 P3（帮助分组、`--wait` 默认值、顶层帮助示例）。
-- `tests/acceptance`：34 passed, 3 skipped；全量 pytest：`600 passed, 4 skipped`。
-- 验收记录：[`docs/acceptance/p62-ux-walkthrough.md`](acceptance/p62-ux-walkthrough.md)。
+- 阈值测试：`21 passed`（18 个场景 + 3 条配置/断言自检）。
+- 全量 pytest：`621 passed, 4 skipped`；ruff、format、mypy、可追溯性、文档计数与 CLI 示例全绿。
+- 验收记录：[`docs/acceptance/p62-perf-guard.md`](acceptance/p62-perf-guard.md)。
 
-## P63 · 审批 / 回放 HTTP API 契约审计（`p63-contract-audit`）
+## P63 · 发布加固与守卫整合回归（`p63-release-hardening`）
 
-**主题**：HTTP 渠道已经有审批列表、人工接管与任务快照，但缺少可回放的契约快照。
-本轮把请求/响应结构与字段枚举固定下来，并用真实组织的审批与回放流程交叉验证。
+**主题**：P61 的发布后基准与 P62 的默认阈值守卫已分别合入；本轮补两者之间的整合回归，
+并核对发布清单里的安装、升级、回滚命令是否仍与实际脚本一致。
 
 ### 目标清单
 
-- [x] 新增 `tests/contract/http_api_snapshot.json`，记录 11 个端点的请求/响应 schema。
-- [x] 校验 `state` / `decision` / `role` / `invitation status` / 错误码等闭合枚举。
-- [x] 覆盖 13 条成功路径与 13 条错误路径，含 `401` / `404` / `405` / `400` / `500`。
-- [x] 用真实组织走通“审批 → 接管 → 导出录制 → 回放”，回放后的 task 快照复用同一 schema。
-- [x] 守护方法不允许时的 `Allow` 头、错误信封 `status` 与 `Cache-Control: no-store`。
+- [x] 把 P61 关键路径观察值与 P62 阈值整合：阈值不得低于已发布基线，且至少保留 2× 余量。
+- [x] 新增 ≥3 条守卫边界用例：阈值闭区间、冷启动 3× 严格边界、参数缺失/错误、
+      重复或非有限阈值配置。
+- [x] 新增发布清单脚本守护：从 `install.sh` / `install.ps1` / `rolling_upgrade.py --help`
+      读取真实选项，对照 RELEASE、ROLLING-UPGRADE 与发布检查单。
+- [x] 修正安装/升级示例的版本漂移（`1.0.0` → 当前 `1.2.0`），并明确 PowerShell 暂不支持
+      `-Reuse` 的边界。
+- [x] 同步 README、用户指南、CHANGELOG、ROADMAP 与发布检查单的测试计数和验收记录。
 
 ### 非目标
 
-- 不新增 HTTP 路由；仓库当前没有独立的 `/replay` 路由，“回放”通过录制导出/回放与
-  同一份 task schema 校验覆盖。
-- 不替代 `tests/cli/test_http_api.py` 的真实子进程 HTTP 行为测试。
+- 不修改业务行为、任务状态机、录制格式或错误码语义。
+- 不执行真实跨机安装或线上滚动升级；脚本行为仍由 `tests/release` 的既有用例覆盖。
 - 不创建 tag、不直接修改 `main`。
 
 ### 执行结果（2026-12-13）
 
-- 契约套件：`tests/contract` 34 passed；覆盖 11 个端点 / 13 条成功路径 / 13 条错误路径。
-- 全量 pytest：`655 passed, 4 skipped`；ruff、format、mypy、可追溯性、文档计数与 CLI
-  示例全绿。
-- 验收记录：[`docs/acceptance/p63-contract-audit.md`](acceptance/p63-contract-audit.md)。
+- 守卫边界：`tests/bench/test_bench_thresholds.py` 由 `21 passed` 增至 `26 passed`；
+      P61 的 9 条关键路径全部有阈值且余量 ≥2×。
+- 发布一致性：新增 `tests/release/test_release_checklist_scripts.py`，`6 passed`。
+- 全量 pytest：`632 passed, 4 skipped`；ruff、format、mypy、可追溯性、文档计数与 CLI 示例全绿。
+- 验收记录：[`docs/acceptance/p63-release-hardening.md`](acceptance/p63-release-hardening.md)。

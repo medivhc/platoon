@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""在全新 venv 中安装 1.0 wheel，并验证命令、运行与回放。
+"""在全新 venv 中安装当前版本 wheel，并验证命令、运行与回放。
 
 用法::
 
@@ -73,7 +73,7 @@ def _find_wheel(dist: Path, version: str) -> Path:
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="验证 1.0 wheel 在全新 venv 中可安装可运行")
+    parser = argparse.ArgumentParser(description="验证当前版本 wheel 在全新 venv 中可安装可运行")
     parser.add_argument("--dist", type=Path, default=ROOT / "dist", help="wheel 所在目录")
     parser.add_argument("--json", action="store_true", help="向 stdout 输出 JSON 摘要")
     args = parser.parse_args(argv)

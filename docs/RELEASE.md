@@ -171,7 +171,7 @@ uv run --extra dev -p 3.13 pytest tests/ -q
 
 ```bash
 git tag -a v1.2.0 -m "Platoon v1.2.0"
-git push origin p57-approval-api-rc
+git push origin <release-branch>
 git push origin v1.2.0
 ```
 

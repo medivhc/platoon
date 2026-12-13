@@ -485,6 +485,7 @@ python scripts/rolling_upgrade.py status --root /srv/platoon --json  # 升级/�
 - [P64-par-docs 新用户上手与文档一致性](docs/acceptance/p64-par-docs.md)：按 README / QUICKSTART / 教程复走安装、首跑、审批、成员、回放与 HTTP，修正文档与帮助偏差
 - [P65-par-ux 新用户图文教程与文档检查](docs/acceptance/p65-par-ux.md)：对照最新 main 复核顶层远程审批的可执行示例，修正帮助分组与教程漂移，并加强 `check_docs.py`
 - [P69 API 套件性能基准复跑](docs/acceptance/p69-perf-bench.md)：3×5 关键 API 路径与同负载 A/B，相对第 12 节未发现可复现回归
+- [P70 API 套件性能基准复跑](docs/acceptance/p70-perf.md)：P69 重构后的 3×5 复跑与双基线同负载 A/B，相对第 13 / 12 节均未超过 10% 回归线
 - [发布后监控指标](docs/OPS.md)：健康、审批积压、预算、任务失败与性能基线的采集方式、告警线与排查入口
 - [性能基准](docs/benchmarks.md)：启动/任务延迟、spec / 决策 / pipeline 分层基准与回归观察
 - [发布工程](docs/RELEASE.md)：版本校验、构建、一键安装、安装后 smoke 与一键验收

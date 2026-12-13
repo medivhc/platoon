@@ -19,6 +19,12 @@
 
 ### 新增
 
+- API 套件性能基准复跑（P70）：在 `e59a77f` 上重跑 spec / decision / pipeline / e2e 与
+  CLI 冷启动的 3×5 矩阵，并做两组同负载交替 A/B（对照 `1f765b3` 与 `46817c9`）。
+  API 关键路径 p50 比值 0.97–1.05，CLI 冷启动相对第 13 节 0.992、相对第 12 节 1.064，
+  均低于 10% 回归线；未发现需要修复的性能回归，不修改产品代码。
+  见 [`docs/benchmarks.md`](docs/benchmarks.md) 第 14 节与
+  [`docs/acceptance/p70-perf.md`](docs/acceptance/p70-perf.md)。
 - 主线端到端 CLI 回归（P69）：安装后的 CLI 新增 3 条产品旅程，覆盖待审批录制回放、
   人工取消审批后的父子任务回放，以及声明、启动、回放与远程审批错误路径。错误路径统一
   返回稳定错误码、给出下一步提示且不泄露 traceback。见

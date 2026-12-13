@@ -73,6 +73,8 @@ jobs:
         run: python -m pytest -rx --junitxml=report.xml
       - name: 可追溯性检查
         run: python tools/check_trace.py
+      - name: 文档一致性检查
+        run: python tools/check_docs.py --verify-count
       - name: 进度摘要
         if: always() && matrix.os == 'ubuntu-latest' && matrix.python == '3.12'
         run: python tools/ci_summary.py report.xml >> "$GITHUB_STEP_SUMMARY"

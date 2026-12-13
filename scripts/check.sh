@@ -15,3 +15,4 @@ ruff format --check .
 mypy
 "$PYTHON" -m pytest -q
 "$PYTHON" tools/check_trace.py
+"$PYTHON" tools/check_docs.py --verify-count

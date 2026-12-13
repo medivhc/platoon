@@ -41,6 +41,8 @@ try {
     & $python -m pytest -q
     if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
     & $python tools\check_trace.py
+    if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+    & $python tools\check_docs.py --verify-count
     exit $LASTEXITCODE
 } finally {
     Pop-Location

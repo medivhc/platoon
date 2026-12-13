@@ -7,12 +7,6 @@
 
 ### 新增
 
-- CLI 子命令示例校验（P48）：14 个 CLI 子命令的 `--help` 示例统一改用仓库内真实文件
-  （`examples/demo/*`、`examples/tutorial/*`），新增 `tools/check_cli_examples.py` 校验示例
-  可解析、子命令匹配、引用路径存在，并接入 `scripts/check.sh` / `scripts/check.ps1` / CI；
-  新增 `tests/cli/test_cli_usage_examples.py`，实际执行 `validate` / `run → replay` /
-  `compare` / `permissions` 与 `members → invite → accept → role → audit → invite → revoke →
-  remove` 流程。见 [`docs/acceptance/p48-docs-iter.md`](docs/acceptance/p48-docs-iter.md)。
 - 成员流端到端验收（P46）：新增 `scripts/members_e2e.py`，用真实 CLI 子进程与 HTTP 请求串起
   “写组织 → 启动服务 → 签发邀请 → 浏览器接受页 `303` → 改角色/越权/最后 owner 审计 →
   CLI/HTTP 分页筛选 → 已接受 `409` / 过期 `410` / 撤销 `409` / 未知 `404` → 停止并检查日志脱敏”。

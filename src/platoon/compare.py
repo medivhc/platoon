@@ -3,13 +3,14 @@
 from __future__ import annotations
 
 import copy
+import shutil
 import tempfile
-import time
 from collections import defaultdict
 from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
+from . import _timing
 from .errors import ERR_INVALID_RECORDING, ERR_REPLAY_DIVERGED, PlatoonError
 from .org import Org
 from .recorder import Recording, load_recording
@@ -58,6 +59,7 @@ def compare(
         applied = len(org.recorder.snapshot()["human_actions"])
     finally:
         org.stop()
+        shutil.rmtree(record_dir, ignore_errors=True)
 
     differences = _differences(baseline, candidate)
     return {
@@ -302,22 +304,28 @@ def _drive_to_rest(org: Org, *, timeout: float = 10.0) -> None:
     已经到期（``<= current_seq``）的人类操作仍挂着，就必须继续等待，否则会把
     “还没开始回放”误判成“回放完成”（W-73 复测中的 compare 偶发失败）。
     """
-    deadline = time.monotonic() + timeout
+    guard = _timing.ProgressTimeout(timeout)
     idle_since: float | None = None
-    while time.monotonic() < deadline:
+    last_progress: tuple[int, bool] | None = None
+    while not guard.expired():
         error = org.scheduler.error
         if error is not None:
             if isinstance(error, PlatoonError):
                 raise error
             raise _diverged(f"对比运行失败：{error}") from error
-        if org.scheduler.is_idle() and not _replay_action_due(org):
+        due = _replay_action_due(org)
+        signature = (org.recorder.current_seq(), due)
+        if signature != last_progress:
+            guard.progress()
+            last_progress = signature
+        if org.scheduler.is_idle() and not due:
             if idle_since is None:
-                idle_since = time.monotonic()
-            elif time.monotonic() - idle_since >= 0.02:
+                idle_since = _timing.now()
+            elif _timing.now() - idle_since >= 0.02:
                 return
         else:
             idle_since = None
-        time.sleep(0.005)
+        _timing.sleep(0.005)
     raise _diverged("对比运行未在限定时间内到达静止点")
 
 

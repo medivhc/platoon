@@ -9,12 +9,13 @@ import json
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
+from functools import partial
 from pathlib import Path
 from typing import Any
 
 import pytest
 
-from tests.support.http import request_json, request_text, serve_org
+from tests.support.http import request_json, request_text, serve_org, wait_for_approval
 
 TOKEN = "w18-secret"
 
@@ -188,15 +189,7 @@ def member_server(tmp_path: Path):
         server.close()
 
 
-def _wait_for_approval(url: str, *, timeout: float = 10.0) -> dict[str, Any]:
-    deadline = time.monotonic() + timeout
-    while time.monotonic() < deadline:
-        status, page = _request(f"{url}/approvals")
-        assert status == 200
-        if page["total"]:
-            return page["approvals"][0]
-        time.sleep(0.05)
-    raise AssertionError("等待审批任务超时")
+_wait_for_approval = partial(wait_for_approval, token=TOKEN)
 
 
 @pytest.mark.feature("F-COMM-004")

@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import importlib
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Collection
 from pathlib import Path
 from typing import Any, Protocol, TypeVar
 
@@ -212,6 +212,25 @@ def wait_until(
     return last
 
 
+def _wait_for(
+    probe: Callable[[], T | None],
+    predicate: Callable[[T | None], bool],
+    *,
+    timeout: float,
+    what: str,
+) -> T:
+    """``wait_until`` 的非空版本：等待到条件成立，并断言观察值确实存在。"""
+    found = wait_until(probe, predicate, timeout=timeout, what=what)
+    assert found is not None
+    return found
+
+
+def _require_known(states: Collection[str], known: Collection[str], kind: str) -> None:
+    """提前拒绝测试里写错的状态字面量，避免等满超时才报出难懂的失败。"""
+    unknown = set(states) - set(known)
+    assert not unknown, f"测试里用了未定义的{kind}：{unknown}"
+
+
 def expect_error(fn: Callable[[], Any], code: str) -> BaseException:
     """调用 fn，断言它抛出带指定 .code 的异常，并返回该异常。
 
@@ -277,16 +296,13 @@ class OrgHarness:
             return None
 
     def wait_task(self, task_id: str, *states: str, timeout: float = DEFAULT_TIMEOUT) -> dict[str, Any]:
-        unknown = set(states) - TASK_STATES
-        assert not unknown, f"测试里用了未定义的任务状态：{unknown}"
-        found = wait_until(
+        _require_known(states, TASK_STATES, "任务状态")
+        return _wait_for(
             lambda: self._task_or_none(task_id),
             lambda t: t is not None and t["state"] in states,
             timeout=timeout,
             what=f"任务 {task_id} 进入 {states}",
         )
-        assert found is not None
-        return found
 
     def child(self, parent_id: str, assignee: str) -> dict[str, Any] | None:
         for cid in self.org.task(parent_id)["children"]:
@@ -299,34 +315,29 @@ class OrgHarness:
         self, parent_id: str, assignee: str, *states: str, timeout: float = DEFAULT_TIMEOUT
     ) -> dict[str, Any]:
         """等待 parent 派生出执行方为 assignee 的子任务（并可要求其进入某些状态）。"""
-        unknown = set(states) - TASK_STATES
-        assert not unknown, f"测试里用了未定义的任务状态：{unknown}"
-        found = wait_until(
+        _require_known(states, TASK_STATES, "任务状态")
+        return _wait_for(
             lambda: self.child(parent_id, assignee),
             lambda c: c is not None and (not states or c["state"] in states),
             timeout=timeout,
             what=f"{parent_id} 派给 {assignee} 的子任务进入 {states or '任意状态'}",
         )
-        assert found is not None
-        return found
 
     # ---- agent / 监督 ----------------------------------------------------
     def wait_agent(self, name: str, state: str, timeout: float = DEFAULT_TIMEOUT) -> dict[str, Any]:
-        assert state in LIFE_STATES, f"未定义的生命周期状态：{state}"
-        found = wait_until(
+        _require_known({state}, LIFE_STATES, "生命周期状态")
+        return _wait_for(
             lambda: self.org.agents().get(name),
             lambda a: a is not None and a["state"] == state,
             timeout=timeout,
             what=f"agent {name} 进入 {state}",
         )
-        assert found is not None
-        return found
 
     def wait_supervisor(self, state: str, timeout: float = DEFAULT_TIMEOUT) -> dict[str, Any]:
-        assert state in SUPERVISOR_STATES, f"未定义的监督状态：{state}"
-        return wait_until(
+        _require_known({state}, SUPERVISOR_STATES, "监督状态")
+        return _wait_for(
             self.org.supervisor,
-            lambda s: s["state"] == state,
+            lambda s: s is not None and s["state"] == state,
             timeout=timeout,
             what=f"监督者进入 {state}",
         )

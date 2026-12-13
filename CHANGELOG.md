@@ -9,7 +9,7 @@
 
 ### 当前基线
 
-- 全量测试 `770 passed, 4 skipped`，MVP 功能点覆盖 `51/51`；各迭代的历史计数保留在下方条目中。
+- 全量测试 `779 passed, 4 skipped`，MVP 功能点覆盖 `51/51`；各迭代的历史计数保留在下方条目中。
 
 ### 测试
 
@@ -19,6 +19,14 @@
   [`docs/benchmarks.md`](docs/benchmarks.md) 第 15 节：`task-direct` 0.222ms、
   `task-pm` 0.370ms（p50），8 会话吞吐 2992.71 tasks/s；只新增测试与文档，不改产品代码。
   验收记录见 [`docs/acceptance/p71-load-iter.md`](docs/acceptance/p71-load-iter.md)。
+
+- harness / API 测试支撑去重（P76）：`OrgHarness` 的四个等待方法共用非空等待与状态校验
+  辅助函数，回放/对比用例共用 `ForbiddenModel`，`tests/support` 的 `free_port` 与审批轮询
+  `wait_for_approval` 各保留一份实现。新增 9 条自检，其中一条逐项比对 harness 的状态、
+  错误码与原因码是否仍与 `platoon.errors` 一致。对外行为与 harness 契约不变，全量测试
+  `779 passed, 4 skipped`；同时清理 `httpapi.py` 两个未使用的渲染导入，恢复 `ruff` 绿色。
+  验收记录见
+  [`docs/acceptance/p76-harness-api-dedup.md`](docs/acceptance/p76-harness-api-dedup.md)。
 
 ### 新增
 

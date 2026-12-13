@@ -14,7 +14,7 @@ from .harness import (
     wait_until,
 )
 from .org_spec import OrgSpec, mvp_org
-from .scripted_model import ACTIONS, WAIT, ScriptedModel, panic, turn
+from .scripted_model import ACTIONS, WAIT, ForbiddenModel, ScriptedModel, panic, turn
 
 __all__ = [
     "ACTIONS",
@@ -24,6 +24,7 @@ __all__ = [
     "TERMINAL_TASK_STATES",
     "WAIT",
     "FakeLLM",
+    "ForbiddenModel",
     "OrgHarness",
     "OrgSpec",
     "PlatoonNotImplemented",

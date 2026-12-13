@@ -121,3 +121,10 @@ class ScriptedModel:
 
     def action_results(self, role: str, action: str) -> list[dict[str, Any]]:
         return [o for o in self.observations(role, "action_result") if o.get("action") == action]
+
+
+class ForbiddenModel:
+    """拒绝任何模型调用的替身，用于回放/对比必须不触碰模型的用例。"""
+
+    def next_turn(self, role: str, observation: Any) -> dict[str, Any]:
+        raise AssertionError(f"回放不应调用模型：{role}")

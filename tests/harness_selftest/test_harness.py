@@ -6,6 +6,7 @@ import pytest
 import yaml
 
 from tests.e2e.harness import (
+    ForbiddenModel,
     OrgHarness,
     PlatoonNotImplemented,
     ScriptedModel,
@@ -77,6 +78,103 @@ def test_wait_task_tolerates_a_task_that_is_not_visible_yet():
             return {"state": "running"}
 
     assert OrgHarness(Dummy()).wait_task("t1", "running", timeout=1.0)["state"] == "running"
+
+
+def test_wait_child_returns_the_child_task_for_the_assignee():
+    class Dummy:
+        def task(self, task_id):
+            if task_id == "parent":
+                return {"state": "running", "children": ["c1", "c2"]}
+            return {
+                "c1": {"assignee": "qa", "state": "running"},
+                "c2": {"assignee": "dev", "state": "delivered"},
+            }[task_id]
+
+    child = OrgHarness(Dummy()).wait_child("parent", "dev", "delivered", timeout=1.0)
+    assert child["assignee"] == "dev"
+
+
+def test_wait_child_rejects_an_undefined_task_state():
+    class Dummy:
+        def task(self, _):
+            return {"state": "running", "children": []}
+
+    with pytest.raises(AssertionError, match="未定义的任务状态"):
+        OrgHarness(Dummy()).wait_child("parent", "dev", "done")
+
+
+def test_wait_agent_rejects_an_undefined_life_state():
+    class Dummy:
+        def agents(self):
+            return {}
+
+    with pytest.raises(AssertionError, match="未定义的生命周期状态"):
+        OrgHarness(Dummy()).wait_agent("dev", "busy")
+
+
+def test_wait_supervisor_returns_the_matching_state_and_rejects_unknown_ones():
+    class Dummy:
+        def supervisor(self):
+            return {"state": "normal"}
+
+    harness = OrgHarness(Dummy())
+    assert harness.wait_supervisor("normal", timeout=1.0)["state"] == "normal"
+    with pytest.raises(AssertionError, match="未定义的监督状态"):
+        harness.wait_supervisor("bogus")
+
+
+def test_forbidden_model_fails_loudly_with_the_role_name():
+    with pytest.raises(AssertionError, match="回放不应调用模型：dev"):
+        ForbiddenModel().next_turn("dev", {"event": "task_assigned"})
+
+
+def test_harness_contract_constants_stay_in_sync_with_the_implementation():
+    from platoon import errors
+    from tests.e2e.harness import harness, scripted_model
+
+    assert harness.TASK_STATES == errors.TASK_STATES
+    assert harness.TERMINAL_TASK_STATES == errors.TERMINAL_TASK_STATES
+    assert harness.LIFE_STATES == errors.LIFE_STATES
+    assert harness.SUPERVISOR_STATES == errors.SUPERVISOR_STATES
+    assert scripted_model.ACTIONS == errors.ACTION_NAMES
+    assert harness.TOOLS == errors.TOOL_NAMES
+    for name, value in vars(harness).items():
+        if name.startswith("ERR_"):
+            assert getattr(errors, name) == value, f"harness 与 errors 的错误码不一致：{name}"
+        if name.startswith("REASON_"):
+            assert getattr(errors, name) == value, f"harness 与 errors 的原因码不一致：{name}"
+
+
+def test_free_port_is_shared_by_both_support_modules():
+    from tests.support import cli, http
+
+    assert http.free_port is cli.free_port
+
+
+def test_wait_for_approval_polls_and_forwards_the_token(monkeypatch):
+    from tests.support import http
+
+    pages = [
+        (200, {"total": 0, "approvals": []}),
+        (200, {"total": 1, "approvals": [{"id": "t1"}]}),
+    ]
+    calls: list[tuple[str, str | None]] = []
+
+    def fake_request(url, *, token=None, **_kwargs):
+        calls.append((url, token))
+        return pages.pop(0)
+
+    monkeypatch.setattr(http, "request_json", fake_request)
+    assert http.wait_for_approval("http://example", token="secret", interval=0)["id"] == "t1"
+    assert calls == [("http://example/approvals", "secret")] * 2
+
+
+def test_wait_for_approval_times_out_with_no_pending_item(monkeypatch):
+    from tests.support import http
+
+    monkeypatch.setattr(http, "request_json", lambda *_a, **_k: (200, {"total": 0, "approvals": []}))
+    with pytest.raises(AssertionError, match="等待审批任务超时"):
+        http.wait_for_approval("http://example", timeout=0.01, interval=0)
 
 
 def test_missing_implementation_is_reported_as_not_implemented():

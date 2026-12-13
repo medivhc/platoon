@@ -5,6 +5,21 @@
 
 ## [Unreleased]
 
+### 新增
+
+- 审批 HTTP 闭环（P60）：新增 `GET /approvals`，返回等待人工接管的任务、`reason` 与
+  `actions`；新增 `POST /approvals/<id>/takeover`，接收
+  `{"decision": "continue|deliver|cancel", "payload": ...}`，校验决策与 payload 形状后执行
+  接管。`GET /tasks/<id>` 在任务处于 `awaiting_human` 时也附带 `approval`（`reason` 与
+  `actions`），轮询任务的客户端无需额外请求。错误语义沿用既有错误信封。见
+  [`docs/acceptance/p60-post-release.md`](docs/acceptance/p60-post-release.md)。
+
+### 修复
+
+- 审批提示可执行性（P60）：`run --wait` 超时的 `approval_required` 提示补充首个待审批任务的
+  原因，并指向 `takeover` 与 HTTP `/approvals`；此前只给任务 ID，非交互场景无法直接判断
+  下一步。v1.2.0 发布物与版本号复核无偏差，测试计数同步为 `600 passed, 4 skipped`。
+
 ## [1.2.0] - 2026-12-13
 
 对外发布说明见 [v1.2.0 release notes](docs/release-notes/v1.2.0.md)。

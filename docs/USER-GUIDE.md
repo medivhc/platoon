@@ -935,8 +935,8 @@ python tools/check_trace.py      # 确认你引用的功能点 ID 真实存在
 
 ## 10. 当前能力边界
 
-下表是当前代码的真实状态（1.0.0 发布包 + Unreleased 增量）。完整测试全绿：
-**529 passed / 4 skipped**（不设置 `PLATOON_PENDING` 也全绿，没有 xfailed；跳过项为 Windows 专用脚本用例与 API 已存在的自检）。
+下表是当前代码的真实状态（1.1.0 发布包）。完整测试全绿：
+**528 passed / 4 skipped**（不设置 `PLATOON_PENDING` 也全绿，没有 xfailed；跳过项为 Windows 专用脚本用例与 API 已存在的自检）。
 
 ### 已实现
 

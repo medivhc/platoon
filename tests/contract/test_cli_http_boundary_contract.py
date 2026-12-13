@@ -46,6 +46,7 @@ from platoon.errors import (
 from tests.contract.conftest import INVITATION_TOKEN
 from tests.contract.schema_support import TOKEN
 from tests.support import run_cli
+from tests.support.http import request_raw
 
 SNAPSHOT_PATH = Path(__file__).with_name("cli_http_boundary_snapshot.json")
 

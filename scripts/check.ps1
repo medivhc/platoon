@@ -44,6 +44,8 @@ try {
     if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
     & $python tools\check_docs.py --verify-count
     if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+    & $python tools\check_health.py
+    if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
     & $python tools\check_cli_examples.py
     exit $LASTEXITCODE
 } finally {

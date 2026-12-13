@@ -10,7 +10,7 @@
 
 ## 1. 结论
 
-- **Linux x86_64：✅ 完整通过。** 最新 `main` 全量 `734 passed, 4 skipped`；
+- **Linux x86_64：✅ 完整通过。** 最新 `main` 全量 `749 passed, 4 skipped`；
   `tests/platform` 20 passed；`compileall` 通过。
 - **Android / Termux arm64：✅ 真实运行通过。** 在 `termux/termux-docker:aarch64`
   （QEMU 模拟）中用 Termux CPython 3.14.10 复跑：`platoon 1.2.0`、`tests/platform`
@@ -34,7 +34,7 @@
 
 | ID | 平台 | 检查 | 通过条件 |
 | --- | --- | --- | --- |
-| PS-01 | Linux x86_64 | 全量 pytest | `734 passed, 4 skipped`，0 failed |
+| PS-01 | Linux x86_64 | 全量 pytest | `749 passed, 4 skipped`，0 failed |
 | PS-02 | Linux x86_64 | `pytest tests/platform -q` | `20 passed` |
 | PS-03 | Linux x86_64 | `python -m compileall -q src` | 退出码 0 |
 | PS-04 | Android / Termux arm64 | Termux 内 `pytest tests/platform -q` | `20 passed` |
@@ -49,7 +49,7 @@
 
 | 平台 / 架构 | 运行时 | 本次验证 | 结果 | 说明 |
 | --- | --- | --- | --- | --- |
-| Linux x86_64 | CPython 3.13.5 | PS-01 / PS-02 / PS-03 | PASS | 734 passed, 4 skipped；platform 20 passed；compileall 通过 |
+| Linux x86_64 | CPython 3.13.5 | PS-01 / PS-02 / PS-03 | PASS | 749 passed, 4 skipped；platform 20 passed；compileall 通过 |
 | Android / Termux arm64 | Termux CPython 3.14.10 | PS-04 / PS-05 | PASS | QEMU aarch64；20 passed；`t1=succeeded`，`verified: true` |
 | Windows amd64 | PowerShell 7.4（Linux 容器） | PS-06 / PS-07 | PARTIAL | 6/6 脚本解析 ok；真实整机 PS-08 为 BLOCKED，需 `windows-latest` |
 | macOS x86_64 / arm64 | 无本地运行时 | — | NOT RUN | 未单独执行；POSIX 分支由 Linux 覆盖，CI 无 macOS job |
@@ -64,7 +64,7 @@
 
 ```bash
 PYTHONPATH=src .venv/bin/python -m pytest -q
-# 734 passed, 4 skipped
+# 749 passed, 4 skipped
 
 PYTHONPATH=src .venv/bin/python -m pytest tests/platform -q
 # 20 passed in 0.06s

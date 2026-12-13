@@ -2,10 +2,9 @@
 
 from __future__ import annotations
 
-import json
-import subprocess
 from pathlib import Path
 
+from tests.support import json_stdout, write_spec
 from tests.support import run_cli as _run
 
 SPEC = """\

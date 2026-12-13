@@ -5,22 +5,14 @@
 
 ## [Unreleased]
 
-### 新增
-
-- 统一 e2e 验收套件（P58）：新增 `scripts/e2e_suite.py` 与根目录 `Makefile`，把 P48/P49
-  合入的用户旅程、源码 smoke、成员流与发布端到端四条验收脚本编排为 `make e2e`
-  （`journey + smoke + members + release`）一次运行；`make e2e-quick` 只跑
-  `smoke + members`。入口支持 `--profile` / `--only` / `--skip` / `--fail-fast` /
-  `--dry-run` / `--json`，聚合输出每步状态、耗时、覆盖证据与失败尾部，样例见
-  [`docs/acceptance/p58-e2e-suite.md`](docs/acceptance/p58-e2e-suite.md)。新增
-  `tests/acceptance/test_e2e_suite.py` 守住计划、筛选、JSON 摘要与报告格式。
-
 ### 修复
 
-- 修复 `p57-approval-api-rc` 合并后的回归（P58 顺带）：恢复 `cli_common` 对退出码常量的
-  re-export，补齐 `httpapi` 对 `permission_denied` / `method_not_allowed` 等错误码的导入；
-  把 P57 新增的 `method_not_allowed` 与 `internal_error` 补入错误码目录和用户指南 6.6，
-  使目录、CLI、HTTP 映射与文档重新一致，全量测试恢复为 `596 passed, 4 skipped`。
+- v1.2.0 发布候选产品验收（P58）：修复 P57 与 P33 合入后的语义回归。恢复
+  `cli_common` 的退出码 re-export，保留 `EXIT_*` 的既有导入路径；把 P57 新增的
+  `method_not_allowed` / `internal_error` 登记进 `ERROR_CATALOG`，让 HTTP 状态码继续由
+  错误码目录派生，避免回落为 `400`；`httpapi` 删除重复的手工状态映射。用户指南 6.6
+  补齐两个新错误码行，README / 用户指南计数同步为 `589 passed, 4 skipped`、MVP `50/50`。
+  见 [`docs/acceptance-p58.md`](docs/acceptance-p58.md)。
 
 ## [1.2.0] - 2026-12-13
 

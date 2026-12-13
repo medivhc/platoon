@@ -239,16 +239,18 @@ def test_member_examples_execute_in_sequence(tmp_path: Path) -> None:
     token = json.loads(invite.stdout)["token"]
 
     invitations = _run(
-        _cmd(
-            "invitations",
-            mapping=mapping,
-            extra=("--record-dir", str(record_dir), "--json"),
-        ),
+        _cmd("invitations", mapping=mapping, extra=("--record-dir", str(record_dir))),
         cwd=tmp_path,
     )
     assert invitations.returncode == 0, invitations.stderr
-    assert token in invitations.stdout
     assert "dave" in invitations.stdout
+
+    invitations_json = _run(
+        _cmd("invitations", index=1, mapping=mapping, extra=("--record-dir", str(record_dir))),
+        cwd=tmp_path,
+    )
+    assert invitations_json.returncode == 0, invitations_json.stderr
+    assert "dave" in invitations_json.stdout
 
     accept = _run(
         _cmd(

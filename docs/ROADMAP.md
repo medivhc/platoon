@@ -3,8 +3,8 @@
 本文件记录面向 GA 的后续工作。每个阶段先在分支写目标清单，实现完成后回填结果与验收证据，
 让“下一阶段做什么、做到什么程度算完成”保持可追溯。
 
-当前基线：`main` 已合并 P49 GA 候选回归（成员管理闭环 + README 安装路径核对），
-版本定稿为 `1.1.0`，全量测试 `528 passed, 4 skipped`。
+当前基线：`main` 已合并 P51 回放对比稳定性修复，版本定稿为 `1.1.0`，
+P52 稳定性扩展后全量测试 `541 passed, 4 skipped`。
 
 ## P46 · GA 打磨（`p46-ga-polish`）
 
@@ -165,3 +165,28 @@ CLI、HTTP、持久化与文档之间的缝隙。
 - `_drive_to_rest()` 新增 `_replay_action_due()` 判定；修复前第一条回归稳定失败，
   修复后 `tests/unit/test_compare_drive.py` 与 `tests/e2e/test_rec_compare.py` 共 7 条通过。
 - 验收记录：[`docs/acceptance/p51-replay-stability.md`](acceptance/p51-replay-stability.md)。
+
+## P52 · 回放稳定性扩展（`p52-stability-iter`）
+
+**目标**：在 P51 修复 `compare()` 静止竞态之后，继续扩展回放稳定性覆盖：并发回放、
+生产端中途断连、时钟跳变与真实停顿，并修复这些场景暴露的缺陷。
+
+### 目标清单
+
+- [x] 新增 `tests/e2e/test_rec_stability.py`：同一份录制被多线程并发回放、回放与对比并发、
+      半份录制（生产端断连）报 `invalid_recording` 且原子替换后恢复可回放。
+- [x] 新增 `tests/unit/test_replay_stability.py`：回放/对比的时钟向前与向后跳变、真实停顿
+      超时、录制加载后源文件消失、临时目录不残留。
+- [x] 修复：`_drive_to_end()` / `_drive_to_rest()` 使用带进度预算的超时守卫，识别时钟跳变，
+      真实卡住仍失败。
+- [x] 修复：回放/对比的 `platoon-replay-*` / `platoon-compare-*` 临时目录在 `Org.stop()` 后清理，
+      避免并发回放长期累积。
+- [x] 同步 README、USER-GUIDE、CHANGELOG 的测试计数与 P52 记录。
+
+### 执行结果（2026-12-13）
+
+- 修复前时钟跳变两条回归稳定失败（被误判为“未在限定时间内到达终点/静止点”），
+  修复后 `tests/unit/test_replay_stability.py` 6 条、`tests/e2e/test_rec_stability.py` 3 条通过。
+- 全量测试：`541 passed, 4 skipped`（跳过项为 3 条 Windows/PowerShell 用例 +
+  1 条 `platoon.api` 自检）。
+- 验收记录：[`docs/acceptance/p52-stability-iter.md`](acceptance/p52-stability-iter.md)。

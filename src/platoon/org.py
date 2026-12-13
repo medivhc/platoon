@@ -127,6 +127,7 @@ class Org:
         self.agents_by_name = {}
         self._started = False
         self._stopped = False
+        self._stop_hooks: list[Any] = []
         # 回放时由 Replayer 预置录制中的人类操作；在录制记录的输入边界注入。
         self._replay_actions: list[dict[str, Any]] = []
         self._replay_action_index = 0
@@ -169,14 +170,26 @@ class Org:
     def tasks_snapshot(self) -> dict[str, dict[str, Any]]:
         return copy.deepcopy(self._snapshot["tasks"])
 
+    def add_stop_hook(self, hook: Any) -> None:
+        """注册 stop() 完成后执行的一次性清理钩子（用于回放的临时目录）。"""
+        if self._stopped:
+            hook()
+            return
+        self._stop_hooks.append(hook)
+
     def stop(self) -> None:
         if self._stopped:
             return
-        if self.scheduler.is_running():
-            self.scheduler.call(self._stop)
-        else:
-            self._stop()
-        self.scheduler.stop()
+        try:
+            if self.scheduler.is_running():
+                self.scheduler.call(self._stop)
+            else:
+                self._stop()
+            self.scheduler.stop()
+        finally:
+            hooks, self._stop_hooks = self._stop_hooks, []
+            for hook in hooks:
+                hook()
 
     # ---- 任务 ----------------------------------------------------------
     def submit(self, goal: str, acceptance: str, to: str, *, actor: str | None = None) -> str:

@@ -3,12 +3,13 @@
 from __future__ import annotations
 
 import copy
+import shutil
 import tempfile
-import time
 from collections import defaultdict, deque
 from pathlib import Path
 from typing import Any
 
+from . import _timing
 from .errors import ERR_INVALID_RECORDING, ERR_REPLAY_DIVERGED, PlatoonError
 from .org import Org
 from .recorder import Recording, load_recording
@@ -72,6 +73,9 @@ class Replayer:
         record_dir = Path(tempfile.mkdtemp(prefix="platoon-replay-"))
         org = Org(spec, model=replay_model, llm=None, record_dir=record_dir, replay=True)
         org.set_replay_actions(list(self.recording.get("human_actions") or []))
+        # 临时目录在调用方 stop() 后清理；返回的 Org 仍可读取任务/录制快照或再次导出，
+        # 但不会把 ``platoon-replay-*`` 永久留在 /tmp（并发回放下尤其明显）。
+        org.add_stop_hook(lambda: shutil.rmtree(record_dir, ignore_errors=True))
         org.start()
         try:
             self._drive_to_end(org, replay_model)
@@ -82,13 +86,22 @@ class Replayer:
         return org
 
     def _drive_to_end(self, org: Org, replay_model: ReplayModel, *, timeout: float = 10.0) -> None:
-        deadline = time.monotonic() + timeout
-        while time.monotonic() < deadline:
+        guard = _timing.ProgressTimeout(timeout)
+        last_progress: tuple[int, int, bool] | None = None
+        while not guard.expired():
             error = org.scheduler.error
             if error is not None:
                 if isinstance(error, PlatoonError):
                     raise error
                 raise _diverged(f"回放执行失败：{error}") from error
+            signature = (
+                org.recorder.current_seq(),
+                replay_model.remaining(),
+                org.replay_actions_done(),
+            )
+            if signature != last_progress:
+                guard.progress()
+                last_progress = signature
             if org.scheduler.is_idle():
                 remaining = replay_model.remaining()
                 if org.replay_actions_done():
@@ -100,7 +113,7 @@ class Replayer:
                     raise _diverged(
                         f"人类操作 after_seq={next_seq} 超出回放终点 {org.recorder.current_seq()}，无法继续"
                     )
-            time.sleep(0.005)
+            _timing.sleep(0.005)
         raise _diverged("回放未在限定时间内到达录制终点")
 
     def _verify(self, org: Org, replay_model: ReplayModel) -> None:

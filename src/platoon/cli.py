@@ -246,8 +246,17 @@ def _install_signal_handlers() -> None:
 
 def main(argv: list[str] | None = None) -> int:
     _install_signal_handlers()
-    parser = _build_parser()
-    args = parser.parse_args(argv)
+    parser, subparsers = _build_parser()
+    args, extras = parser.parse_known_args(argv)
+    if extras:
+        # argparse 默认把子命令后的多余参数交回顶层 parser，导致提示指向
+        # `platoon --help` 而不是用户刚输入的子命令。这里显式转交给子命令，
+        # 保持“参数错误指向对应子命令”的契约。
+        message = f"unrecognized arguments: {' '.join(extras)}"
+        command_parser = subparsers.choices.get(getattr(args, "command", None) or "")
+        if command_parser is not None:
+            command_parser.error(message)
+        parser.error(message)
     if args.command is None:
         parser.print_help()
         return EXIT_OK
@@ -316,8 +325,8 @@ _MAIN_EPILOG = """\
 
 退出码：
   0   成功
-  1   本地/IO 错误（例如文件不存在、脚本格式错误）
-  2   契约/参数错误（例如非法声明、非法录制、参数缺失）
+  1   本地/IO 错误（例如录制/脚本文件不存在、脚本格式错误）
+  2   契约/参数错误（例如非法声明或声明文件不可读、非法录制、参数缺失）
   3   等待超时
   130 人工中断
 
@@ -349,7 +358,7 @@ def _add_membership_args(parser: argparse.ArgumentParser, *, json_flag: bool = T
         parser.add_argument("--json", action="store_true", help="以 JSON 输出结果")
 
 
-def _build_parser() -> argparse.ArgumentParser:
+def _build_parser() -> tuple[argparse.ArgumentParser, argparse._SubParsersAction]:
     parser = _ArgumentParser(
         prog="platoon",
         description="像公司一样组织 agent。\n\n运行 `platoon <命令> --help` 查看子命令参数与示例。",
@@ -579,7 +588,7 @@ def _build_parser() -> argparse.ArgumentParser:
     )
     _add_membership_args(permissions)
 
-    return parser
+    return parser, sub
 
 
 def _cmd_validate(args: argparse.Namespace) -> int:

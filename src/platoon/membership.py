@@ -8,23 +8,59 @@
 抛出 ``permission_denied``，并写入审计日志。成员与邀请保存到
 ``record_dir/members.json`` 快照；审计日志只追加，保存到
 ``record_dir/members.audit.jsonl``，支持按动作、成员、目标、结果与时间查询。
+
+P75 把权限常量、数据模型、审计持久化与快照读写拆到同包私有模块；本模块保留
+``MemberRegistry`` 与全部对外名字，导入路径和行为不变。
 """
 
 from __future__ import annotations
 
 import copy
-import json
-import os
 import secrets
 import threading
 from collections.abc import Iterator, Mapping
-from contextlib import contextmanager, suppress
-from dataclasses import dataclass, field
+from contextlib import contextmanager
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-from ._jsonio import write_json_atomic
+from ._membership_audit import AuditMixin
+from ._membership_model import AUDIT_OUTCOMES as _AUDIT_OUTCOMES
+from ._membership_model import INVITATION_STATUSES as _INVITATION_STATUSES
+from ._membership_model import (
+    Invitation,
+    Member,
+)
+from ._membership_model import parse_time as _parse_time
+from ._membership_model import utcnow as _utcnow
+from ._membership_policy import ACTION_CANCEL_TASK as ACTION_CANCEL_TASK
+from ._membership_policy import ACTION_DELETE_ORG as ACTION_DELETE_ORG
+from ._membership_policy import (
+    ACTION_INVITE_MEMBER,
+    ACTION_LIST_INVITATIONS,
+    ACTION_LIST_MEMBERS,
+    ACTION_READ_AUDIT,
+    ACTION_REMOVE_MEMBER,
+    ACTION_REVOKE_INVITATION,
+    ACTION_SET_MEMBER_ROLE,
+    ACTION_VIEW_ORG,
+    DEFAULT_ACTOR,
+    MEMBER_ROLES,
+    OWN_ONLY_ACTIONS,
+    PERMISSION_MATRIX,
+    ROLE_MEMBER,
+    ROLE_OWNER,
+    is_allowed,
+)
+from ._membership_policy import ACTION_MANAGE_ORG as ACTION_MANAGE_ORG
+from ._membership_policy import ACTION_PUBLISH as ACTION_PUBLISH
+from ._membership_policy import ACTION_READ_KB as ACTION_READ_KB
+from ._membership_policy import ACTION_SUBMIT_TASK as ACTION_SUBMIT_TASK
+from ._membership_policy import ACTION_TAKEOVER_TASK as ACTION_TAKEOVER_TASK
+from ._membership_policy import ACTION_WRITE_KB as ACTION_WRITE_KB
+from ._membership_policy import ALL_ACTIONS as ALL_ACTIONS
+from ._membership_policy import ROLE_ADMIN as ROLE_ADMIN
+from ._membership_store import file_lock, load_store, write_store
 from .errors import (
     ERR_INVALID_MEMBER,
     ERR_INVALID_MEMBERSHIP,
@@ -41,242 +77,8 @@ from .errors import (
     PlatoonError,
 )
 
-try:  # pragma: no cover - Windows 没有 fcntl，退化为进程内锁
-    import fcntl
-except ImportError:  # pragma: no cover
-    fcntl = None  # type: ignore[assignment]
 
-
-ROLE_OWNER = "owner"
-ROLE_ADMIN = "admin"
-ROLE_MEMBER = "member"
-MEMBER_ROLES = frozenset({ROLE_OWNER, ROLE_ADMIN, ROLE_MEMBER})
-DEFAULT_ACTOR = "human"
-
-# 权限动作。字符串是审计日志与 CLI 的稳定名字，新增动作必须同步权限矩阵。
-ACTION_VIEW_ORG = "org.view"
-ACTION_MANAGE_ORG = "org.manage"
-ACTION_DELETE_ORG = "org.delete"
-ACTION_LIST_MEMBERS = "member.list"
-ACTION_INVITE_MEMBER = "member.invite"
-ACTION_REMOVE_MEMBER = "member.remove"
-ACTION_SET_MEMBER_ROLE = "member.role"
-ACTION_LIST_INVITATIONS = "invite.list"
-ACTION_REVOKE_INVITATION = "invite.revoke"
-ACTION_READ_AUDIT = "audit.read"
-ACTION_SUBMIT_TASK = "task.submit"
-ACTION_CANCEL_TASK = "task.cancel"
-ACTION_TAKEOVER_TASK = "task.takeover"
-ACTION_PUBLISH = "channel.publish"
-ACTION_READ_KB = "kb.read"
-ACTION_WRITE_KB = "kb.write"
-
-ALL_ACTIONS = frozenset(
-    {
-        ACTION_VIEW_ORG,
-        ACTION_MANAGE_ORG,
-        ACTION_DELETE_ORG,
-        ACTION_LIST_MEMBERS,
-        ACTION_INVITE_MEMBER,
-        ACTION_REMOVE_MEMBER,
-        ACTION_SET_MEMBER_ROLE,
-        ACTION_LIST_INVITATIONS,
-        ACTION_REVOKE_INVITATION,
-        ACTION_READ_AUDIT,
-        ACTION_SUBMIT_TASK,
-        ACTION_CANCEL_TASK,
-        ACTION_TAKEOVER_TASK,
-        ACTION_PUBLISH,
-        ACTION_READ_KB,
-        ACTION_WRITE_KB,
-    }
-)
-
-# owner 可以做所有事；admin 管理成员、邀请、审计与任务，但不能再授权 owner；
-# member 只能查看、提交任务、发布、读知识，以及取消自己发起的任务。
-PERMISSION_MATRIX: dict[str, frozenset[str]] = {
-    ROLE_OWNER: ALL_ACTIONS,
-    ROLE_ADMIN: frozenset(
-        {
-            ACTION_VIEW_ORG,
-            ACTION_LIST_MEMBERS,
-            ACTION_INVITE_MEMBER,
-            ACTION_REMOVE_MEMBER,
-            ACTION_LIST_INVITATIONS,
-            ACTION_REVOKE_INVITATION,
-            ACTION_READ_AUDIT,
-            ACTION_SUBMIT_TASK,
-            ACTION_CANCEL_TASK,
-            ACTION_TAKEOVER_TASK,
-            ACTION_PUBLISH,
-            ACTION_READ_KB,
-            ACTION_WRITE_KB,
-        }
-    ),
-    ROLE_MEMBER: frozenset(
-        {
-            ACTION_VIEW_ORG,
-            ACTION_LIST_MEMBERS,
-            ACTION_SUBMIT_TASK,
-            ACTION_PUBLISH,
-            ACTION_READ_KB,
-        }
-    ),
-}
-
-# member 可以取消自己发起的任务；矩阵本身不授予任意任务取消权。
-OWN_ONLY_ACTIONS = frozenset({ACTION_CANCEL_TASK})
-
-_INVITATION_STATUSES = frozenset({"pending", "accepted", "revoked", "expired"})
-_AUDIT_OUTCOMES = frozenset({"ok", "denied", "rejected"})
-_STORE_VERSION = 1
-
-
-def _utcnow() -> str:
-    return datetime.now(UTC).isoformat(timespec="seconds")
-
-
-def _parse_time(value: str) -> datetime:
-    normalized = value[:-1] + "+00:00" if value.endswith("Z") else value
-    parsed = datetime.fromisoformat(normalized)
-    if parsed.tzinfo is None:
-        parsed = parsed.replace(tzinfo=UTC)
-    return parsed
-
-
-@dataclass
-class Member:
-    name: str
-    role: str
-    display_name: str | None = None
-    joined_at: str = field(default_factory=_utcnow)
-    invited_by: str | None = None
-
-    def to_dict(self) -> dict[str, Any]:
-        return {
-            "name": self.name,
-            "role": self.role,
-            "display_name": self.display_name,
-            "joined_at": self.joined_at,
-            "invited_by": self.invited_by,
-        }
-
-    @classmethod
-    def from_dict(cls, data: Mapping[str, Any]) -> Member:
-        name = data.get("name")
-        role = data.get("role")
-        if not isinstance(name, str) or not name:
-            raise ValueError("成员缺少 name")
-        if role not in MEMBER_ROLES:
-            raise ValueError(f"成员 {name} 的角色非法：{role!r}")
-        display_name = data.get("display_name")
-        if display_name is not None and not isinstance(display_name, str):
-            raise ValueError(f"成员 {name} 的 display_name 必须是字符串或 null")
-        joined_at = data.get("joined_at")
-        if not isinstance(joined_at, str) or not joined_at:
-            joined_at = _utcnow()
-        invited_by = data.get("invited_by")
-        if invited_by is not None and not isinstance(invited_by, str):
-            raise ValueError(f"成员 {name} 的 invited_by 必须是字符串或 null")
-        return cls(
-            name=name,
-            role=role,
-            display_name=display_name,
-            joined_at=joined_at,
-            invited_by=invited_by,
-        )
-
-
-@dataclass
-class Invitation:
-    token: str
-    name: str
-    role: str
-    invited_by: str
-    created_at: str = field(default_factory=_utcnow)
-    expires_at: str | None = None
-    status: str = "pending"
-    accepted_at: str | None = None
-    revoked_by: str | None = None
-
-    def to_dict(self) -> dict[str, Any]:
-        return {
-            "token": self.token,
-            "name": self.name,
-            "role": self.role,
-            "invited_by": self.invited_by,
-            "created_at": self.created_at,
-            "expires_at": self.expires_at,
-            "status": self.status,
-            "accepted_at": self.accepted_at,
-            "revoked_by": self.revoked_by,
-        }
-
-    @classmethod
-    def from_dict(cls, data: Mapping[str, Any]) -> Invitation:
-        token = data.get("token")
-        name = data.get("name")
-        role = data.get("role")
-        invited_by = data.get("invited_by")
-        if not isinstance(token, str) or not token:
-            raise ValueError("邀请缺少 token")
-        if not isinstance(name, str) or not name:
-            raise ValueError(f"邀请 {token} 缺少 name")
-        if role not in MEMBER_ROLES:
-            raise ValueError(f"邀请 {token} 的角色非法：{role!r}")
-        if not isinstance(invited_by, str) or not invited_by:
-            raise ValueError(f"邀请 {token} 缺少 invited_by")
-        status = data.get("status", "pending")
-        if status not in _INVITATION_STATUSES:
-            raise ValueError(f"邀请 {token} 的状态非法：{status!r}")
-        created_at = data.get("created_at")
-        if not isinstance(created_at, str) or not created_at:
-            created_at = _utcnow()
-        expires_at = data.get("expires_at")
-        if expires_at is not None and not isinstance(expires_at, str):
-            raise ValueError(f"邀请 {token} 的 expires_at 必须是字符串或 null")
-        accepted_at = data.get("accepted_at")
-        if accepted_at is not None and not isinstance(accepted_at, str):
-            raise ValueError(f"邀请 {token} 的 accepted_at 必须是字符串或 null")
-        revoked_by = data.get("revoked_by")
-        if revoked_by is not None and not isinstance(revoked_by, str):
-            raise ValueError(f"邀请 {token} 的 revoked_by 必须是字符串或 null")
-        return cls(
-            token=token,
-            name=name,
-            role=role,
-            invited_by=invited_by,
-            created_at=created_at,
-            expires_at=expires_at,
-            status=status,
-            accepted_at=accepted_at,
-            revoked_by=revoked_by,
-        )
-
-
-class _Fd:
-    """可重复关闭的文件描述符持有者。
-
-    用 ``__del__`` 而不是 ``weakref.finalize`` 兜底释放：后者会为每个
-    ``MemberRegistry`` 注册一个 finalizer，在快照发布等高频路径上制造可观测的
-    GC 停顿（基准里表现为每隔一个样本多出约 60µs）。``_Fd`` 只持有整数，
-    不构成引用环，引用计数归零即可关闭。
-    """
-
-    def __init__(self, fd: int) -> None:
-        self.fd: int | None = fd
-
-    def close(self) -> None:
-        fd, self.fd = self.fd, None
-        if fd is not None:
-            with suppress(OSError):
-                os.close(fd)
-
-    def __del__(self) -> None:
-        self.close()
-
-
-class MemberRegistry:
+class MemberRegistry(AuditMixin):
     """成员、邀请与审计的唯一状态；可选保存到 ``record_dir``。
 
     成员与邀请写入 ``members.json`` 快照；审计写入只追加的
@@ -308,7 +110,7 @@ class MemberRegistry:
         self._audit_fingerprint: tuple[int, int, int] | None = None
         self._audit_written_seq = 0
         self._audit_loaded = False
-        self._audit_fd: _Fd | None = None
+        self._audit_fd = None
         self._state_dirty = False
         self._fingerprint = self._current_fingerprint()
         if self._store is not None:
@@ -524,9 +326,7 @@ class MemberRegistry:
         return actor_name
 
     def _allowed_locked(self, member: Member, action: str, owner: str | None) -> bool:
-        if action in PERMISSION_MATRIX[member.role]:
-            return True
-        return action in OWN_ONLY_ACTIONS and owner == member.name
+        return is_allowed(member.role, action, owner=owner, member_name=member.name)
 
     # ---- 邀请与成员管理 -------------------------------------------------
     def invite(
@@ -782,7 +582,7 @@ class MemberRegistry:
             )
             return target.to_dict()
 
-    # ---- 审计写入 ------------------------------------------------------
+    # ---- 审计写入入口 --------------------------------------------------
     def record(
         self,
         actor: str | None,
@@ -807,7 +607,7 @@ class MemberRegistry:
     ) -> None:
         self.record("system", action, target, detail=detail)
 
-    # ---- 内部：种子与持久化 --------------------------------------------
+    # ---- 内部：种子与查询 ----------------------------------------------
     def _seed_members(
         self,
         seed: Mapping[str, Mapping[str, Any]],
@@ -908,39 +708,6 @@ class MemberRegistry:
         if role not in MEMBER_ROLES:
             raise PlatoonError(ERR_INVALID_ROLE, reason=f"未知成员角色：{role}")
 
-    def _append_audit(
-        self,
-        actor: str,
-        action: str,
-        target: str | None,
-        outcome: str,
-        detail: Mapping[str, Any] | None = None,
-    ) -> None:
-        entry: dict[str, Any] = {
-            "seq": self._next_seq,
-            "at": self._now(),
-            "actor": actor,
-            "action": action,
-            "target": target,
-            "outcome": outcome,
-        }
-        if detail is not None:
-            entry["detail"] = copy.deepcopy(dict(detail))
-        self._audit.append(entry)
-        self._next_seq += 1
-
-    def _reject(
-        self,
-        actor: str,
-        action: str,
-        target: str | None,
-        code: str,
-        reason: str,
-        detail: Mapping[str, Any] | None = None,
-    ) -> None:
-        self._append_audit(actor, action, target, "rejected", detail)
-        raise PlatoonError(code, reason=reason)
-
     # ---- 内部：锁与文件 -------------------------------------------------
     @contextmanager
     def _read(self) -> Iterator[None]:
@@ -961,27 +728,8 @@ class MemberRegistry:
 
     @contextmanager
     def _file_lock(self) -> Iterator[None]:
-        if self._store is None:
+        with file_lock(self._store):
             yield
-            return
-        self._store.parent.mkdir(parents=True, exist_ok=True)
-        lock_path = self._store.with_name(self._store.name + ".lock")
-        with lock_path.open("a+", encoding="utf-8") as handle:
-            if fcntl is not None:
-                fcntl.flock(handle.fileno(), fcntl.LOCK_EX)
-            try:
-                yield
-            finally:
-                if fcntl is not None:
-                    fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
-
-    @staticmethod
-    def _fingerprint_for(path: Path) -> tuple[int, int, int] | None:
-        try:
-            stat = path.stat()
-        except OSError:
-            return None
-        return (stat.st_mtime_ns, stat.st_size, stat.st_ino)
 
     def _current_fingerprint(self) -> tuple[int, int, int] | None:
         if self._store is None:
@@ -1004,81 +752,17 @@ class MemberRegistry:
         if not self._state_dirty and self._store.exists():
             # 纯审计动作只追加 sidecar，不再重写成员/邀请快照。
             return
-        self._store.parent.mkdir(parents=True, exist_ok=True)
-        payload = {
-            "version": _STORE_VERSION,
-            "members": {name: member.to_dict() for name, member in self._members.items()},
-            "invitations": [invitation.to_dict() for invitation in self._invitations],
-            "audit": [],
-        }
-        write_json_atomic(
-            self._store,
-            payload,
-            tmp_name=f".{self._store.name}.{os.getpid()}.tmp",
-            default=str,
-        )
+        write_store(self._store, self._members, self._invitations)
         self._state_dirty = False
         self._fingerprint = self._current_fingerprint()
 
     def _load_store_locked(self) -> None:
         if self._store is None:
             return
-        try:
-            data = json.loads(self._store.read_text(encoding="utf-8"))
-        except (OSError, ValueError) as exc:
-            raise self._invalid_store(f"无法读取成员状态：{exc}") from exc
-        if not isinstance(data, dict):
-            raise self._invalid_store("成员状态顶层必须是对象")
-        if data.get("version") != _STORE_VERSION:
-            raise self._invalid_store(f"不支持的成员状态版本：{data.get('version')!r}")
-
-        raw_members = data.get("members")
-        if not isinstance(raw_members, dict) or not raw_members:
-            raise self._invalid_store("members 必须是非空对象")
-        members: dict[str, Member] = {}
-        for name, raw in raw_members.items():
-            if not isinstance(raw, dict):
-                raise self._invalid_store(f"成员 {name} 必须是对象")
-            if raw.get("name") != name:
-                raise self._invalid_store(f"成员 {name} 的 name 不一致")
-            try:
-                members[str(name)] = Member.from_dict(raw)
-            except (AttributeError, ValueError) as exc:
-                raise self._invalid_store(str(exc)) from exc
-        if not any(member.role == ROLE_OWNER for member in members.values()):
-            raise self._invalid_store("成员状态至少需要一个 owner")
-
-        raw_invitations = data.get("invitations", [])
-        if not isinstance(raw_invitations, list):
-            raise self._invalid_store("invitations 必须是列表")
-        invitations: list[Invitation] = []
-        for raw in raw_invitations:
-            if not isinstance(raw, dict):
-                raise self._invalid_store("invitation 必须是对象")
-            try:
-                invitations.append(Invitation.from_dict(raw))
-            except ValueError as exc:
-                raise self._invalid_store(str(exc)) from exc
-
-        raw_audit = data.get("audit", [])
-        if not isinstance(raw_audit, list):
-            raise self._invalid_store("audit 必须是列表")
-        audit: list[dict[str, Any]] = []
-        previous_seq = 0
-        for raw in raw_audit:
-            if not isinstance(raw, dict):
-                raise self._invalid_store("审计条目必须是对象")
-            seq = raw.get("seq")
-            if isinstance(seq, bool) or not isinstance(seq, int) or seq <= previous_seq:
-                raise self._invalid_store("审计条目的 seq 必须是递增整数")
-            for field_name in ("at", "actor", "action", "outcome"):
-                if not isinstance(raw.get(field_name), str):
-                    raise self._invalid_store(f"审计条目缺少字符串字段 {field_name}")
-            if raw["outcome"] not in _AUDIT_OUTCOMES:
-                raise self._invalid_store(f"审计结果非法：{raw['outcome']!r}")
-            audit.append(copy.deepcopy(raw))
-            previous_seq = seq
-
+        members, invitations, audit, previous_seq = load_store(
+            self._store,
+            invalid=self._invalid_store,
+        )
         self._members = members
         self._invitations = invitations
         self._state_dirty = False
@@ -1089,197 +773,10 @@ class MemberRegistry:
             self._next_seq = previous_seq + 1
         self._fingerprint = self._current_fingerprint()
 
-    def _load_audit_locked(self, *, initial: bool = False) -> None:
-        if self._audit_path is None:
-            self._audit_loaded = True
-            return
-        fingerprint = self._fingerprint_for(self._audit_path)
-        if fingerprint is None:
-            if self._audit_fingerprint is not None:
-                self._audit_offset = 0
-                self._audit_fingerprint = None
-                self._audit_written_seq = 0
-                self._close_audit_fd_locked()
-            self._audit_loaded = True
-            return
-        if initial and fingerprint[1] == 0:
-            # 旧快照可能带着审计条目。空 sidecar 先让位给旧数据，随后一次性
-            # 迁移到追加式日志。
-            self._audit_offset = 0
-            self._audit_fingerprint = fingerprint
-            self._audit_written_seq = 0
-            self._audit_loaded = True
-            self._flush_audit_locked()
-            return
-
-        previous_fingerprint = self._audit_fingerprint
-        replaced = previous_fingerprint is None or (
-            fingerprint[2] != previous_fingerprint[2] or fingerprint[1] < self._audit_offset
-        )
-        if initial or replaced:
-            self._close_audit_fd_locked()
-            entries, offset = self._read_audit_file_locked(0, previous_seq=0)
-            merged = {entry["seq"]: entry for entry in self._audit}
-            merged.update({entry["seq"]: entry for entry in entries})
-            self._audit = [merged[seq] for seq in sorted(merged)]
-            self._audit_written_seq = entries[-1]["seq"] if entries else 0
-            self._next_seq = max(merged) + 1 if merged else 1
-            self._audit_offset = offset
-            self._audit_fingerprint = fingerprint
-            file_seqs = {entry["seq"] for entry in entries}
-            if any(seq not in file_seqs for seq in merged):
-                # 旧快照、sidecar 重建或轮转后条目可能交错；按 seq 重排一次。
-                self._rewrite_audit_locked()
-            else:
-                self._flush_audit_locked()
-        elif fingerprint == previous_fingerprint:
-            # 文件仍是上次写入后的状态：没有其它进程追加，直接复用内存审计，
-            # 避免每次任务动作都重新打开并读取 sidecar。
-            self._audit_loaded = True
-            return
-        else:
-            entries, offset = self._read_audit_file_locked(
-                self._audit_offset,
-                previous_seq=self._audit_written_seq,
-            )
-            if entries:
-                merged = {entry["seq"]: entry for entry in self._audit}
-                merged.update({entry["seq"]: entry for entry in entries})
-                self._audit = [merged[seq] for seq in sorted(merged)]
-                self._audit_written_seq = max(self._audit_written_seq, entries[-1]["seq"])
-                self._next_seq = max(merged) + 1
-            self._audit_offset = offset
-            self._audit_fingerprint = fingerprint
-        self._audit_loaded = True
-
-    def _refresh_audit_locked(self) -> None:
-        self._load_audit_locked()
-
-    def _close_audit_fd_locked(self) -> None:
-        if self._audit_fd is not None:
-            self._audit_fd.close()
-            self._audit_fd = None
-
-    def _ensure_audit_fd_locked(self) -> _Fd:
-        holder = self._audit_fd
-        if holder is not None and holder.fd is not None:
-            return holder
-        path = self._audit_path
-        if path is None:
-            raise RuntimeError("审计路径未配置")
-        path.parent.mkdir(parents=True, exist_ok=True)
-        holder = _Fd(os.open(path, os.O_APPEND | os.O_CREAT | os.O_WRONLY, 0o644))
-        self._audit_fd = holder
-        return holder
-
-    def _flush_audit_locked(self) -> None:
-        if self._audit_path is None:
-            return
-        # ``_audit`` 始终按 seq 升序，``_audit_written_seq`` 单调递增；
-        # 从尾部取未落盘条目即可，避免每次追加都扫描整份历史审计。
-        pending: list[dict[str, Any]] = []
-        for entry in reversed(self._audit):
-            if entry["seq"] <= self._audit_written_seq:
-                break
-            pending.append(entry)
-        pending.reverse()
-        if not pending:
-            return
-        holder = self._ensure_audit_fd_locked()
-        fd = holder.fd
-        assert fd is not None
-        stat = os.fstat(fd)
-        if stat.st_size > self._audit_offset:
-            # 崩溃可能留下半行；只回退到最后一个完整条目，避免污染后续 JSONL。
-            os.ftruncate(fd, self._audit_offset)
-        elif stat.st_size < self._audit_offset:
-            self._audit_offset = stat.st_size
-        payload = b"".join(
-            json.dumps(entry, ensure_ascii=False, default=str, sort_keys=True).encode("utf-8") + b"\n"
-            for entry in pending
-        )
-        written = 0
-        while written < len(payload):
-            written += os.write(fd, payload[written:])
-        stat = os.fstat(fd)
-        self._audit_offset = stat.st_size
-        self._audit_fingerprint = (stat.st_mtime_ns, stat.st_size, stat.st_ino)
-        self._audit_written_seq = pending[-1]["seq"]
-
-    def _rewrite_audit_locked(self) -> None:
-        if self._audit_path is None:
-            return
-        self._close_audit_fd_locked()
-        self._audit_path.parent.mkdir(parents=True, exist_ok=True)
-        tmp = self._audit_path.with_name(f".{self._audit_path.name}.{os.getpid()}.tmp")
-        try:
-            with tmp.open("w", encoding="utf-8") as handle:
-                for entry in self._audit:
-                    line = json.dumps(entry, ensure_ascii=False, default=str, sort_keys=True)
-                    handle.write(line + "\n")
-            tmp.replace(self._audit_path)
-        finally:
-            if tmp.exists():
-                tmp.unlink()
-        stat = self._audit_path.stat()
-        self._audit_offset = stat.st_size
-        self._audit_fingerprint = (stat.st_mtime_ns, stat.st_size, stat.st_ino)
-        self._audit_written_seq = self._audit[-1]["seq"] if self._audit else 0
-
-    def _read_audit_file_locked(
-        self,
-        start: int,
-        *,
-        previous_seq: int,
-    ) -> tuple[list[dict[str, Any]], int]:
-        if self._audit_path is None:
-            return [], start
-        try:
-            with self._audit_path.open("rb") as handle:
-                handle.seek(start)
-                data = handle.read()
-        except OSError as exc:
-            raise self._invalid_audit(f"无法读取审计日志：{exc}") from exc
-        entries: list[dict[str, Any]] = []
-        consumed = 0
-        for raw_line in data.split(b"\n")[:-1]:
-            consumed += len(raw_line) + 1
-            if not raw_line.strip():
-                continue
-            try:
-                payload = json.loads(raw_line.decode("utf-8"))
-            except (UnicodeDecodeError, ValueError) as exc:
-                raise self._invalid_audit(f"审计日志条目不是合法 JSON：{exc}") from exc
-            entry = self._validate_audit_entry(payload, previous_seq)
-            entries.append(entry)
-            previous_seq = entry["seq"]
-        return entries, start + consumed
-
-    def _validate_audit_entry(self, raw: Any, previous_seq: int) -> dict[str, Any]:
-        if not isinstance(raw, dict):
-            raise self._invalid_audit("审计条目必须是对象")
-        seq = raw.get("seq")
-        if isinstance(seq, bool) or not isinstance(seq, int) or seq <= previous_seq:
-            raise self._invalid_audit("审计条目的 seq 必须是递增整数")
-        for field_name in ("at", "actor", "action", "outcome"):
-            if not isinstance(raw.get(field_name), str):
-                raise self._invalid_audit(f"审计条目缺少字符串字段 {field_name}")
-        if raw["outcome"] not in _AUDIT_OUTCOMES:
-            raise self._invalid_audit(f"审计结果非法：{raw['outcome']!r}")
-        return copy.deepcopy(raw)
-
     def _invalid_store(self, reason: str) -> PlatoonError:
         location = str(self._store) if self._store is not None else None
         return PlatoonError(
             ERR_INVALID_MEMBERSHIP,
             location=location,
             reason=f"成员状态非法：{reason}",
-        )
-
-    def _invalid_audit(self, reason: str) -> PlatoonError:
-        location = str(self._audit_path) if self._audit_path is not None else None
-        return PlatoonError(
-            ERR_INVALID_MEMBERSHIP,
-            location=location,
-            reason=f"审计日志非法：{reason}",
         )

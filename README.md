@@ -8,7 +8,7 @@
 > token 邀请与浏览器接受页、成员分页筛选、移除/角色变更与可查询审计日志；
 > HTTP 渠道提供 `/metrics`（JSON/Prometheus）与 `/dashboard` 发布后监控视图。
 
-> 仓库按 spec-driven TDD 推进，当前 `745 passed, 4 skipped`，MVP 功能点覆盖 `51/51`。
+> 仓库按 spec-driven TDD 推进，当前 `749 passed, 4 skipped`，MVP 功能点覆盖 `51/51`。
 
 **第一次使用按这个顺序走：**
 
@@ -467,6 +467,7 @@ python scripts/rolling_upgrade.py status --root /srv/platoon --json  # 升级/�
 - [P30 文档站迭代](docs/acceptance/p30-docsite.md)：用户指南「组织角色与权限」章节、CLI 旅程同步与计数对齐
 - [P50 新用户走查与 CLI 示例](docs/acceptance/p50-ux-docs.md)：安装 → 首跑 → 核心场景实测、文档输出偏差修正与 14 个子命令示例执行校验
 - [P51 文档计数与发布记录同步](docs/acceptance/p51-docs-sync.md)：恢复被发布定稿合并覆盖的 P50 记录、同步当时的测试计数（530 通过 / 4 跳过）
+- [P75 最大模块拆分与健康度检查](docs/acceptance/p75-refactor.md)：把 1285 行的 `membership.py` 拆成策略 / 模型 / 审计 / 快照四个私有模块，并新增 `tools/check_health.py`
 - [P54 最大模块拆分](docs/acceptance/p54-refactor-iter.md)：把 1277 行的 `cli.py` 拆成入口 + 参数解析 / 共享工具 / 子命令 / 交互 shell 四个职责模块
 - [P55 性能基准 3×5 复跑](docs/acceptance/p55-bench-refresh.md)：P52 之后同机交替复跑启动、任务、吞吐与 CLI，未发现可复现回归
 - [P56 发布运维补齐](docs/acceptance/p56-release-ops.md)：升级/回滚边界回归、sdist 完整性与版本一致性校验脚本、近三次迭代 CHANGELOG 核对

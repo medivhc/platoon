@@ -16,4 +16,5 @@ mypy
 "$PYTHON" -m pytest -q
 "$PYTHON" tools/check_trace.py
 "$PYTHON" tools/check_docs.py --verify-count
+"$PYTHON" tools/check_health.py
 "$PYTHON" tools/check_cli_examples.py

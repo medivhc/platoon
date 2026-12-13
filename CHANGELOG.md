@@ -30,15 +30,18 @@
 
 ### 重构
 
-- 测试工具合并冲突修复（P70）：`origin/main` 上 P69 三组重构分支各自改写 `tests/support/`
-  后合并冲突未完全消解，导致 12 个 collection error 与 40+ 个运行期失败（缺失导出、丢失导入、
-  `_serve` 被替换成带非法 `Popen` 关键字的半成品、`free_port` 未定义、`write_text`
-  不接受 `ensure_parent`）。本轮把 `tests/support/` 统一为 `cli` / `io` / `http` 的公共导出，
-  恢复兼容别名与缺失导入，`_serve` 统一委托 `serve_org()`，测试断言语义不变。
-  全量测试 `745 passed, 4 skipped`。
+- 最大模块拆分与模块健康度检查（P75）：把 1285 行的 `membership.py` 拆成
+  `_membership_policy.py`（角色/权限矩阵）、`_membership_model.py`（成员与邀请模型）、
+  `_membership_audit.py`（审计追加式日志）与 `_membership_store.py`（快照与文件锁）四个
+  私有模块；`platoon.membership` 保留全部公开导入路径，权限矩阵、错误码、审计格式与
+  CLI/HTTP 行为不变。新增 `tools/check_health.py`，单模块超过 1000 行即失败，并接入
+  `scripts/check.sh`、`scripts/check.ps1` 与 CI。全量测试 `749 passed, 4 skipped`。
+- 修复测试支撑模块合并回归（P75）：统一 `tests/support` 包的 `cli` / `io` / `http`
+  导出，恢复被并行合并覆盖的 `write_spec`、`json_stdout`、`assert_no_traceback`、
+  `run_command`、`project_version` 等辅助函数与 HTTP 服务 fixture；只影响测试代码。
 - 测试基础设施去重（P69）：把 CLI 子进程运行、文本写入、管道读取与 `PYTHONPATH`
   构造从 14 个测试模块抽到 `tests/support/`，对外行为与测试语义不变。
-  全量测试 `726 passed, 4 skipped`。
+  全量测试 `749 passed, 4 skipped`。
 
 ### 新增（P64–P69）
 

@@ -15,7 +15,7 @@ from urllib.request import Request, urlopen
 
 import pytest
 
-from tests.support import free_port, write_text
+from tests.support import free_port
 from tests.support import run_cli as _run
 from tests.support.http import serve_org
 
@@ -83,8 +83,10 @@ def _request(
 
 
 def _serve(tmp_path: Path):
-    spec = write_text(tmp_path / "org.yaml", SPEC)
-    script = write_text(tmp_path / "script.yaml", SCRIPT)
+    spec = tmp_path / "org.yaml"
+    script = tmp_path / "script.yaml"
+    spec.write_text(SPEC, encoding="utf-8")
+    script.write_text(SCRIPT, encoding="utf-8")
     yield from serve_org(
         cwd=tmp_path,
         spec_path=spec,

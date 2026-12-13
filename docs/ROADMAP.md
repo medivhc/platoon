@@ -10,7 +10,7 @@ P61 完成发布后验收与基准刷新，P62 把热路径阈值断言接入默
 P64-par-docs 完成新用户上手路径与文档一致性复走，P65-par-ux 补齐顶层远程审批入口与
 用户文档检查，P65-par-board 刷新 Windows/Android 平台验收看板并补平台 smoke 契约边界，
 P69 复跑 API 套件关键路径基准并用同负载 A/B 筛查回归，
-全量测试 `745 passed, 4 skipped`，MVP 功能点覆盖 `51/51`。
+全量测试 `749 passed, 4 skipped`，MVP 功能点覆盖 `51/51`。
 
 ## P46 · GA 打磨（`p46-ga-polish`）
 
@@ -711,38 +711,31 @@ README、QUICKSTART 与五篇新手教程，修正合并后重新出现的帮助
   `tests/bench` 40 passed，`tests/acceptance` 36 passed / 3 skipped。
 - 验收记录：[`docs/acceptance/p69-perf-bench.md`](acceptance/p69-perf-bench.md)。
 
-## P70 · P69 重构后的 API 套件基准复跑（`p70-perf`）
+## P75 · 最大模块拆分与模块健康度检查（`p75-refactor`）
 
-**主题**：在 P69 三组重构合入后的最新 `main`（`e59a77f`）上复跑 API 套件基准，确认重构
-没有拖慢启动、任务链路与 CLI 冷启动，并把结果固化为新的同机观察线。
+**主题**：在最新 `origin/main` 上拆分包里最大的 `membership.py`（1285 行），把权限策略、
+数据模型、审计持久化与快照读写拆到同包私有模块；同时新增单模块行数护栏，防止后续迭代
+再把职责堆回一个文件。
 
 ### 目标清单
 
-- [x] 基于 `origin/main@e59a77f` 新建 `p70-perf`，在独立 worktree 中测量，不改 `main`。
-- [x] 预热后跑 3 轮 × 每场景 5 样本，覆盖 spec / decision / pipeline / e2e 与 CLI 冷启动。
-- [x] 记录 API 关键路径 p50 / p95，并与第 13 节 `1f765b3`、第 12 节 `46817c9` 双基线对比。
-- [x] 对关键路径做同负载交替 A/B（e2e 各 5 对、CLI 各 12 对），排除宿主机负载漂移。
-- [x] 结论写入 [`docs/benchmarks.md`](benchmarks.md) 第 14 节与验收记录。
+- [x] 基于 `origin/main@e59a77f` 新建 `p75-refactor`，不直接修改或推送 `main`。
+- [x] 把 `membership.py` 拆成策略 / 模型 / 审计 / 快照四个职责模块，保留全部公开导入路径。
+- [x] 新增 `tools/check_health.py`，默认单模块上限 1000 行，接入本地检查脚本与 CI。
+- [x] 修复主线并行合并造成的 `tests/support` 导出缺失，恢复全部测试收集与 HTTP fixture。
+- [x] 全量测试、ruff、format、mypy、trace、docs 与 CLI 示例检查全绿。
+- [x] 同步 README、CHANGELOG、路线图与验收记录。
 
 ### 非目标
 
-- 不做 HTTP 网络端点压测；HTTP 契约与错误语义由 P63 / P64 / P67 覆盖。
-- 不修改调度、任务状态机、快照、录制、spec、决策链路、CLI 路由或错误码语义。
-- 不在本轮升级目标机 / 跨机器性能承诺；不创建 tag、不直接修改 `main`。
+- 不改变任务状态机、HTTP 路由、错误码、录制格式、成员权限矩阵或 CLI 行为。
+- 不升级版本号、不创建 tag、不直接修改或推送 `main`。
 
 ### 执行结果（2026-12-14）
 
-- 3×5（预热后 3 轮，窗口 load average 5–9）：launch roles=1 2.199 / 2.601ms、
-  roles=8 3.736 / 3.937ms、task-direct 0.221 / 0.328ms、task-pm 0.335 / 0.420ms、
-  task-throughput 0.238ms（约 4195/s）、cli-cold-start 33.732 / 33.968ms。
-- 同负载 A/B 相对第 13 节 `1f765b3`：p50 比值 0.99–1.05、p95 比值 0.97–1.22；
-  相对第 12 节 `46817c9`：e2e 5 对 0.97–1.01、CLI 12 对 1.064 / 1.058。
-  均低于 1.10 回归线，未发现需要修复的性能回归。
-- CLI 冷启动相对第 12 节稳定高 6.4%，相对第 13 节为 0.992，增量来自 P65–P67 的远程审批
-  命令与提示表；低于回归线，记录为后续独立优化项。
-- 附带修复：`origin/main` 上 P69 三组重构分支合并后 `tests/support/` 冲突未消解，
-  导致 12 个 collection error 与 40+ 个运行期失败；本轮恢复统一导出与缺失导入，
-  测试断言语义不变。
-- 全量测试：`745 passed, 4 skipped`（749 collected，按目录分块执行）；`tests/bench`
-  40 passed，`tests/acceptance` 39 passed / 3 skipped。
-- 验收记录：[`docs/acceptance/p70-perf.md`](acceptance/p70-perf.md)。
+- `membership.py` 从 1285 行降到 782 行；拆出 `_membership_policy.py`（95 行）、
+  `_membership_model.py`（140 行）、`_membership_audit.py`（279 行）与
+  `_membership_store.py`（133 行）。
+- 新增 `tests/tools/test_check_health.py` 的 4 条护栏；当前最大模块为 `httpapi.py`（991 行）。
+- 全量测试 `749 passed, 4 skipped`；MVP 功能点覆盖保持 `51/51`。
+- 验收记录：[`docs/acceptance/p75-refactor.md`](acceptance/p75-refactor.md)。

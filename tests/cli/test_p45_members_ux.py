@@ -27,8 +27,8 @@ from urllib.request import HTTPRedirectHandler, Request, build_opener, urlopen
 
 import pytest
 
-REPO = Path(__file__).resolve().parents[2]
-SRC = REPO / "src"
+from tests.support import run_cli as _run
+from tests.support import src_env
 
 SPEC = """\
 org: p45-members
@@ -55,21 +55,6 @@ members:
     role: member
     display_name: "<script>alert(1)</script>"
 """
-
-
-def _run(args: list[str], *, cwd: Path, timeout: int = 60) -> subprocess.CompletedProcess[str]:
-    env = os.environ.copy()
-    existing = env.get("PYTHONPATH")
-    env["PYTHONPATH"] = str(SRC) + (os.pathsep + existing if existing else "")
-    return subprocess.run(
-        [sys.executable, "-m", "platoon", *args],
-        cwd=cwd,
-        env=env,
-        text=True,
-        capture_output=True,
-        timeout=timeout,
-        check=False,
-    )
 
 
 def _spec(tmp_path: Path) -> Path:
@@ -103,9 +88,7 @@ def _readline(stream: Any, *, timeout: float) -> str:
 def server(tmp_path: Path):
     spec = _spec(tmp_path)
     record_dir = tmp_path / "recordings"
-    env = os.environ.copy()
-    existing = env.get("PYTHONPATH")
-    env["PYTHONPATH"] = str(SRC) + (os.pathsep + existing if existing else "")
+    env = src_env()
     proc = subprocess.Popen(
         [
             sys.executable,

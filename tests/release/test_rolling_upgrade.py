@@ -5,14 +5,13 @@ from __future__ import annotations
 import json
 import os
 import subprocess
-import sys
 from pathlib import Path
 
 import pytest
 
 from platoon.platforms import is_android
+from tests.support import REPO, run_python
 
-REPO = Path(__file__).resolve().parents[2]
 SCRIPT = REPO / "scripts" / "rolling_upgrade.py"
 HEALTH = "{release}/bin/platoon --version"
 
@@ -23,20 +22,7 @@ pytestmark = pytest.mark.skipif(
 
 
 def _run(*args: str) -> subprocess.CompletedProcess[str]:
-    env = os.environ.copy()
-    pythonpath = [str(REPO / "src"), str(REPO)]
-    if env.get("PYTHONPATH"):
-        pythonpath.append(env["PYTHONPATH"])
-    env["PYTHONPATH"] = os.pathsep.join(pythonpath)
-    return subprocess.run(
-        [sys.executable, str(SCRIPT), *args],
-        cwd=REPO,
-        env=env,
-        text=True,
-        capture_output=True,
-        timeout=120,
-        check=False,
-    )
+    return run_python(SCRIPT, args)
 
 
 def _release(root: Path, node: str, version: str, *, healthy: bool = True) -> Path:

@@ -3,14 +3,13 @@
 from __future__ import annotations
 
 import json
-import os
 import re
 import subprocess
 import sys
-import tomllib
 from pathlib import Path
 
-REPO = Path(__file__).resolve().parents[2]
+from tests.support import REPO, project_version, repo_env, run_command
+
 EXPECTED_VERSION = "1.2.0"
 
 
@@ -20,25 +19,11 @@ def _run(
     cwd: Path = REPO,
     timeout: int = 180,
 ) -> subprocess.CompletedProcess[str]:
-    env = os.environ.copy()
-    pythonpath = [str(REPO / "src"), str(REPO)]
-    if env.get("PYTHONPATH"):
-        pythonpath.append(env["PYTHONPATH"])
-    env["PYTHONPATH"] = os.pathsep.join(pythonpath)
-    return subprocess.run(
-        args,
-        cwd=cwd,
-        env=env,
-        text=True,
-        capture_output=True,
-        timeout=timeout,
-        check=False,
-    )
+    return run_command(args, cwd=cwd, timeout=timeout, env=repo_env())
 
 
 def _project_version() -> str:
-    data = tomllib.loads((REPO / "pyproject.toml").read_text(encoding="utf-8"))
-    return str(data["project"]["version"])
+    return project_version()
 
 
 def test_project_version_is_the_current_release() -> None:

@@ -11,21 +11,19 @@ traceback。本模块按子命令把这份承诺固定下来，而不是只验�
 from __future__ import annotations
 
 import json
-import os
 import re
 import socket
 import subprocess
-import sys
 from pathlib import Path
 
 import pytest
 
 import platoon.cli as cli
+from tests.support import REPO
+from tests.support import run_cli as _run
+from tests.support import write_text as _write
 
 pytestmark = pytest.mark.feature("F-CLI-009")
-
-REPO = Path(__file__).resolve().parents[2]
-SRC = REPO / "src"
 
 SUBCOMMANDS = [
     "validate",
@@ -86,29 +84,6 @@ BAD_SCRIPT = """\
 pm:
   - {action: explode}
 """
-
-
-def _run(
-    args: list[str], *, cwd: Path, input_text: str | None = None, timeout: int = 60
-) -> subprocess.CompletedProcess[str]:
-    env = os.environ.copy()
-    existing = env.get("PYTHONPATH")
-    env["PYTHONPATH"] = str(SRC) + (os.pathsep + existing if existing else "")
-    return subprocess.run(
-        [sys.executable, "-m", "platoon", *args],
-        cwd=cwd,
-        env=env,
-        input=input_text,
-        text=True,
-        capture_output=True,
-        timeout=timeout,
-        check=False,
-    )
-
-
-def _write(path: Path, text: str) -> Path:
-    path.write_text(text, encoding="utf-8")
-    return path
 
 
 def _spec(tmp_path: Path) -> Path:

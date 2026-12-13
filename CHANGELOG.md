@@ -5,18 +5,16 @@
 
 ## [Unreleased]
 
-### 修复
-
-- v1.2.0 发布候选产品验收（P58）：修复 P57 与 P33 合入后的语义回归。恢复
-  `cli_common` 的退出码 re-export，保留 `EXIT_*` 的既有导入路径；把 P57 新增的
-  `method_not_allowed` / `internal_error` 登记进 `ERROR_CATALOG`，让 HTTP 状态码继续由
-  错误码目录派生，避免回落为 `400`；`httpapi` 删除重复的手工状态映射。用户指南 6.6
-  补齐两个新错误码行，README / 用户指南计数同步为 `589 passed, 4 skipped`、MVP `50/50`。
-  见 [`docs/acceptance-p58.md`](docs/acceptance-p58.md)。
-
 ## [1.2.0] - 2026-12-13
 
+对外发布说明见 [v1.2.0 release notes](docs/release-notes/v1.2.0.md)。
+
 ### 新增
+
+- 发布定稿（P59）：把 v1.2.0 从发布候选定稿为正式发布，统一版本号、CHANGELOG、
+  发布说明、发布检查清单与 README 安装指引；修复合入后 `httpapi` 丢失
+  `ERROR_CATALOG` 导入导致模块无法加载的回归。见
+  [`docs/acceptance/p59-release-finalize.md`](docs/acceptance/p59-release-finalize.md)。
 
 - GA 验收边界加固（P58）：成员流脚本补重复邀请 `member_exists`、非法角色/ttl、未知成员
   改角色、分页越界 offset/无命中查询、重复/未知撤销；审批旅程固定
@@ -61,6 +59,12 @@
 
 ### 修复
 
+- v1.2.0 发布候选产品验收（P58）：修复 P57 与 P33 合入后的语义回归。恢复
+  `cli_common` 的退出码 re-export，保留 `EXIT_*` 的既有导入路径；把 P57 新增的
+  `method_not_allowed` / `internal_error` 登记进 `ERROR_CATALOG`，让 HTTP 状态码继续由
+  错误码目录派生，避免回落为 `400`；`httpapi` 删除重复的手工状态映射。用户指南 6.6
+  补齐两个新错误码行，README / 用户指南计数同步、MVP `50/50`。见
+  [`docs/acceptance-p58.md`](docs/acceptance-p58.md)。
 - 回放临时目录清理用例（P57）：`test_replay_and_compare_clean_up_temporary_directories`
   改为在 `tmp_path` 下隔离 `tempfile.tempdir`，避免共享 `/tmp` 中其他并发测试/进程
   创建同名 `platoon-replay-*` / `platoon-compare-*` 目录时把清理断言误判为失败。

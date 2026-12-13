@@ -1,8 +1,8 @@
 # P27 用户旅程 e2e：安装 → 创建组织 → 下发 → 审批 → 回放
 
-> 生成时间：2026-12-13 19:10:42 CST
-> 分支 / 提交：`p58-ga-acceptance` / `2793cf7`
-> 环境：Python 3.12.11，Linux 5.15.0-139-generic
+> 生成时间：2026-12-14 06:57:46 CST
+> 分支 / 提交：`p-next-accept` / `0ad1bf8`
+> 环境：Python 3.13.5，Linux 5.15.0-139-generic
 > 命令：`python scripts/journey_e2e.py`
 > 结论：**通过**（5/5）
 
@@ -10,7 +10,7 @@
 
 | 阶段 | 用户操作 | 结果 | 证据 | 耗时 |
 | --- | --- | --- | --- | --- |
-| install | 安装到干净 venv 并跑安装后 smoke | 通过 | platoon=platoon；版本=1.1.0；安装后 smoke=通过 | 5.61s |
+| install | 安装到干净 venv 并跑安装后 smoke | 通过 | platoon=platoon；版本=1.2.1；安装后 smoke=通过 | 5.14s |
 | org | 创建组织声明并校验 | 通过 | org=journey；roles=pm/dev；声明=org.yaml | 0.05s |
 | submit | 下发任务并等待成功交付 | 通过 | t1=succeeded；children=['t2']；result={'artifact': 'hello-v2'} | 0.06s |
 | approval | PM 审批：打回、返工并验收通过 | 通过 | t2 交付→打回→返工→验收；事件序列=['accepted', 'running', 'delivered', 'running', 'delivered', 'succeeded']；rejections=1；最终产物={'artifact': 'hello-v2'} | 0.00s |
@@ -31,7 +31,7 @@ human
 
 | 检查项 | 实际结果 |
 | --- | --- |
-| 安装版本 | `1.1.0`，安装后 smoke `True` |
+| 安装版本 | `1.2.1`，安装后 smoke `True` |
 | 组织声明 | `org=journey`，roles=`['pm', 'dev']` |
 | t1 根任务 | `state=succeeded`，result=`{'artifact': 'hello-v2'}`，children=`['t2']` |
 | t2 审批 | `state=succeeded`，rejections=`1`，result=`{'artifact': 'hello-v2'}` |
@@ -52,4 +52,4 @@ python scripts/journey_e2e.py --report docs/acceptance/p27-user-journey.md
 脚本在临时目录中创建 org.yaml / turns.yaml / recordings，不会改写仓库里的示例或录制；
 所有操作都通过安装后的 `platoon` 子进程完成。
 
-本次旅程总耗时：5.9s。
+本次旅程总耗时：5.5s。

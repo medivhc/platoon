@@ -79,8 +79,8 @@ python tools/check_trace.py              # 可追溯性：每个 [MVP] 功能点
 在当前分支上的预期结果（与本指南编写时一致）：
 
 ```text
-680 passed, 4 skipped                   # 不设置 PLATOON_PENDING
-680 passed, 4 skipped                   # PLATOON_PENDING=xfail
+701 passed, 4 skipped                   # 不设置 PLATOON_PENDING
+701 passed, 4 skipped                   # PLATOON_PENDING=xfail
 功能点 84 个，其中 MVP 50 个；已有测试覆盖的 MVP：50/50
 ```
 
@@ -695,7 +695,7 @@ invalid_org_spec: 无法读取组织声明：[Errno 2] No such file or directory
 
 | 错误码 | 常见触发 | 提示要点 |
 | --- | --- | --- |
-| `invalid_request` | HTTP 请求体不是合法 JSON / 字段类型错误 | 对照用户指南 8.2 的请求格式 |
+| `invalid_request` | HTTP 请求体不是合法 JSON / 字段类型错误；超过 1 MiB 时为 413 | 对照用户指南 8.2 的请求格式，或缩小请求体 |
 | `unauthorized` | `serve --token` 下缺少或错误的 Bearer 令牌 | 带上 `Authorization: Bearer <token>` |
 | `not_found` | HTTP 路由不存在 | 检查路径，`GET /health` 可确认服务在运行 |
 | `method_not_allowed` | 路径存在但 HTTP 方法不对（如 `GET /tasks`） | 按响应 `Allow` 头改用 GET 或 POST |
@@ -942,9 +942,11 @@ PLATOON_API_TOKEN=secret platoon serve org.yaml --script turns.yaml --port 8080
 URL 里的 token，不需要额外的 Bearer 令牌；`/members` 与任务接口一样需要令牌。错误统一返回
 `{"error": "<code>", "reason": "...", "status": <HTTP 状态码>, "hint": "<下一步建议>"}`；
 `hint` 与 CLI 的 `提示：...` 共用同一份映射，可能省略。请求体非法为 `400 invalid_request`，
+请求体超过 1 MiB 为 `413 invalid_request`（`/tasks`、`/webhook` 与邀请接受路径一致），
 令牌缺失或错误为 `401 unauthorized`（附 `WWW-Authenticate: Bearer`），超过组织 `rate_limit` 为
 `429 rate_limited`，未知路由为 `404 not_found`，路径存在但方法不对为 `405 method_not_allowed`
-（附 `Allow` 头），未捕获异常为 `500 internal_error`。兼容旧客户端：原有 `error` 与 `reason`
+（附 `Allow` 头），未捕获异常为 `500 internal_error`。所有方法（包括 `HEAD` / `TRACE`）都返回
+同一套 JSON 错误信封；`HEAD` 只返回响应头，不返回响应体。兼容旧客户端：原有 `error` 与 `reason`
 字段保持不变。邀请接受页额外使用 `410 invitation_expired`（已过期）、`409 invitation_not_pending`
 （已接受/已撤销）与 `404 invitation_not_found`（token 不存在）。错误响应统一带
 `Cache-Control: no-store`。
@@ -1039,7 +1041,7 @@ python tools/check_trace.py      # 确认你引用的功能点 ID 真实存在
 ## 10. 当前能力边界
 
 下表是当前代码的真实状态（1.2.0 正式发布）。完整测试全绿：
-**680 passed / 4 skipped**（不设置 `PLATOON_PENDING` 也全绿，没有 xfailed；跳过项为 Windows 专用脚本用例与 API 已存在的自检）。
+**701 passed / 4 skipped**（不设置 `PLATOON_PENDING` 也全绿，没有 xfailed；跳过项为 Windows 专用脚本用例与 API 已存在的自检）。
 
 ### 已实现
 

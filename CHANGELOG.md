@@ -7,6 +7,23 @@
 
 ### 新增
 
+- 契约测试扩展（P32）：`tests/e2e/test_contract.py` 新增 9 条契约用例，把 harness
+  声明的监督者快照与事件、人工接管/取消的稳定错误码、违规计数、频道发布与接收、
+  共享知识读取、组织总计用量、`launch()` 的非法声明与模型不可用错误、以及损坏录制
+  和录制中人类操作条目的形状纳入回归。契约用例只校验外部可见字段与错误码，不重复
+  业务断言；测试计数同步为 `573 passed, 4 skipped`。见
+  [`docs/acceptance/p32-contract-bench.md`](docs/acceptance/p32-contract-bench.md)。
+- 性能基准常态化（P32）：新增 `tools/bench_gate.py`，把 `python -m tests.bench --json`
+  与 `tools/bench.py --json` 归一化为场景键，按中位数与同机基线比较，超过
+  `--max-ratio` 时以非零退出码阻断，并支持 `--write-baseline`、`--warn-only`、
+  `--json` 与 Markdown 报告；新增 `tests/bench/test_bench_gate.py` 5 条用例。
+  新增每周运行的 `.github/workflows/bench.yml`：复跑分层与端到端基准，用滚动缓存
+  保存上次结果，默认以 2.5× 阈值比较，并上传 JSON / Markdown artifact。见
+  [`docs/benchmarks.md`](docs/benchmarks.md) 第 9 节与
+  [`docs/acceptance/p32-contract-bench.md`](docs/acceptance/p32-contract-bench.md)。
+- 文档同步（P32）：README、USER-GUIDE、ROADMAP、CHANGELOG 与验收记录同步本轮
+  契约覆盖、基准流程和测试计数。
+
 - 发布物校验（P56）：新增 `scripts/verify_artifact.py`，从 `dist/` 定位与
   `pyproject.toml` 版本一致的 sdist，校验 tarball 可完整读取、无绝对路径/盘符/`..`
   成员、单一 `platoon-<version>/` 顶层目录，并核对文件名、`PKG-INFO`、归档内

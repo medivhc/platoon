@@ -1,0 +1,14 @@
+# 教程「成员审批与人工接管」使用的组织：PM 向人类汇报，dev 向 PM 汇报。
+# max_rejections 设为 1：第二次打回会超出上限，任务转入 awaiting_human。
+org: approval
+roles:
+  pm:
+    reports_to: null
+    budget: 10000
+    model: scripted
+  dev:
+    reports_to: pm
+    budget: 10000
+    model: scripted
+supervision:
+  max_rejections: 1

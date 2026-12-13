@@ -1,0 +1,15 @@
+# PM 委派 → 打回一次 → 再次打回触发人工审批；人工 takeover continue 后 dev 重做，
+# PM 验收并把结果交回人类。第二次 reject 超出 max_rejections=1，任务停在 awaiting_human。
+pm:
+  - {action: delegate, to: dev, goal: 实现登录接口, acceptance: 单测通过}
+  - {action: wait}
+  - {action: reject, reason: 缺少错误处理}
+  - {action: wait}
+  - {action: reject, reason: 仍然缺少错误处理}
+  - {action: wait}
+  - {action: accept}
+  - {action: deliver, status: success, artifact: login_v3.py}
+dev:
+  - {action: deliver, status: success, artifact: login_v1.py}
+  - {action: deliver, status: success, artifact: login_v2.py}
+  - {action: deliver, status: success, artifact: login_v3.py}

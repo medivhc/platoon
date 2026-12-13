@@ -354,21 +354,21 @@ CHANGELOG 记录。
 - 全量测试：`598 passed, 4 skipped`。
 - 验收记录：[`docs/acceptance/p59-release-finalize.md`](acceptance/p59-release-finalize.md)。
 
-## P60 · 发布后审批闭环（`p60-post-release`）
+## P60 · 新用户走查与核心场景图文（`p60-ux-docs-iter`）
 
-**目标**：在 v1.2.0 正式发布后复核发布物与版本号一致性，并关闭 P57 说明中保留的审批
-UX 缺口：程序化查询/接管与超时提示的可执行性。
+**目标**：以新用户视角按 README 快速开始实测安装、首跑、核心场景，修正文档与真实输出
+的偏差；为「成员审批」与「回放对比」两个核心场景补齐带图文的教程与可复现示例。
 
 ### 目标清单
 
-- [x] 复核 `pyproject.toml`、`platoon --version`、CHANGELOG、release notes 与文档版本一致。
-- [x] 新增 `GET /approvals`，返回等待人工接管的任务、`reason` 与 `actions`。
-- [x] 新增 `POST /approvals/<id>/takeover`，校验决策与 payload 后执行接管。
-- [x] `GET /tasks/<id>` 对 `awaiting_human` 任务附带 `approval` 信息，便于轮询客户端展示。
-- [x] `run --wait` 超时提示补充首个待审批任务的原因与可用决策。
-- [x] 全量回归、lint / 格式 / 类型 / trace / 文档 / 版本检查全绿。
+- [x] 按 README / QUICKSTART 实测安装、demo、run、replay、compare、shell、HTTP、成员流。
+- [x] 修正成员命令与审计命令的 `--record-dir` 一致性偏差。
+- [x] 新增成员/审批教程与回放/对比教程，包含流程图、状态图与时序图。
+- [x] 新增 `examples/tutorial/approval-*.yaml` 与 `replay-alt-turns.yaml`，保证教程可复现。
+- [x] 从 README 与教程索引链接新文档。
+- [x] 全量 pytest、文档检查与可追溯性检查全绿。
 
 ### 执行结果（2026-12-13）
 
-- 全量测试：`600 passed, 4 skipped`。
-- 验收记录：[`docs/acceptance/p60-post-release.md`](acceptance/p60-post-release.md)。
+- 全量测试：`598 passed, 4 skipped`。
+- 验收记录：[`docs/acceptance/p60-ux-docs-iter.md`](acceptance/p60-ux-docs-iter.md)。

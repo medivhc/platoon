@@ -1,0 +1,14 @@
+# 「回放与对比」教程使用的候选回合：与 rework-turns.yaml 结构相同，
+# 但最终交付产物改为 login_v2_alt.py，用于观察 compare 的差异输出。
+pm:
+  - {action: delegate, to: dev, goal: 实现登录接口, acceptance: 单测通过}
+  - {action: wait}
+  - {action: reject, reason: 缺少错误处理}
+  - {action: wait}
+  - {action: accept}
+  - {action: deliver, status: success, artifact: login_v2_alt.py}
+dev:
+  - {action: report, progress: 完成 80%}
+  - {action: deliver, status: success, artifact: login_v1.py}
+  - {action: report, progress: 补上错误处理}
+  - {action: deliver, status: success, artifact: login_v2_alt.py}

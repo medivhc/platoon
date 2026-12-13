@@ -95,7 +95,27 @@ dist/platoon-1.1.0-py3-none-any.whl
 sdist 通过 `MANIFEST.in` 带上 CHANGELOG、release notes、文档、示例、脚本、测试与发布工具。构建依赖
 `build>=1`，已包含在 `.[dev]` 中。
 
-## 4. 干净环境安装验证
+## 4. 发布物校验与干净环境安装验证
+
+### 4.1 sdist 完整性与版本一致性
+
+```bash
+python -m build --sdist
+python scripts/verify_artifact.py
+python scripts/verify_artifact.py --dist dist --json
+python scripts/verify_artifact.py --artifact dist/platoon-1.1.0.tar.gz --sha256 "$(sha256sum dist/platoon-1.1.0.tar.gz | cut -d' ' -f1)"
+```
+
+脚本从 `dist/` 找到与 `pyproject.toml` 版本一致的 tarball，并检查：
+
+1. 文件名、`PKG-INFO`、归档内 `pyproject.toml` 与 `src/platoon/__init__.py` 版本一致；
+2. gzip/tar 可完整读取（CRC 校验通过），成员路径不含绝对路径、盘符或 `..`；
+3. 归档只有一个名为 `platoon-<version>` 的顶层目录，且必需文件齐全；
+4. 提供 `--sha256` 时产物哈希必须匹配。
+
+全部通过返回 0，校验失败返回 1，找不到产物返回 2；`--json` 输出机器可读摘要。
+
+### 4.2 干净环境安装 wheel
 
 ```bash
 python scripts/verify_release.py
@@ -166,6 +186,7 @@ git push origin v1.1.0
 - [ ] `ruff check .`、`ruff format --check .`、`mypy` 全绿
 - [ ] `python tools/check_trace.py` 输出 `MVP 49/49`
 - [ ] `python -m build` 生成 sdist 与 wheel
+- [ ] `python scripts/verify_artifact.py` 通过（tarball 完整性与版本一致）
 - [ ] `python scripts/verify_release.py` 在干净 venv 通过
 - [ ] `./install.sh` 在干净 venv 安装并通过 `init → turn → task → replay`
 - [ ] `python scripts/e2e_release.py` 通过并更新验收报告
@@ -221,8 +242,9 @@ python scripts/rehearse_release.py --report /tmp/opencode/w80-rehearsal.md
 | `--json` | 向 stdout 输出机器可读摘要 |
 | `--report PATH` | 写 Markdown 演练报告 |
 
-步骤按固定顺序执行：`version → trace → lint → format → types → tests → build → wheel →
-smoke → install → e2e`。脚本会移除 `PLATOON_PENDING`，避免未实现用例在发布演练里被记成 xfail；
+步骤按固定顺序执行：`version → trace → lint → format → types → tests → build →
+artifact → wheel → smoke → install → e2e`。`artifact` 步骤调用 `scripts/verify_artifact.py`
+校验刚构建的 sdist。脚本会移除 `PLATOON_PENDING`，避免未实现用例在发布演练里被记成 xfail；
 `install` 只在 POSIX 平台且存在 `bash` 时执行，其他平台记为跳过。任一失败、超时或启动错误返回 1。
 POSIX 上超时会终止整个子进程组，避免 pip / pytest 孙进程残留；缺失解释器或必需依赖、命令构造
 失败都会保留错误说明。Markdown 报告同时记录工作树是否干净。演练不会替代第 8 节的外部动作

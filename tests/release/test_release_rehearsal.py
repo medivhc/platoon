@@ -34,7 +34,7 @@ def test_full_plan_follows_the_release_checklist_order() -> None:
 
     assert [step.id for step in plan] == list(rehearse.FULL_STEPS)
     assert rehearse.FULL_STEPS[:6] == rehearse.QUICK_STEPS
-    assert rehearse.FULL_STEPS[:8] == rehearse.STANDARD_STEPS
+    assert rehearse.FULL_STEPS[:9] == rehearse.STANDARD_STEPS
     for step in plan:
         assert step.title
         assert step.description
@@ -307,6 +307,19 @@ def test_cli_returns_nonzero_and_keeps_failure_evidence(
     assert payload["steps"][0]["exit_code"] == 7
     assert "cannot run gates" in payload["steps"][0]["output_tail"]
     assert "cannot run gates" in report.read_text(encoding="utf-8")
+
+
+def test_artifact_step_checks_the_sdist_before_installing_the_wheel() -> None:
+    plan = rehearse.build_plan(profile="full", only=(), skip=())
+    ids = [step.id for step in plan]
+    assert ids.index("build") < ids.index("artifact") < ids.index("wheel")
+
+    ctx = rehearse.Context(python="/usr/bin/python3", workdir=Path("/tmp/rehearsal"))
+    command = plan[ids.index("artifact")].command(ctx)
+    assert command[0] == "/usr/bin/python3"
+    assert command[1] == "scripts/verify_artifact.py"
+    assert command[2:4] == ["--dist", "dist"]
+    assert command[-1] == "--json"
 
 
 def test_install_step_is_posix_only_and_uses_a_temporary_venv() -> None:

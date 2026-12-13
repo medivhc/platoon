@@ -1,91 +1,82 @@
-# 跨平台冒烟（2026-12）
+# 跨平台验收看板（2026-12）
 
-> 分支：`p33-cross-smoke`（基线 `main@3bf1625`）
-> 日期：2026-12-13
-> 环境：Linux x86_64（Python 3.13.5 / 3.11.13 / 3.12.11）；Docker 26.1.3；
-> Termux aarch64 镜像（QEMU binfmt）；PowerShell 7.4（Linux 容器）。
+> 分支：`p65-par-board`
+> 复跑基线：`origin/main@1f765b3`（分支 rebase 后复跑）
+> 日期：2026-12-14
+> 环境：Linux 5.15 x86_64（CPython 3.13.5）；Docker 26.1.3；
+> Termux aarch64 镜像（QEMU binfmt，Termux CPython 3.14.10）；
+> PowerShell 7.4（Linux 容器）。
 > 范围：本机能执行的非 Linux 冒烟 + 跨平台兼容层与交付物检查；不修改业务代码。
 
 ## 1. 结论
 
-- **Linux x86_64：✅ 完整通过。** 全量 `322 passed, 4 skipped`；`tests/platform`
-  20 passed；Python 3.11 / 3.12 / 3.13 均可字节编译。
+- **Linux x86_64：✅ 完整通过。** 最新 `main` 全量 `734 passed, 4 skipped`；
+  `tests/platform` 20 passed；`compileall` 通过。
 - **Android / Termux arm64：✅ 真实运行通过。** 在 `termux/termux-docker:aarch64`
-  （QEMU 模拟）中安装 Python 3.14.10，`tests/platform` 20 passed，示例组织
-  `run → export → replay` 输出 `verified: true`。
-- **Windows amd64：⚠️ 脚本与平台分支已验证，整机测试仍需 CI。** 6 个
-  PowerShell 入口在 PowerShell 7.4 下语法解析全部通过；Windows 专属参数拆词、
-  venv 路径、只读文件清理等分支由 `tests/platform` 覆盖并通过。真实 Windows
-  全量测试由 CI 的 `windows-latest` 矩阵执行，本地无 Windows 运行时。
-- **macOS：⚠️ 未单独执行。** macOS 与 Linux 共用 POSIX 分支；本次以 Linux 结果
-  覆盖，CI 目前也没有 macOS runner。
+  （QEMU 模拟）中用 Termux CPython 3.14.10 复跑：`platoon 1.2.0`、`tests/platform`
+  20 passed、示例组织 `run → export → replay` 输出 `verified: true`。
+- **Windows amd64：⚠️ 部分通过。** 6 个 PowerShell 入口在 PowerShell 7.4 下语法解析
+  全部 `ok`；`tests/platform` 中的 Windows 参数拆词、venv 路径、UTF-8 子进程等分支
+  在 Linux 上通过。真实 Windows 整机 pytest、`install.ps1` 与 `demo.ps1` 仍需
+  `windows-latest`，本地标记为 `BLOCKED`。
+- **macOS：⚠️ 未单独执行。** macOS 与 Linux 共用 POSIX 分支；本次以 Linux 结果覆盖，
+  CI 目前也没有 macOS runner，因此不声称实机通过。
 - **交付物：✅ 通用 wheel。** 构建得到
-  `platoon-1.0.0-py3-none-any.whl`，wheel 内无 `.so/.pyd/.dll/.dylib`；在全新
-  Python 3.12 venv 中安装后可运行 `platoon --version` 与 `platoon validate`。
+  `platoon-1.2.0-py3-none-any.whl`，wheel 内无 `.so/.pyd/.dll/.dylib`。
+- **边界：** 本看板只记录本机/容器真实执行过的结果；构建机语法解析与单元测试不等于
+  Windows 整机 PASS，Linux 通过也不等于 Android 真机通过。
 
-## 2. 状态表
+## 2. 平台 smoke 清单（契约边界）
+
+每个平台按稳定 ID 记录。`PASS` 只表示“在本机或容器里真实执行了该行命令并得到右侧证据”；
+没有 runner 的项只能标 `BLOCKED` 或 `NOT RUN`。本清单由
+`tests/contract/test_platform_smoke_contract.py` 守护。
+
+| ID | 平台 | 检查 | 通过条件 |
+| --- | --- | --- | --- |
+| PS-01 | Linux x86_64 | 全量 pytest | `734 passed, 4 skipped`，0 failed |
+| PS-02 | Linux x86_64 | `pytest tests/platform -q` | `20 passed` |
+| PS-03 | Linux x86_64 | `python -m compileall -q src` | 退出码 0 |
+| PS-04 | Android / Termux arm64 | Termux 内 `pytest tests/platform -q` | `20 passed` |
+| PS-05 | Android / Termux arm64 | demo `run → export → replay` | `t1=succeeded`，`verified: true` |
+| PS-06 | Windows amd64 | 6 个 `.ps1` 的 PowerShell 语法解析 | 6/6 `ok` |
+| PS-07 | Windows amd64 | `tests/platform` 的 Windows 分支单测 | 随 PS-02 通过 |
+| PS-08 | Windows amd64 | 真实 `windows-latest` 全量 pytest、`install.ps1`、`demo.ps1` | 仅 CI；本地无 runner 时 `BLOCKED` |
+| PS-09 | 通用交付物 | wheel 名称与内容 | `platoon-1.2.0-py3-none-any.whl`，无原生扩展 |
+| PS-10 | CI 矩阵 | Windows 与 Termux 任务存在 | `windows-latest` 与 `termux/termux-docker:aarch64` |
+
+## 3. 状态看板（基于 `1f765b3` 复跑）
 
 | 平台 / 架构 | 运行时 | 本次验证 | 结果 | 说明 |
 | --- | --- | --- | --- | --- |
-| Linux x86_64 | CPython 3.13.5 | 全量 pytest、`tests/platform`、`compileall`、wheel | ✅ | 322 passed / 4 skipped；平台测试 20 passed |
-| Linux x86_64 | CPython 3.11.13 | `tests/platform`、`compileall` | ✅ | 20 passed；源码可字节编译 |
-| Linux x86_64 | CPython 3.12.11 | `tests/platform`、`compileall`、wheel 安装 | ✅ | 20 passed；wheel 安装后 CLI 可用 |
-| Android / Termux arm64 | Termux CPython 3.14.10 | `tests/platform`、demo `run`/`export`/`replay` | ✅ | QEMU aarch64；`verified: true` |
-| Windows amd64 | PowerShell 7.4（Linux 解析器） | 6 个 `.ps1` 语法解析、Windows 分支单测 | ⚠️ | 整机全量测试需 `windows-latest` |
-| macOS x86_64 / arm64 | 无本地运行时 | POSIX 分支由 Linux 覆盖 | ⚠️ | 未单独执行；CI 暂无 macOS job |
+| Linux x86_64 | CPython 3.13.5 | PS-01 / PS-02 / PS-03 | PASS | 734 passed, 4 skipped；platform 20 passed；compileall 通过 |
+| Android / Termux arm64 | Termux CPython 3.14.10 | PS-04 / PS-05 | PASS | QEMU aarch64；20 passed；`t1=succeeded`，`verified: true` |
+| Windows amd64 | PowerShell 7.4（Linux 容器） | PS-06 / PS-07 | PARTIAL | 6/6 脚本解析 ok；真实整机 PS-08 为 BLOCKED，需 `windows-latest` |
+| macOS x86_64 / arm64 | 无本地运行时 | — | NOT RUN | 未单独执行；POSIX 分支由 Linux 覆盖，CI 无 macOS job |
+| CI 配置 | GitHub Actions | PS-10 | PASS | `windows-latest` 与 Termux aarch64 job 均存在；未在本机执行 Actions |
 
-“≥3 类事件”等 tracekit 相关内容不在本任务范围；本表只覆盖跨平台能力与交付物。
+状态词固定为 `PASS` / `PARTIAL` / `BLOCKED` / `NOT RUN`。`PASS` 必须有对应证据；
+`BLOCKED` / `NOT RUN` 必须写明缺什么 runner 或环境。
 
-## 3. 逐平台证据
+## 4. 逐平台证据
 
-### 3.1 Linux x86_64（Python 3.11 / 3.12 / 3.13）
+### 4.1 Linux x86_64（Python 3.13.5）
 
 ```bash
-# 全量（当前分支基线）
-PLATOON_PENDING=xfail .venv/bin/python -m pytest tests/ -q
-# 322 passed, 4 skipped
+PYTHONPATH=src .venv/bin/python -m pytest -q
+# 734 passed, 4 skipped
 
-# 跨平台兼容层与文档守护
-PLATOON_PENDING=xfail .venv/bin/python -m pytest tests/platform -q
-# 20 passed
+PYTHONPATH=src .venv/bin/python -m pytest tests/platform -q
+# 20 passed in 0.06s
 
-# Python 3.11 / 3.12 的同一组测试
-PYTHONPATH=src:. /tmp/w81-venv311/bin/python -m pytest tests/platform -q   # 20 passed
-PYTHONPATH=src:. /tmp/w81-venv312/bin/python -m pytest tests/platform -q   # 20 passed
-
-# 三个解释器都能字节编译源码
-for py in .venv/bin/python /tmp/w81-venv311/bin/python /tmp/w81-venv312/bin/python; do
-  "$py" -m compileall -q src
-done
+PYTHONPATH=src .venv/bin/python -m compileall -q src
+# 退出码 0
 ```
 
 `4 skipped` 中 3 条是 `tests/acceptance/test_windows_scripts.py`（仅 Windows +
 PowerShell 运行），1 条是 harness 自检（`platoon.api` 已存在）。
 
-wheel 检查：
-
-```bash
-.venv/bin/python -m build --wheel
-# Successfully built platoon-1.0.0-py3-none-any.whl
-
-python - <<'PY'
-import zipfile
-from pathlib import Path
-wheel = next(Path("dist").glob("platoon-*.whl"))
-assert wheel.name.endswith("-py3-none-any.whl")
-with zipfile.ZipFile(wheel) as z:
-    native = [n for n in z.namelist() if n.lower().endswith((".so", ".pyd", ".dll", ".dylib"))]
-assert not native, native
-PY
-
-# 全新 venv 安装（Python 3.12）
-python -m venv /tmp/p33-wheel312
-/tmp/p33-wheel312/bin/pip install dist/platoon-1.0.0-py3-none-any.whl
-/tmp/p33-wheel312/bin/platoon --version        # platoon 1.0.0
-/tmp/p33-wheel312/bin/platoon validate examples/demo/org.yaml --json
-```
-
-### 3.2 Android / Termux arm64
+### 4.2 Android / Termux arm64
 
 用与 CI `android-arm64` job 相同的镜像和参数，在 QEMU aarch64 下真实执行：
 
@@ -115,11 +106,15 @@ docker run --rm --platform linux/arm64 --privileged \
 ```text
 aarch64
 Python 3.14.10
-platoon 1.0.0
-20 passed
+platoon 1.2.0
+20 passed in 2.79s
 ...
 org: demo
 verified: true
+model_calls: 10
+message_count: 5
+task_event_count: 11
+human_action_count: 1
 tasks:
   t1:
     state: succeeded
@@ -132,12 +127,15 @@ tasks:
 
 - Termux 的临时目录是 `$TMPDIR`，本次没有使用 `/tmp`；
 - 镜像的 entrypoint 会清空部分 `-e` 环境变量，因此环境变量在容器内显式 `export`；
-- 本机首次运行需要 QEMU binfmt（`tonistiigi/binfmt --install arm64`），之后
-  `docker run --platform linux/arm64` 才能执行 aarch64 二进制。
+- 本机已注册 QEMU aarch64 binfmt，`docker run --platform linux/arm64` 可直接执行
+  aarch64 二进制；
+- 本机在 Git worktree 中运行时，`/workspace/.git` 是指向工作区外的 gitfile，容器内
+  不要执行 `git config --global --add safe.directory /workspace`；CI 的完整 checkout
+  不受影响。
 
-### 3.3 Windows amd64
+### 4.3 Windows amd64
 
-本地没有 Windows 运行时，做了两项可执行验证：
+本地没有 Windows 运行时，只做两项可执行验证：
 
 1. **PowerShell 语法解析**（与 `tests/acceptance/test_windows_scripts.py::test_powershell_scripts_parse`
    相同的 `Parser::ParseFile` 逻辑），覆盖：
@@ -151,10 +149,10 @@ tasks:
    scripts/check.ps1
    ```
 
-   在 `mcr.microsoft.com/powershell:7.4-ubuntu-22.04` 中全部 `ok`。
+   在 `mcr.microsoft.com/powershell:7.4-ubuntu-22.04` 中 6/6 `ok`。
 
 2. **Windows 专属平台分支单测**（在 Linux 上显式传 `windows=True` 或伪造
-   `pwsh` / `COMSPEC`）：
+   `pwsh` / `COMSPEC`），随 `tests/platform` 的 20 passed 一起通过：
 
    - `test_windows_split_preserves_backslashes_in_paths`
    - `test_windows_split_keeps_powershell_command_as_one_argument`
@@ -163,53 +161,56 @@ tasks:
    - `test_cmd_branch_uses_comspec_when_present`
    - `test_venv_paths_differ_between_windows_and_posix`
 
-   均随 `tests/platform` 的 20 passed 一起通过。
+未在本地执行：`install.ps1` 建 venv、`scripts/demo.ps1` 跑示例、Windows 全量 pytest。
+这些由 `.github/workflows/ci.yml` 的 `windows-latest` 矩阵覆盖（Python 3.11 / 3.12 /
+3.13），本看板将 PS-08 标为 `BLOCKED`，不把脚本解析或 Linux 分支单测升级为整机 PASS。
 
-未在本地执行：`install.ps1` 建 venv、`scripts/demo.ps1` 跑示例、Windows 全量
-pytest。这些由 `.github/workflows/ci.yml` 的 `windows-latest` 矩阵覆盖
-（Python 3.11 / 3.12 / 3.13）。
+### 4.4 macOS
 
-### 3.4 macOS
+- 代码路径与 Linux 共用 POSIX 分支（`platforms.WINDOWS = os.name == "nt"`），本次 Linux
+  全量测试与 `tests/platform` 已覆盖。
+- 本地没有 macOS 运行时，CI 也没有 macOS job；因此只能标记为 `NOT RUN`，不能声称
+  macOS 实机通过。
 
-- 代码路径与 Linux 共用 POSIX 分支（`platforms.WINDOWS = os.name == "nt"`），
-  本次 Linux 全量测试与 `tests/platform` 已覆盖。
-- 本地没有 macOS 运行时，CI 也没有 macOS job；因此本次只能标记为
-  “未单独执行”，不能声称 macOS 实机通过。
-
-## 4. 关于 “build tag”
-
-Platoon 是纯 Python 项目，没有 Go 式 build tag。等价的平台选择与验证手段是：
-
-- 运行时分支：`os.name`、`sys.platform`、`platforms.is_android()`；
-- 测试标记：`skipif` / 显式 `windows=True` 参数（`tests/platform`）；
-- 交付物：一个 `py3-none-any` wheel，不按平台拆分二进制。
-
-因此“能用构建标签验证的都跑”在本项目中落为：在 Linux 上跑 Windows / Android
-分支单测、在 Termux arm64 上跑真实解释器、在 Linux PowerShell 中解析全部
-Windows 脚本；真实 Windows 与 macOS 仍需要对应 runner。
-
-## 5. 复现命令汇总
+### 4.5 通用 wheel 与 CI 配置
 
 ```bash
-# Linux 全量与平台层
-PLATOON_PENDING=xfail .venv/bin/python -m pytest tests/ -q
-PLATOON_PENDING=xfail .venv/bin/python -m pytest tests/platform -q
+python -m build --wheel --outdir /tmp/p65-dist
+# platoon-1.2.0-py3-none-any.whl
 
-# 多解释器字节编译
-for py in .venv/bin/python /tmp/w81-venv311/bin/python /tmp/w81-venv312/bin/python; do
-  "$py" -m compileall -q src
-done
-
-# wheel
-.venv/bin/python -m build --wheel
 python - <<'PY'
 from pathlib import Path
 import zipfile
-wheel = next(Path("dist").glob("platoon-*.whl"))
+wheel = next(Path("/tmp/p65-dist").glob("platoon-*.whl"))
 assert wheel.name.endswith("-py3-none-any.whl")
 with zipfile.ZipFile(wheel) as z:
-    assert not [n for n in z.namelist() if n.lower().endswith((".so", ".pyd", ".dll", ".dylib"))]
+    native = [n for n in z.namelist() if n.lower().endswith((".so", ".pyd", ".dll", ".dylib"))]
+assert not native, native
 PY
+```
+
+- wheel 文件名 `platoon-1.2.0-py3-none-any.whl`，约 128 KiB，无原生扩展。
+- `.github/workflows/ci.yml` 已包含 `windows-latest` 测试矩阵与
+  `termux/termux-docker:aarch64` 的 `android-arm64` job；本机未执行 GitHub Actions，
+  只做配置静态检查。
+
+## 5. 与上一次看板的变化
+
+- 上次 `p33-cross-smoke`（`main@3bf1625`）记录 Linux `322 passed, 4 skipped`；
+  本次最新 `main@1f765b3` 为 `734 passed, 4 skipped`，`tests/platform` 仍为 20 passed。
+- Android/Termux 从“P33 时一次真实运行”更新为“在 P65 并行线上按同一镜像重新执行”，
+  结论仍为 PASS，证据更新为 `platoon 1.2.0` / `verified: true`。
+- Windows 仍无本地整机 runner；本次把“脚本解析 + Windows 分支单测”明确为 `PARTIAL`，
+  并把真实整机项单列为 PS-08 `BLOCKED`，避免把局部证据写成整机 PASS。
+- 新增平台 smoke 清单与契约测试，固定状态词、证据要求与“不得过度声明”的边界。
+
+## 6. 复现命令汇总
+
+```bash
+# Linux 全量与平台层
+PYTHONPATH=src .venv/bin/python -m pytest -q
+PYTHONPATH=src .venv/bin/python -m pytest tests/platform -q
+PYTHONPATH=src .venv/bin/python -m compileall -q src
 
 # Termux arm64（需要 docker + QEMU binfmt）
 docker run --rm --platform linux/arm64 --privileged \
@@ -239,14 +240,18 @@ docker run --rm -v "$PWD:/workspace:ro" -w /workspace \
       if ($errors.Count -gt 0) { Write-Error ("{0}: {1}" -f $f, $errors); exit 1 }
     }
   '
+
+# 通用 wheel
+python -m build --wheel
 ```
 
-## 6. 后续建议
+## 7. 后续建议
 
-- 在 CI `test` 矩阵中保留 Windows；若要覆盖 macOS，可增加
-  `macos-latest` 的 `tests/platform` 轻量 job（无需全量）。
-- `tests/acceptance/test_windows_scripts.py` 目前只在 `os.name == "nt"` 时运行；
-  可把“PowerShell 语法解析”拆成不依赖 Windows 的独立测试，让 Linux CI 也持续
-  守护 6 个 `.ps1` 文件。
-- Termux 冒烟依赖 Docker + QEMU binfmt，体积较大；建议继续留在 CI 的
-  `android-arm64` job，本地按需执行。
+- 在 CI `test` 矩阵中保留 Windows；若要覆盖 macOS，可增加 `macos-latest` 的
+  `tests/platform` 轻量 job（无需全量）。
+- 把 `tests/acceptance/test_windows_scripts.py` 的“PowerShell 语法解析”拆成不依赖
+  Windows 的独立测试，让 Linux CI 也持续守护 6 个 `.ps1` 文件。
+- Windows 真实整机结果（`windows-latest`）回填后，应把 PS-08 从 `BLOCKED` 改为
+  `PASS` 并附上 job 链接；在此之前不得以脚本解析结果替代整机验收。
+- Termux 冒烟依赖 Docker + QEMU binfmt，体积较大；继续留在 CI 的 `android-arm64`
+  job，本地按需执行。

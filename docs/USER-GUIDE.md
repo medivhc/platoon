@@ -79,9 +79,9 @@ python tools/check_trace.py              # 可追溯性：每个 [MVP] 功能点
 在当前分支上的预期结果（与本指南编写时一致）：
 
 ```text
-717 passed, 4 skipped                   # 不设置 PLATOON_PENDING
-717 passed, 4 skipped                   # PLATOON_PENDING=xfail
-功能点 85 个，其中 MVP 51 个；已有测试覆盖的 MVP：51/51
+734 passed, 4 skipped                   # 不设置 PLATOON_PENDING
+734 passed, 4 skipped                   # PLATOON_PENDING=xfail
+功能点 86 个，其中 MVP 51 个；已有测试覆盖的 MVP：51/51
 ```
 
 > 所有 MVP 功能点均已实现，当前没有 xfailed 用例。`PLATOON_PENDING=xfail` 仍保留：将来新增功能、先写失败用例时，它会把 `NotImplementedError` 记为 xfail，其它失败照常让流水线变红。
@@ -1073,7 +1073,7 @@ python tools/check_trace.py      # 确认你引用的功能点 ID 真实存在
 ## 10. 当前能力边界
 
 下表是当前代码的真实状态（1.2.0 正式发布）。完整测试全绿：
-**717 passed / 4 skipped**（不设置 `PLATOON_PENDING` 也全绿，没有 xfailed；跳过项为 Windows 专用脚本用例与 API 已存在的自检）。
+**734 passed / 4 skipped**（不设置 `PLATOON_PENDING` 也全绿，没有 xfailed；跳过项为 Windows 专用脚本用例与 API 已存在的自检）。
 
 ### 已实现
 

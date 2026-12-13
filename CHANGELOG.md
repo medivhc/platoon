@@ -5,6 +5,10 @@
 
 ## [Unreleased]
 
+### 当前基线
+
+- 全量测试 `734 passed, 4 skipped`，MVP 功能点覆盖 `51/51`；各迭代的历史计数保留在下方条目中。
+
 ### 新增
 
 - 监控指标 API 与面板（P64）：新增 `Org.metrics()` 聚合任务状态、终态失败率、审批积压与
@@ -111,8 +115,15 @@
 ### 文档
 
 - 发布收口一致性（P68）：README 的验收入口补齐 P63 契约审计、P64-par-bench、P64-par-contract
-  与 P67；README、用户指南、ROADMAP 同步当前 `717 passed, 4 skipped`、MVP `51/51` 与功能点
+  与 P67；README、用户指南、ROADMAP 同步当前 `725 passed, 4 skipped`、MVP `51/51` 与功能点
   `85`。CHANGELOG 合并重复分类，并为近 5 个迭代（P63、P64、P65、P66、P67）补齐可追溯入口。
+- 平台验收看板刷新（P65-par）：在 `main@1f765b3` 上复跑 Linux 全量与 `tests/platform`、
+  Termux aarch64 的 platform 测试及 demo 回放，以及 PowerShell 6 个入口的语法解析；
+  刷新 [`docs/cross-platform.md`](docs/cross-platform.md)，新增 PS-01 ～ PS-10 平台 smoke
+  清单与 `PASS` / `PARTIAL` / `BLOCKED` / `NOT RUN` 状态词，真实 Windows 整机仍标
+  `BLOCKED`。新增 `tests/contract/test_platform_smoke_contract.py` 固定清单 ID、证据要求与
+  “无 runner 不得标 PASS”的边界。全量测试 `734 passed, 4 skipped`。见
+  [`docs/acceptance/p65-par-board.md`](docs/acceptance/p65-par-board.md)。
 - 并行基准复跑（P64）：`p64-par-bench` 在 P65 / P66 合入后的 `46817c9` 上以 3 轮 ×
   每场景 5 样本独立复跑 spec / decision / pipeline / e2e 与 CLI 冷启动，未发现可复现回归；
   `task-throughput` 约 4612 tasks/s，CLI 冷启动约 28.9ms。结果写入

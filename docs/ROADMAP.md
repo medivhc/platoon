@@ -7,8 +7,9 @@
 P61 完成发布后验收与基准刷新，P62 把热路径阈值断言接入默认测试，P63 完成发布清单与
 安装/升级/回滚脚本一致性核验，P64 补齐审批 HTTP 回归与发布后监控指标，P65 完成 API
 全流程产品视角验收，P66 完成 CLI+API 成员到审批、回放的全链路走查并修复审批取消死锁，
-P64-par-docs 完成新用户上手路径与文档一致性复走，
-全量测试 `717 passed, 4 skipped`，MVP 功能点覆盖 `51/51`。
+P64-par-docs 完成新用户上手路径与文档一致性复走，P65-par-ux 补齐顶层远程审批入口与
+用户文档检查，P65-par-board 刷新 Windows/Android 平台验收看板并补平台 smoke 契约边界，
+全量测试 `734 passed, 4 skipped`，MVP 功能点覆盖 `51/51`。
 
 ## P46 · GA 打磨（`p46-ga-polish`）
 
@@ -631,7 +632,6 @@ README、QUICKSTART 与五篇新手教程，修正合并后重新出现的帮助
 
 - 不改变任务状态机、HTTP 路由、成员权限或错误码语义。
 - 不验证真实 LLM、外部网络、工作区工具链或 Windows/PowerShell。
-- 不创建 tag、不直接修改 `main`。
 
 ### 执行结果（2026-12-14）
 
@@ -644,3 +644,34 @@ README、QUICKSTART 与五篇新手教程，修正合并后重新出现的帮助
 - 工具加强：`check_docs.py` 现在校验帮助分组完整性、用户文档中的 `platoon <命令>` 引用、
   教程索引、README / 用户指南 / 路线图 / CHANGELOG 的当前基线计数，以及全部用户文档的相对链接。
 - 验收记录：[`docs/acceptance/p65-par-ux.md`](acceptance/p65-par-ux.md)。
+
+## P65-par-board · 平台验收看板刷新（`p65-par-board`）
+
+**主题**：Windows/Android 的平台验收状态散落在 `docs/cross-platform.md` 与历史验收记录中，
+基线还停在 P33（Linux `322 passed`）。本轮在最新 `main@1f765b3` 上复跑本机可执行的平台
+smoke，把状态收敛成带稳定 ID 的看板，并用契约测试固定“无 runner 不得标 PASS”的边界。
+
+### 目标清单
+
+- [x] 在 `main@1f765b3` 上复跑 Linux 全量、`tests/platform` 与 `compileall`。
+- [x] 用 Termux aarch64 容器复跑 `tests/platform` 与 demo `run → export → replay`。
+- [x] 刷新 Windows 6 个 PowerShell 入口的语法解析与 Windows 分支单测结果，真实整机保持 `BLOCKED`。
+- [x] 将 `docs/cross-platform.md` 改为带 PS-01 ～ PS-10 清单和 `PASS` / `PARTIAL` /
+      `BLOCKED` / `NOT RUN` 状态词的验收看板。
+- [x] 新增 `tests/contract/test_platform_smoke_contract.py`，固定清单 ID、状态词、证据与基线边界。
+- [x] 同步 `docs/PLATFORMS.md`、README、USER-GUIDE、CHANGELOG、ROADMAP 与验收记录。
+
+### 非目标
+
+- 不新增平台实现，不修改数据面、任务状态机或发布脚本。
+- 不声称 Windows / macOS 实机通过；没有 runner 的项只标 `BLOCKED` / `NOT RUN`。
+- 不创建 tag、不直接修改 `main`。
+
+### 执行结果（2026-12-14）
+
+- Linux：全量 `734 passed, 4 skipped`；`tests/platform` 20 passed；compileall 通过。
+- Android / Termux arm64：CPython 3.14.10，`tests/platform` 20 passed，
+  demo `t1=succeeded`、`verified: true`。
+- Windows：6/6 `.ps1` 语法解析 ok；真实整机 PS-08 标 `BLOCKED`，需 `windows-latest`。
+- 新增 8 条平台 smoke 契约测试；全量测试 `734 passed, 4 skipped`。
+- 验收记录：[`docs/acceptance/p65-par-board.md`](acceptance/p65-par-board.md)。

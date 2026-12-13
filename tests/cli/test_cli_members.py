@@ -2,11 +2,9 @@
 
 from __future__ import annotations
 
-import json
-import subprocess
 from pathlib import Path
-from typing import Any
 
+from tests.support import json_output as _json
 from tests.support import run_cli as _run
 
 SPEC = """\
@@ -31,11 +29,6 @@ def _spec(tmp_path: Path) -> Path:
     path = tmp_path / "org.yaml"
     path.write_text(SPEC, encoding="utf-8")
     return path
-
-
-def _json(result: subprocess.CompletedProcess[str]) -> Any:
-    assert result.returncode == 0, result.stderr
-    return json.loads(result.stdout)
 
 
 def test_members_command_lists_declared_members(tmp_path: Path) -> None:

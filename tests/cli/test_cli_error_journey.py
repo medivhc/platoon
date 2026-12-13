@@ -9,7 +9,6 @@ from __future__ import annotations
 
 import json
 import socket
-import subprocess
 from pathlib import Path
 from typing import Any
 
@@ -18,6 +17,7 @@ import pytest
 import platoon.api as api
 import platoon.cli as cli
 import platoon.httpapi as httpapi
+from tests.support import assert_no_traceback as _assert_no_traceback
 from tests.support import run_cli as _run
 
 pytestmark = pytest.mark.feature("F-CLI-009")
@@ -36,10 +36,6 @@ def _spec(tmp_path: Path) -> Path:
     path = tmp_path / "org.yaml"
     path.write_text(SPEC, encoding="utf-8")
     return path
-
-
-def _assert_no_traceback(result: subprocess.CompletedProcess[str]) -> None:
-    assert "Traceback" not in result.stderr, result.stderr
 
 
 @pytest.mark.parametrize("args", [["run"], ["validate"], ["replay"], ["compare"], ["serve"]])

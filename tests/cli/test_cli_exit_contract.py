@@ -20,6 +20,7 @@ import pytest
 
 import platoon.cli as cli
 from tests.support import REPO
+from tests.support import assert_no_traceback as _assert_no_traceback
 from tests.support import run_cli as _run
 from tests.support import write_text as _write
 
@@ -92,10 +93,6 @@ def _spec(tmp_path: Path) -> Path:
 
 def _team_spec(tmp_path: Path) -> Path:
     return _write(tmp_path / "team.yaml", TEAM_SPEC)
-
-
-def _assert_no_traceback(result: subprocess.CompletedProcess[str]) -> None:
-    assert "Traceback" not in result.stderr, result.stderr
 
 
 def _assert_success(result: subprocess.CompletedProcess[str]) -> None:

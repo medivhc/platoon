@@ -7,12 +7,14 @@ CLI、契约、验收和发布用例都需要用真实子进程驱动产品。�
 
 from __future__ import annotations
 
+import json
 import os
 import subprocess
 import sys
 import tomllib
 from collections.abc import Mapping, Sequence
 from pathlib import Path
+from typing import Any
 
 REPO = Path(__file__).resolve().parents[1]
 SRC = REPO / "src"
@@ -108,6 +110,17 @@ def write_text(path: Path, text: str, *, parents: bool = False) -> Path:
         path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(text, encoding="utf-8")
     return path
+
+
+def json_output(result: subprocess.CompletedProcess[str]) -> Any:
+    """断言命令成功并解析 stdout 中的 JSON。"""
+    assert result.returncode == 0, result.stderr
+    return json.loads(result.stdout)
+
+
+def assert_no_traceback(result: subprocess.CompletedProcess[str]) -> None:
+    """错误路径也不能把 traceback 漏给用户。"""
+    assert "Traceback" not in result.stderr, result.stderr
 
 
 def project_version() -> str:

@@ -27,6 +27,7 @@ from urllib.request import HTTPRedirectHandler, Request, build_opener, urlopen
 
 import pytest
 
+from tests.support import json_output as _json
 from tests.support import run_cli as _run
 from tests.support import src_env
 
@@ -61,11 +62,6 @@ def _spec(tmp_path: Path) -> Path:
     path = tmp_path / "org.yaml"
     path.write_text(SPEC, encoding="utf-8")
     return path
-
-
-def _json(result: subprocess.CompletedProcess[str]) -> Any:
-    assert result.returncode == 0, result.stderr
-    return json.loads(result.stdout)
 
 
 @dataclass

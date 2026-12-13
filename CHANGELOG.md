@@ -12,6 +12,11 @@
   `cli_commands`（其余子命令）、`cli_shell`（交互 shell）四个职责模块。`platoon.cli`
   继续 re-export 原有符号，CLI 参数、输出、退出码与测试导入方式均不变。见
   [`docs/acceptance/p54-refactor-iter.md`](docs/acceptance/p54-refactor-iter.md)。
+- 性能基准复跑（P55）：在 P52 稳定性扩展合入后按 3 轮 × 每场景 5 样本复跑 spec / decision /
+  pipeline / e2e 与 CLI 冷启动，并与 P52 前 `a2cc8df` 同机交替对比。未发现可复现回归：
+  `task-direct` 约 0.245ms、`task-pm` 约 0.417ms、`task-throughput` 约 3086 tasks/s，
+  均在同机基线噪声范围内；`docs/benchmarks.md` 第 8 节已刷新。见
+  [`docs/acceptance/p55-bench-refresh.md`](docs/acceptance/p55-bench-refresh.md)。
 
 ### 修复
 

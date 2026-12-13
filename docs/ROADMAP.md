@@ -6,8 +6,8 @@
 当前基线：`main` 已正式发布 v1.2.0，并完成 P58 验收边界、P59 发布定稿与 P60 新用户走查；
 P61 完成发布后验收与基准刷新，P62 把热路径阈值断言接入默认测试，P63 完成发布清单与
 安装/升级/回滚脚本一致性核验，P64 补齐审批 HTTP 回归与发布后监控指标，P65 完成 API
-全流程产品视角验收并修复录制污染、回放误报与成员任务终态问题，全量测试
-`678 passed, 4 skipped`，MVP 功能点覆盖 `50/50`。
+全流程产品视角验收，P66 完成 CLI+API 成员到审批、回放的全链路走查并修复审批取消死锁，
+全量测试 `680 passed, 4 skipped`，MVP 功能点覆盖 `50/50`。
 
 ## P46 · GA 打磨（`p46-ga-polish`）
 
@@ -529,3 +529,35 @@ CHANGELOG 记录。
   抛 `InternalError`、公开 Python API 示例缺少模型协议说明、`export_recording` 路径错误
   未包装、`load_recording` 返回普通 dict。
 - 验收记录：[`docs/acceptance/p65-acceptance.md`](acceptance/p65-acceptance.md)。
+
+## P66 · CLI+API 全链路产品验收（`p66-w13-acceptance`）
+
+**主题**：从产品使用者视角，把“成员邀请 → 接受 → 角色变更 → 审批 → 回放”在 CLI 与 HTTP
+两条入口上真实走通，按 P0–P2 记录阻塞点，并直接修复可稳定复现的 P1。
+
+### 目标清单
+
+- [x] 覆盖成员映射/分页筛选、邀请/接受/撤销、角色变更、审计、权限与生命周期边界。
+- [x] 覆盖邀请接受页四状态（accepted / expired / revoked / unknown）与浏览器表单接受。
+- [x] 覆盖交互式 shell 与 HTTP 的提交 → 审批 → 接管 → 父任务完成 → 导出 → 回放。
+- [x] 覆盖回放/对比的正常、差异、缺失文件、损坏录制与未知任务错误路径。
+- [x] 输出 P0–P2 分级问题清单，修复 P1 并同步教程/用户指南/FAQ/DESIGN。
+- [x] 新增 CLI/e2e 与 HTTP 双层回归，更新 README、ROADMAP、CHANGELOG 与验收记录。
+
+### 非目标
+
+- 不新增顶层 `platoon takeover` 命令；审批接管仍通过交互式 shell 与 HTTP 路由完成。
+- 不新增 `/replay` HTTP 路由；回放继续通过 CLI / Python API 与录制文件完成。
+- 不改变任务状态机、录制格式或错误码语义。
+- 不创建 tag、不直接修改 `main`。
+
+### 执行结果（2026-12-14）
+
+- 全量测试 `680 passed, 4 skipped`；新增 2 条回归，加强 2 条既有断言。
+- P1 修复：人工 `takeover cancel` 审批中的子任务后通知发起方 agent，父任务不再永久
+  `running`；`accept` 对已取消子任务返回 `task_already_ended` 可处理结果。
+- P1 UX 修复：`--submit --wait` 的 `approval_required` 提示明确指向交互式 shell，并说明
+  进程退出后任务不保留。
+- P2 文档修复：教程中的 `approval_required` 示例、`invitation_exists` 与 `member_exists`
+  的差异已与实际行为对齐。
+- 验收记录：[`docs/acceptance/p66-cli-api-acceptance.md`](acceptance/p66-cli-api-acceptance.md)。

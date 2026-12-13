@@ -139,7 +139,8 @@ pm:
 
 当前版本没有「人类验收已交付任务」的 CLI 命令。人类或组织成员发起的任务本来就会在成功交付后
 直接完成；agent 发起的子任务由发起它的 agent 验收。只有进入 `awaiting_human` 的任务才能用
-`takeover` 由人工处理。人工 `deliver` 子任务后会通知发起方 agent，父任务不会停在 `running`。
+`takeover` 由人工处理。人工 `deliver` 子任务后会通知发起方 agent，父任务不会停在 `running`；
+人工 `cancel` 子任务时也会发送 `task_cancelled`，发起方可以继续决定重试、失败或结束父任务。
 
 ### Q10：`accepted`、`running`、`delivered`、`succeeded` 到底差在哪？
 

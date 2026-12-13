@@ -14,6 +14,7 @@ from .bus import ChannelBus
 from .errors import (
     ERR_NOT_DIRECT_SUBORDINATE,
     ERR_OUTSIDE_WORKSPACE,
+    ERR_TASK_ALREADY_ENDED,
     ERR_TOOL_NOT_ALLOWED,
     ERR_WORKSPACE_NOT_CONFIGURED,
     InternalError,
@@ -193,6 +194,10 @@ class ActionExecutor:
         # 再 accept 应当是无害的幂等确认，而不是把 agent 打崩、让父任务永远 running。
         if task.state == "succeeded" and task.issuer == context.actor:
             return _result("accept", result={"task": task.snapshot()})
+        # 人工取消审批中的子任务后，发起方会收到 task_cancelled；此时再 accept 应当
+        # 返回可处理的错误结果，而不是抛异常打断发起方的后续回合。
+        if task.state == "cancelled" and task.issuer == context.actor:
+            return _result("accept", ok=False, error=ERR_TASK_ALREADY_ENDED)
         if task.state != "delivered" or task.issuer != context.actor:
             raise InternalError(f"{context.actor} 不能验收任务 {task.id}")
         started = stage_start("acceptance", task=task.id, by=context.actor)

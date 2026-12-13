@@ -7,6 +7,13 @@
 
 ### 修复
 
+- CLI+API 全链路产品验收（P66）：人工 `takeover cancel` 审批中的子任务后，系统现在会向
+  发起方 agent 发送 `task_cancelled`，父任务不再永久停在 `running`；发起方对已取消子任务的
+  `accept` 返回可处理的 `task_already_ended`，不会打断后续回合。`--submit --wait` 的
+  `approval_required` 提示改为明确指向交互式 shell，并说明进程退出后任务状态不保留。同步
+  修正教程中过时的审批提示示例与 `invitation_exists` / `member_exists` 的错误码说明。
+  全量测试 `680 passed, 4 skipped`。见
+  [`docs/acceptance/p66-cli-api-acceptance.md`](docs/acceptance/p66-cli-api-acceptance.md)。
 - API 全流程产品验收（P65）：修复失败的人类操作仍被写入录制、回放时触发调度器
   panic 却报告 `verified=true` 的问题；`replay` / `compare` 现在把调度器捕获到的异常
   报为 `replay_diverged`。多成员组织中成员发起的任务成功交付后直接 `succeeded`，
@@ -25,6 +32,11 @@
 
 ### 测试
 
+- CLI+API 全链路验收（P66）：新增 `test_F_SUP_003_g_cancelling_approval_unblocks_the_parent_task`
+  与 `test_F_COMM_004_takeover_cancel_unblocks_the_parent_task`，分别从 e2e 与真实 HTTP
+  子进程验证“人工取消审批子任务后父任务能继续”；加强 `F-TASK-006` 与 CLI 审批提示断言。
+  全量测试同步为 `680 passed, 4 skipped`。
+  见 [`docs/acceptance/p66-cli-api-acceptance.md`](docs/acceptance/p66-cli-api-acceptance.md)。
 - 审批 HTTP 回归加固（P64）：新增 7 条用例覆盖空审批列表、`/approvals` 与接管路径鉴权、
   空/非法 JSON、非对象请求体、缺失或非法 `decision`、非字符串 `continue` payload、取消后
   审批清空、终态重复接管、deliver 标量 payload 包装，以及 PUT / PATCH / DELETE / OPTIONS

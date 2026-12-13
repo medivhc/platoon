@@ -135,7 +135,7 @@ stateDiagram-v2
 ```
 
 - 过期、已接受、已撤销再接受分别返回 `invitation_expired` / `invitation_not_pending`；
-- 重复邀请同名成员返回 `invitation_exists`；
+- 对已有待接受邀请的成员再次邀请返回 `invitation_exists`；邀请一个已经是成员的名字返回 `member_exists`；
 - 邀请 token 就是接受凭证，只通过可信渠道传递，服务日志会自动脱敏。
 
 ### 2.3 改角色并查审计
@@ -206,12 +206,17 @@ platoon run examples/tutorial/approval-org.yaml \
   --submit "交付登录功能" --acceptance "可以登录" --to pm --wait 5
 ```
 
-任务进入审批后，`--wait` 会超时（退出码 `3`），但提示里会给出待审批数量与接管命令：
+任务进入审批后，`--wait` 会超时（退出码 `3`），提示里会给出待审批数量、原因与下一步动作：
 
 ```text
-approval_required: 1 个任务正在等待人工审批（t2）；在交互式 shell 中运行 approvals 查看，
-再用 takeover t2 continue|deliver|cancel。
+approval_required: 1 个任务正在等待人工审批（t2）；原因：连续打回 2 次（上限 1），最近一次：仍然缺少错误处理。请在交互式 shell 中运行 approvals 查看列表，再用 takeover t2 continue|deliver|cancel 处理；`--submit --wait` 进程退出后不会保留本次任务状态。
+timeout: 任务 t1 未在 5.0s 内进入 ['cancelled', 'failed', 'succeeded']
 ```
+
+> `approval_required` 实际输出为一行，这里为便于阅读保留原始换行位置。
+
+`--submit --wait` 只用于观察状态：超时退出后组织与任务随之停止，不能在同一进程里继续接管。
+要做人工接管，请用下面的交互式 shell 方式启动组织，按提示执行 `approvals` 与 `takeover`。
 
 ### 3.2 用 approvals 查看下一步动作
 
@@ -246,6 +251,10 @@ approvals
 | `continue` | 是，人工指示 | 任务回到 `running`，执行方收到指示后继续 |
 | `deliver` | 是，JSON 结果 | 人类直接给出结果，任务结束 |
 | `cancel` | 否 | 任务及其未结束子任务进入 `cancelled` |
+
+> 取消的是 agent 发起的子任务时，发起方 agent 会同时收到 `task_cancelled` 事件，可以继续推进或
+> 失败父任务，不会让父任务永久停在 `running`。示例回合脚本主要演示 `continue` 闭环；`cancel`
+> 后父任务如何结束，由发起方 agent 自己的后续回合决定。
 
 ### 3.3 接管并完成
 

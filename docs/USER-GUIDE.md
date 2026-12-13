@@ -79,8 +79,8 @@ python tools/check_trace.py              # 可追溯性：每个 [MVP] 功能点
 在当前分支上的预期结果（与本指南编写时一致）：
 
 ```text
-678 passed, 4 skipped                   # 不设置 PLATOON_PENDING
-678 passed, 4 skipped                   # PLATOON_PENDING=xfail
+680 passed, 4 skipped                   # 不设置 PLATOON_PENDING
+680 passed, 4 skipped                   # PLATOON_PENDING=xfail
 功能点 84 个，其中 MVP 50 个；已有测试覆盖的 MVP：50/50
 ```
 
@@ -322,8 +322,9 @@ platoon errors --category member --json
 - `--script`：给 `scripted` 角色预排回合的 YAML/JSON，格式是 `角色名: [回合, ...]`；不提供时所有角色保持 `wait`。
 - `--submit` 需要配合 `--to`；参数错误会在启动组织之前失败，不会留下录制目录或工作副本。
 - `--wait` 是等待秒数（默认 5 秒），`--wait-state` 可重复指定要等待的状态。等待超时且任务正在
-  `awaiting_human` 时，stderr 会输出 `approval_required` 提示，指出任务 ID 以及查看/接管命令，
-  避免只看到一个裸 `timeout`。
+  `awaiting_human` 时，stderr 会输出 `approval_required` 提示，指出任务 ID、原因以及查看/接管命令，
+  避免只看到一个裸 `timeout`。提示同时说明 `--submit --wait` 进程退出后不会保留任务状态；真正的
+  `approvals` / `takeover` 需要在交互式 shell 中执行。
 - `--json` 让结果以 JSON 输出，便于脚本消费；`--export` 在退出前导出录制。
 - `replay` 不需要 `--script` 或模型对象：它按录制中的模型回合和人类操作位置（提交、取消、接管、
   发布、停止）重放，并自动比对消息、任务状态事件和人类操作位置；`--json` 同时输出
@@ -1038,7 +1039,7 @@ python tools/check_trace.py      # 确认你引用的功能点 ID 真实存在
 ## 10. 当前能力边界
 
 下表是当前代码的真实状态（1.2.0 正式发布）。完整测试全绿：
-**678 passed / 4 skipped**（不设置 `PLATOON_PENDING` 也全绿，没有 xfailed；跳过项为 Windows 专用脚本用例与 API 已存在的自检）。
+**680 passed / 4 skipped**（不设置 `PLATOON_PENDING` 也全绿，没有 xfailed；跳过项为 Windows 专用脚本用例与 API 已存在的自检）。
 
 ### 已实现
 
@@ -1151,7 +1152,7 @@ A：运行 `platoon serve org.yaml --script turns.yaml --port 8080`，然后 `PO
 A：返回 `{state, reason, task, events}`。有任务打回超限时 `state` 为 `awaiting_human`，`task` 指出任务，`reason` 说明原因；`events` 记录 `agent_lost`、`agent_suspended`、`task_degraded`、`agent_crashed`、`agent_restarted`、`scheduler_panic` 等监督事件（崩溃/panic 事件带 `reason`）。`org.violations(agent)` 返回该 agent 的累计违规次数。
 
 **Q：人类下发的任务交付后，为什么不用 `accept` 就变成 `succeeded`？**
-A：`deliver` 成功时，如果发起方是 `human` 或组织成员（成员名不在 agent 角色中），系统直接把任务置为 `succeeded`，因为没有对应的"人类 agent"来发 `accept`。由 agent 发起的子任务则先进入 `delivered`，等待发起方 `accept` 或 `reject`。如果人类在审批中直接 `takeover` 交付了子任务，系统会通知发起方 agent，父任务可以继续推进。
+A：`deliver` 成功时，如果发起方是 `human` 或组织成员（成员名不在 agent 角色中），系统直接把任务置为 `succeeded`，因为没有对应的"人类 agent"来发 `accept`。由 agent 发起的子任务则先进入 `delivered`，等待发起方 `accept` 或 `reject`。如果人类在审批中直接 `takeover` 交付了子任务，系统会通知发起方 agent，父任务可以继续推进；`takeover ... cancel` 同样会把 `task_cancelled` 发给发起方 agent，避免父任务永久停在 `running`。
 
 **Q：任务能委派给同级或上级吗？**
 A：不能。只能委派给**直接下级**，否则 `action_result` 返回 `not_direct_subordinate`，且不会创建子任务。

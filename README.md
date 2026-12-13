@@ -7,7 +7,7 @@
 > 以及请求限流、崩溃自动恢复、滚动升级与回滚工具；多成员组织提供 owner/admin/member 权限矩阵、
 > token 邀请与浏览器接受页、成员分页筛选、移除/角色变更与可查询审计日志。
 
-> 仓库按 spec-driven TDD 推进，当前 `681 passed, 4 skipped`，MVP 功能点覆盖 `50/50`。
+> 仓库按 spec-driven TDD 推进，当前 `717 passed, 4 skipped`，MVP 功能点覆盖 `51/51`。
 
 **第一次使用按这个顺序走：**
 
@@ -443,7 +443,7 @@ python scripts/rolling_upgrade.py status --root /srv/platoon --json  # 升级/�
 - [5 分钟快速上手](docs/QUICKSTART.md)：安装、单命令 demo、回放、取消与清理
 - [用户指南](docs/USER-GUIDE.md)：组织声明、CLI、任务模型、频道/知识、错误码与排查
 - [tracekit 接入与埋点](docs/TRACING.md)：开启 NDJSON 事件、pipeline/派工/收工/验收事件与查询命令
-- [变更日志](CHANGELOG.md)：1.2.0 的对外变更、发布与已知边界
+- [变更日志](CHANGELOG.md)：1.2.0 之后的迭代、对外变更、发布与已知边界
 - [v1.2.0 发布说明](docs/release-notes/v1.2.0.md)：审批 UX、API 错误语义、正式发布与已知边界（历史版本：[v1.1.0](docs/release-notes/v1.1.0.md)、[v1.0.0](docs/release-notes/v1.0.0.md)）
 - [W17 v1.0.0 发布验收](docs/acceptance/w17-release.md)：tag、构建、安装、smoke 与质量门槛证据
 - [W18 真实干净环境安装](docs/acceptance/w18-install-real.md)：全新 venv、安装 smoke、HTTP 渠道与用量明细
@@ -464,10 +464,14 @@ python scripts/rolling_upgrade.py status --root /srv/platoon --json  # 升级/�
 - [P60 发布后审批闭环](docs/acceptance/p60-post-release.md)：v1.2.0 发布物与版本号复核、HTTP 审批查询/接管与超时提示补齐
 - [P61 发布后验收与基准刷新](docs/acceptance/P61.md)：v1.2.0 后邀请 / 审批 / 回放三大用户流验收，以及 3×5 性能基准刷新
 - [P62 新用户视角走查](docs/acceptance/p62-ux-walkthrough.md)：从空环境安装到首跑、验收、成员、审批、回放与 HTTP 的完整走查，按严重度记录 3 个 P2 / 3 个 P3
+- [P63 审批 / 回放 HTTP API 契约审计](docs/acceptance/p63-contract-audit.md)：11 个端点的请求/响应 schema、闭合枚举与真实组织审批回放交叉校验
 - [P63 发布加固与守卫整合](docs/acceptance/p63-release-hardening.md)：P61 基线与 P62 阈值整合、阈值边界守卫与安装/升级/回滚脚本一致性核验
 - [P64 审批 HTTP 回归与发布后监控](docs/acceptance/p64-monitor-metrics.md)：审批接管错误语义回归、发布后监控指标文档与 3×5 基准刷新
+- [P64-par-bench 并行基准复跑](docs/acceptance/p64-par-bench.md)：P65 / P66 合入后在 `46817c9` 上以 3×5 独立复跑，未发现可复现回归
+- [P64-par-contract CLI/HTTP 边界契约](tests/contract/test_cli_http_boundary_contract.py)：错误码 / 退出码 / HTTP 状态 / `Allow` 方法表冻结为 golden 矩阵
 - [P65 API 全流程产品验收](docs/acceptance/p65-acceptance.md)：Python/HTTP API 全旅程走查，修复录制污染、回放误报、成员任务终态与审批子任务唤醒
 - [P66 CLI+API 全链路验收](docs/acceptance/p66-cli-api-acceptance.md)：成员邀请到审批、回放的 CLI/HTTP 走查，修复人工取消审批子任务后父任务死锁与 `--submit --wait` 误导提示
+- [P67 顶层远程审批命令](docs/acceptance/p67-remote-approval-cli.md)：`platoon approvals` / `platoon takeover` 直连运行中的 serve，补齐纯 CLI 审批路径
 - [P64-par-docs 新用户上手与文档一致性](docs/acceptance/p64-par-docs.md)：按 README / QUICKSTART / 教程复走安装、首跑、审批、成员、回放与 HTTP，修正文档与帮助偏差
 - [发布后监控指标](docs/OPS.md)：健康、审批积压、预算、任务失败与性能基线的采集方式、告警线与排查入口
 - [性能基准](docs/benchmarks.md)：启动/任务延迟、spec / 决策 / pipeline 分层基准与回归观察

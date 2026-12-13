@@ -127,6 +127,11 @@ def test_F_TASK_006_a_issuer_can_cancel_a_running_task(launch, model):
     wait_until(
         lambda: model.observations("dev", "task_cancelled"), lambda o: len(o) == 1, what="dev 收到取消"
     )
+    wait_until(
+        lambda: model.observations("pm", "task_cancelled"),
+        lambda o: len(o) == 1,
+        what="发起方 pm 收到子任务取消",
+    )
 
 
 @pytest.mark.feature("F-TASK-006")

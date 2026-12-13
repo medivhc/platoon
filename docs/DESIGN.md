@@ -323,13 +323,13 @@ Task:
 | `running` | 预算耗尽 | `failed` | `failure_reason = budget_exhausted`；通知 issuer |
 | `running` | 违规超限被暂停 | `failed` | `failure_reason = agent_suspended`；通知 issuer |
 | `running` | 连续无效输出超限 | `failed` | `failure_reason = invalid_output`；通知 issuer |
-| 任意非终态 | 人类取消 / `stop` | `cancelled` | 先递归取消非终态子任务；`stop` 时 `failure_reason = org_stopped`；通知执行方 `task_cancelled` |
+| 任意非终态 | 人类取消 / `stop` | `cancelled` | 先递归取消非终态子任务；`stop` 时 `failure_reason = org_stopped`。人类取消通知执行方 `task_cancelled`，若被取消任务的发起方是 agent 也通知发起方；`stop` 只通知执行方 |
 | `delivered` | `reject`，`rejections+1 <= max` | `running` | `rejections += 1`；追加 reason 到内部 `rejection_reasons`；清空 result；通知执行方 `task_rejected(reason)` |
 | `delivered` | `reject`，`rejections+1 > max` | `degraded` → `awaiting_human` | `rejections += 1`；追加 reason；同一处理步骤内进入 `awaiting_human`；监督者转 `awaiting_human`；**不再**通知执行方重做 |
 | `delivered` | `accept` | `succeeded` | 保留 result |
 | `awaiting_human` | 人工 `continue` | `running` | 清空旧 result；给执行方发 `instruction(text)`；监督者重算 |
 | `awaiting_human` | 人工 `deliver` | `succeeded` | `result = payload`；通知发起方 agent（若有）；监督者重算 |
-| `awaiting_human` | 人工 `cancel` | `cancelled` | 监督者重算 |
+| `awaiting_human` | 人工 `cancel` | `cancelled` | 通知发起方 agent（若有）；监督者重算 |
 | 终态 | `cancel` / 人工操作 | 终态 | 拒绝：`task_already_ended`，状态不变 |
 
 要点：
@@ -354,7 +354,7 @@ Task:
 | `task_delivered` | 发起方 agent | 下级成功交付 |
 | `task_rejected` | 执行方 | 未超限的打回 |
 | `task_failed` | 发起方 agent | 任务失败，含 `failure_reason` |
-| `task_cancelled` | 执行方 | 任务被取消 |
+| `task_cancelled` | 执行方；发起方 agent（若有） | 任务被取消 |
 | `instruction` | 执行方 | 人工接管 `continue` |
 
 人类是 issuer 时没有“收件 agent”，不产生投递给 human 的回合；人类通过查询观察。

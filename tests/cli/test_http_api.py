@@ -75,6 +75,23 @@ dev:
   - {action: deliver, status: success, artifact: login_v3.py}
 """
 
+CANCEL_UNBLOCK_SCRIPT = """\
+pm:
+  - {action: delegate, to: dev, goal: 实现登录接口, acceptance: 单测通过}
+  - {action: wait}
+  - {action: reject, reason: 缺少错误处理}
+  - {action: wait}
+  - {action: reject, reason: 还是不行}
+  - {action: wait}
+  - {action: reject, reason: 第三次仍不行}
+  - {action: wait}
+  - {action: deliver, status: failure, reason: 子任务被人工取消}
+dev:
+  - {action: deliver, status: success, artifact: login_v1.py}
+  - {action: deliver, status: success, artifact: login_v2.py}
+  - {action: deliver, status: success, artifact: login_v3.py}
+"""
+
 pytestmark = pytest.mark.v2
 
 
@@ -176,6 +193,11 @@ def server(tmp_path: Path):
 @pytest.fixture
 def approval_server(tmp_path: Path):
     yield from _serve(tmp_path, APPROVAL_SPEC, APPROVAL_SCRIPT)
+
+
+@pytest.fixture
+def cancel_server(tmp_path: Path):
+    yield from _serve(tmp_path, APPROVAL_SPEC, CANCEL_UNBLOCK_SCRIPT)
 
 
 def _wait_for_approval(url: str, *, timeout: float = 10.0) -> dict[str, Any]:
@@ -545,6 +567,36 @@ def test_F_COMM_004_takeover_cancel_closes_approval(approval_server: str):
     assert status == 200
     assert page["total"] == 0
     assert page["approvals"] == []
+
+
+@pytest.mark.feature("F-COMM-004")
+def test_F_COMM_004_takeover_cancel_unblocks_the_parent_task(cancel_server: str):
+    status, created = _request(
+        f"{cancel_server}/tasks",
+        method="POST",
+        payload={"goal": "交付登录功能", "acceptance": "可以登录", "to": "pm"},
+    )
+    assert status == 202
+    assert created["task"] == "t1"
+    task_id = _wait_for_approval(cancel_server)["id"]
+
+    status, task = _request(
+        f"{cancel_server}/approvals/{task_id}/takeover",
+        method="POST",
+        payload={"decision": "cancel"},
+    )
+    assert status == 200
+    assert task["state"] == "cancelled"
+
+    deadline = time.monotonic() + 10.0
+    while time.monotonic() < deadline:
+        status, root = _request(f"{cancel_server}/tasks/t1")
+        assert status == 200
+        if root["state"] in {"succeeded", "failed", "cancelled"}:
+            break
+        time.sleep(0.05)
+    assert root["state"] == "failed"
+    assert root["failure_reason"] == "子任务被人工取消"
 
 
 @pytest.mark.feature("F-COMM-004")

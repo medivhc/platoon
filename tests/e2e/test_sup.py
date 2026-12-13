@@ -176,6 +176,41 @@ def test_F_SUP_003_d_human_can_cancel(launch, model):
     org.wait_task(t["id"], "cancelled")
 
 
+@pytest.mark.feature("F-SUP-003")
+def test_F_SUP_003_g_cancelling_approval_unblocks_the_parent_task(launch, model):
+    """人工取消审批中的子任务后，发起方 agent 应收到事件并结束父任务，而不是永久 running。"""
+    model.script(
+        "pm",
+        turn("delegate", to="dev", goal="写代码", acceptance="能跑"),
+        turn("wait"),
+        REJECT,
+        turn("wait"),
+        REJECT,
+        turn("wait"),
+        REJECT,
+        turn("wait"),
+        turn("accept"),
+        turn("deliver", status="failure", reason="子任务被人工取消"),
+    )
+    model.script("dev", deliver_ok(), deliver_ok(), deliver_ok())
+    org = launch()
+    root = org.submit("交付登录功能", "可以登录", to="pm")
+    child = org.wait_child(root, "dev")
+    org.wait_task(child["id"], "awaiting_human")
+
+    org.takeover(child["id"], "cancel")
+
+    assert org.task(child["id"])["state"] == "cancelled"
+    wait_until(
+        lambda: model.observations("pm", "task_cancelled"),
+        lambda items: len(items) == 1,
+        what="pm 收到子任务取消通知",
+    )
+    failed = org.wait_task(root, "failed")
+    assert failed["failure_reason"] == "子任务被人工取消"
+    assert not [event for event in org.supervisor()["events"] if event["kind"] == "scheduler_panic"]
+
+
 # ------------------------------------------------------------ SUP-004 ----
 @pytest.mark.feature("F-SUP-004")
 def test_F_SUP_004_a_unauthorised_tool_call_is_blocked_and_counted(launch, model):

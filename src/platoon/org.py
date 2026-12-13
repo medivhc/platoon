@@ -549,6 +549,12 @@ class Org:
         )
         self.scheduler.post_event({"target": target, "payload": event})
 
+    def _notify_cancelled_issuer(self, task: Any) -> None:
+        """子任务被取消时通知发起方 agent；人类/成员发起方不需要投递。"""
+        if task.issuer in {None, HUMAN} or task.issuer not in self.agents_by_name:
+            return
+        self._notify(str(task.issuer), task.observation("task_cancelled"))
+
     def _publish_snapshot(self) -> None:
         agents = {name: runner.snapshot() for name, runner in self.agents_by_name.items()}
         all_tasks = self.tasks.all_tasks()
@@ -677,8 +683,9 @@ class Org:
             raise PlatoonError(ERR_TASK_ALREADY_ENDED, reason=f"任务 {task_id} 已结束")
         self._record_human_action("cancel", {"task": task_id}, actor=actor)
         cancelled = self.tasks.cancel(task_id)
-        for task in cancelled:
-            self._notify(task.assignee, task.observation("task_cancelled"))
+        for item in cancelled:
+            self._notify(item.assignee, item.observation("task_cancelled"))
+        self._notify_cancelled_issuer(task)
         self.membership.record(
             actor,
             ACTION_CANCEL_TASK,
@@ -715,8 +722,11 @@ class Org:
             if task.issuer not in {None, HUMAN} and task.issuer in self.agents_by_name:
                 self._notify(str(task.issuer), task.observation("task_delivered"))
         else:
-            for cancelled in self.tasks.cancel(task.id):
-                self._notify(cancelled.assignee, cancelled.observation("task_cancelled"))
+            cancelled = self.tasks.cancel(task.id)
+            for item in cancelled:
+                self._notify(item.assignee, item.observation("task_cancelled"))
+            # 取消的是审批中的子任务时，发起方 agent 也要收到事件，否则父任务会一直 running。
+            self._notify_cancelled_issuer(task)
         self.membership.record(
             actor,
             ACTION_TAKEOVER_TASK,

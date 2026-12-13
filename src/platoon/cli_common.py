@@ -99,8 +99,9 @@ def _wait_for_state(
                 print(
                     f"approval_required: {len(waiting)} 个任务正在等待人工审批"
                     f"（{ids}{more}）；原因：{reason}。"
-                    f"用 takeover {first['id']} continue|deliver|cancel 处理，"
-                    f"或运行 approvals 查看列表 / GET /approvals 查询。",
+                    f"请在交互式 shell 中运行 approvals 查看列表，"
+                    f"再用 takeover {first['id']} continue|deliver|cancel 处理；"
+                    f"`--submit --wait` 进程退出后不会保留本次任务状态。",
                     file=sys.stderr,
                 )
                 announced = True

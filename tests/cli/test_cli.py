@@ -204,6 +204,8 @@ def test_run_announces_when_a_task_needs_human_approval(tmp_path: Path) -> None:
     assert "t2" in result.stderr
     assert "approvals" in result.stderr
     assert "takeover t2 continue|deliver|cancel" in result.stderr
+    assert "交互式 shell" in result.stderr
+    assert "不会保留" in result.stderr
     assert "原因：" in result.stderr
     assert "连续打回" in result.stderr
     task = json.loads(result.stdout)

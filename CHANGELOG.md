@@ -9,7 +9,7 @@
 
 ### 当前基线
 
-- 全量测试 `770 passed, 4 skipped`，MVP 功能点覆盖 `51/51`；各迭代的历史计数保留在下方条目中。
+- 全量测试 `771 passed, 4 skipped`，MVP 功能点覆盖 `51/51`；各迭代的历史计数保留在下方条目中。
 
 ### 测试
 
@@ -32,6 +32,15 @@
   `task.takeover` 权限并写入审计。省略 `actor` 时继续使用默认 owner，旧客户端行为不变。
   对应 F-COMM-004 / F-CLI-011，场景见
   [`docs/specs/http-approval-scenarios.md`](docs/specs/http-approval-scenarios.md)。
+- 告警两级阈值落地（P76）：`GET /metrics` 的每条告警新增 `warning_threshold` 与
+  `critical_threshold`，`threshold` 保持为本次命中的阈值；Prometheus 文本新增
+  `platoon_alert_warning_threshold` / `platoon_alert_critical_threshold`，面板用“警告 / 严重”
+  一列同时展示两级阈值。对应 F-COMM-006，场景见
+  [`docs/specs/alert-scenarios.md`](docs/specs/alert-scenarios.md)。
+- 成员审批 UX 打磨（P76）：`platoon approvals` 的人类可读输出改为按任务列出 ID、状态、
+  打回次数、原因摘要、三种决策与可直接执行的 `takeover` 命令，并提示 `--as <成员>` 归因；
+  `/dashboard` 的待审批表新增“下一步”命令列。`--json` 与 HTTP 字段保持兼容。对应
+  F-CLI-011 / F-COMM-004，场景见 [`docs/specs/cli-scenarios.md`](docs/specs/cli-scenarios.md)。
 
 ### 修复
 
@@ -45,6 +54,9 @@
 
 ### 重构
 
+- 合并重复的指标渲染模块（P76）：删除并行合并遗留的 `_http_views.py`，统一由
+  `metrics_render.py` 提供 Prometheus 文本与面板渲染，清理 `httpapi.py` 的未使用导入；
+  对外行为不变，`ruff check` 恢复绿色。
 - 最大模块拆分与模块健康度检查（P75）：把 1285 行的 `membership.py` 拆成
   `_membership_policy.py`（角色/权限矩阵）、`_membership_model.py`（成员与邀请模型）、
   `_membership_audit.py`（审计追加式日志）与 `_membership_store.py`（快照与文件锁）四个

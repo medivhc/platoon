@@ -15,7 +15,8 @@
 **Given** 一个刚启动、没有终态任务、没有审批积压且预算未使用的组织  
 **When** 客户端请求指标快照  
 **Then** 告警总状态为正常，触发数为 0；每条告警都给出名称、当前值、警告阈值与严重阈值，
-并说明当前未触发。
+并说明当前未触发。JSON 用 `warning_threshold` 与 `critical_threshold` 分别给出两级阈值，
+`threshold` 保持为本次判定命中的阈值；未触发时与警告阈值相同。
 
 ### F-COMM-006-b 预算利用率触发警告与严重告警
 
@@ -25,6 +26,16 @@
 触发数为 1。  
 **When** 消耗达到 100  
 **Then** 同一条告警升级为严重，总状态为严重。
+
+### F-COMM-006-f 两级阈值在机器格式与面板同时可见
+
+**Given** 一个包含正常、警告与严重告警的指标快照
+
+**When** 客户端请求 Prometheus 文本或浏览器面板
+
+**Then** Prometheus 文本同时输出 `platoon_alert_warning_threshold` 与
+`platoon_alert_critical_threshold`，面板的“警告 / 严重”列同时展示两级阈值；阈值不通过
+查询参数调整。
 
 ### F-COMM-006-c 审批积压进入告警并随接管恢复
 

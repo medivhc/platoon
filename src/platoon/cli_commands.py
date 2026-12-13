@@ -97,6 +97,39 @@ def _cmd_serve(args: argparse.Namespace) -> int:
     return EXIT_OK
 
 
+def _format_approvals(waiting: list[dict[str, Any]]) -> str:
+    """把审批列表渲染成可直接照着执行的下一步提示。"""
+    lines = [f"等待人工审批的任务（{len(waiting)} 个）"]
+    for item in waiting:
+        task_id = str(item.get("id", ""))
+        rejections = int(item.get("rejections", 0) or 0)
+        lines.append("")
+        lines.append(f"- {task_id}  状态 {item.get('state')}  打回 {rejections} 次")
+        reason = item.get("reason")
+        if reason:
+            lines.append(f"  原因：{reason}")
+        actions = item.get("actions")
+        if isinstance(actions, list) and actions:
+            hints: list[str] = []
+            for action in actions:
+                if not isinstance(action, dict) or not action.get("decision"):
+                    continue
+                decision = str(action["decision"])
+                hints.append(f"{decision}（需要 payload）" if action.get("requires_payload") else decision)
+            if hints:
+                lines.append(f"  可选决策：{' / '.join(hints)}")
+        lines.append("  下一步：")
+        lines.append(f'    platoon takeover {task_id} continue "<指示>"')
+        lines.append(f'    platoon takeover {task_id} deliver \'{{"artifact": "..."}}\'')
+        lines.append(f"    platoon takeover {task_id} cancel")
+    lines.append("")
+    lines.append(
+        "提示：用 platoon takeover <id> continue|deliver|cancel 处理；多个任务可先按 reason 判断优先级。"
+    )
+    lines.append("提示：需要把操作归因到具体成员时加 `--as <成员>`；`--json` 输出原始字段。")
+    return "\n".join(lines)
+
+
 def _cmd_approvals(args: argparse.Namespace) -> int:
     """远程列出等待人工接管的任务（F-CLI-011）。"""
     from .remote import approvals as fetch_approvals
@@ -110,8 +143,7 @@ def _cmd_approvals(args: argparse.Namespace) -> int:
     if not isinstance(waiting, list) or not waiting:
         print("没有等待人工审批的任务。")
         return EXIT_OK
-    _emit(waiting, False)
-    print("提示：用 platoon takeover <id> continue|deliver|cancel 处理；多个任务可先按 reason 判断优先级。")
+    print(_format_approvals(waiting))
     return EXIT_OK
 
 

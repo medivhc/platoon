@@ -79,8 +79,8 @@ python tools/check_trace.py              # 可追溯性：每个 [MVP] 功能点
 在当前分支上的预期结果（与本指南编写时一致）：
 
 ```text
-770 passed, 4 skipped                   # 不设置 PLATOON_PENDING
-770 passed, 4 skipped                   # PLATOON_PENDING=xfail
+771 passed, 4 skipped                   # 不设置 PLATOON_PENDING
+771 passed, 4 skipped                   # PLATOON_PENDING=xfail
 功能点 87 个，其中 MVP 51 个；已有测试覆盖的 MVP：51/51
 ```
 
@@ -359,7 +359,9 @@ platoon errors --category member --json
   后除 `/health` 外都要求 Bearer 令牌。详见 8.2。
 - `approvals` / `takeover` 是远程审批命令，直接连接运行中的 `platoon serve`，不需要进入交互式
   shell。`approvals [--url URL] [--token TOKEN] [--timeout SECONDS] [--json]` 列出等待人工接管的
-  任务；`takeover <id> <continue|deliver|cancel> [payload] [--as MEMBER]` 执行接管，`continue` /
+  任务；不带 `--json` 时会输出任务 ID、状态、打回次数、原因摘要，以及 `continue` / `deliver` /
+  `cancel` 三条可执行命令，并提示可用 `--as <成员>` 归因；`--json` 保持与服务端一致的原始字段。
+  `takeover <id> <continue|deliver|cancel> [payload] [--as MEMBER]` 执行接管，`continue` /
   `deliver` 必须带 payload，`deliver` 的 payload 按 JSON 解析。`--as` 声明以哪个组织成员身份执行，
   服务端按该成员校验权限并写入审计；省略时使用默认 owner。服务地址默认取 `PLATOON_API_URL` 或
   `http://127.0.0.1:8080`，令牌默认取 `PLATOON_API_TOKEN`。服务端错误码原样输出并按目录映射
@@ -947,8 +949,8 @@ PLATOON_API_TOKEN=secret platoon serve org.yaml --script turns.yaml --port 8080
 | `GET /tasks/<id>` | 查询任务；未知任务返回 `404 unknown_task`。任务处于 `awaiting_human` 时额外返回 `approval`（`reason` 与 `actions`） |
 | `GET /approvals` | 列出等待人工接管的任务：`{"org", "total", "approvals": [...]}`，每项带 `reason` 与 `actions` |
 | `POST /approvals/<id>/takeover` | 提交 `{"decision": "continue|deliver|cancel", "payload": ..., "actor": "member"}` 执行人工接管；`actor` 可选，省略时使用默认 owner，非法身份返回稳定错误码；`continue` / `deliver` 必须带 payload，`continue` 的 payload 必须是字符串，返回 `200` 与任务快照 |
-| `GET /metrics` | 监控指标：版本、运行时长、任务状态计数、审批积压、角色状态、预算、监督状态与内置告警；`?format=prometheus` 返回 Prometheus 文本，非法 `format` 返回 `400 invalid_request` |
-| `GET /dashboard` | 浏览器监控页：任务状态、待审批、预算、告警与角色概览，每 30 秒自动刷新；动态内容经过 HTML 转义 |
+| `GET /metrics` | 监控指标：版本、运行时长、任务状态计数、审批积压、角色状态、预算、监督状态与内置告警；`?format=prometheus` 返回 Prometheus 文本，告警同时输出命中阈值、警告阈值与严重阈值；非法 `format` 返回 `400 invalid_request` |
+| `GET /dashboard` | 浏览器监控页：任务状态、待审批（含下一步命令）、预算、告警（警告 / 严重阈值）与角色概览，每 30 秒自动刷新；动态内容经过 HTML 转义 |
 | `GET /usage[?agent=pm]` | 预算与用量明细；未知角色返回 `400 unknown_agent` |
 | `GET /budget[?agent=pm]` | `/usage` 的兼容别名 |
 | `GET /members[?role=&query=&limit=&offset=]` | 成员名册分页与筛选；返回 `items` / `total` / `limit` / `offset` / `next_offset` |
@@ -1075,7 +1077,7 @@ python tools/check_trace.py      # 确认你引用的功能点 ID 真实存在
 ## 10. 当前能力边界
 
 下表是当前代码的真实状态（1.2.0 正式发布）。完整测试全绿：
-**770 passed / 4 skipped**（不设置 `PLATOON_PENDING` 也全绿，没有 xfailed；跳过项为 Windows 专用脚本用例与 API 已存在的自检）。
+**771 passed / 4 skipped**（不设置 `PLATOON_PENDING` 也全绿，没有 xfailed；跳过项为 Windows 专用脚本用例与 API 已存在的自检）。
 
 ### 已实现
 

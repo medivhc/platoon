@@ -68,10 +68,14 @@ def test_F_COMM_006_thresholds_are_stable_and_ordered() -> None:
             "severity",
             "value",
             "threshold",
+            "warning_threshold",
+            "critical_threshold",
             "summary",
             "runbook",
         }
         assert item["status"] == "ok"
+        assert item["threshold"] == item["warning_threshold"]
+        assert item["warning_threshold"] < item["critical_threshold"]
         assert item["runbook"].startswith("docs/OPS.md#")
         assert item["summary"]
 
@@ -86,6 +90,8 @@ def test_F_COMM_006_approval_backlog_escalates_from_warning_to_critical() -> Non
     assert item["severity"] == "warning"
     assert item["value"] == 1
     assert item["threshold"] == 1
+    assert item["warning_threshold"] == 1
+    assert item["critical_threshold"] == 5
 
     critical = evaluate_alerts(_metrics(pending=5))
     item = _by_name(critical)["approval_backlog"]
@@ -94,6 +100,8 @@ def test_F_COMM_006_approval_backlog_escalates_from_warning_to_critical() -> Non
     assert item["severity"] == "critical"
     assert item["value"] == 5
     assert item["threshold"] == 5
+    assert item["warning_threshold"] == 1
+    assert item["critical_threshold"] == 5
 
 
 @pytest.mark.feature("F-COMM-006")
@@ -120,6 +128,8 @@ def test_F_COMM_006_failure_ratio_requires_enough_terminal_samples() -> None:
     assert too_small["status"] == "ok"
     assert item["value"] == 1.0
     assert item["threshold"] == 0.2
+    assert item["warning_threshold"] == 0.2
+    assert item["critical_threshold"] == 0.5
     assert "样本" in item["summary"]
 
     warning = evaluate_alerts(_metrics(failed=2, succeeded=8))

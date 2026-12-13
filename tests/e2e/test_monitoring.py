@@ -33,6 +33,8 @@ def test_F_COMM_006_a_healthy_org_reports_no_firing_alerts(launch):
         assert item["status"] == "ok"
         assert item["value"] == 0
         assert item["threshold"] > 0
+        assert item["warning_threshold"] > 0
+        assert item["critical_threshold"] >= item["warning_threshold"]
         assert item["runbook"].startswith("docs/OPS.md#")
 
 
@@ -59,6 +61,8 @@ def test_F_COMM_006_b_budget_utilization_escalates_to_critical(launch, model, sp
     assert item["severity"] == "warning"
     assert item["value"] == pytest.approx(0.95)
     assert item["threshold"] == pytest.approx(0.9)
+    assert item["warning_threshold"] == pytest.approx(0.9)
+    assert item["critical_threshold"] == pytest.approx(1.0)
 
     second = org.submit("消耗到上限", "交付", to="pm")
     org.wait_task(second, "failed")

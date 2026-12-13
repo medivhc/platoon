@@ -495,11 +495,20 @@ def test_F_COMM_005_metrics_and_dashboard_are_user_visible(server: str):
     assert "platoon_alerts_firing 0" in text
     assert 'platoon_alert_firing{alert="approval_backlog"} 0' in text
     assert 'platoon_alert_threshold{alert="budget_utilization"} 0.9' in text
+    assert 'platoon_alert_warning_threshold{alert="budget_utilization"} 0.9' in text
+    assert 'platoon_alert_critical_threshold{alert="budget_utilization"} 1' in text
 
     status, page, headers = _request_text(f"{server}/dashboard")
     assert status == 200
     assert headers["Content-Type"].startswith("text/html")
-    for needle in ("发布后监控", "http-demo", "任务状态", "还没有任务", "当前没有等待人工审批的任务"):
+    for needle in (
+        "发布后监控",
+        "http-demo",
+        "任务状态",
+        "还没有任务",
+        "当前没有等待人工审批的任务",
+        "警告 / 严重",
+    ):
         assert needle in page, needle
 
     status, error = _request(f"{server}/metrics?format=jsonx")
@@ -540,6 +549,8 @@ def test_F_COMM_005_approval_backlog_flows_into_metrics_and_dashboard(approval_s
     assert backlog["status"] == "firing"
     assert backlog["severity"] == "warning"
     assert backlog["value"] == 1
+    assert backlog["warning_threshold"] == 1
+    assert backlog["critical_threshold"] == 5
 
     status, text, _headers = _request_text(f"{approval_server}/metrics?format=prometheus")
     assert status == 200
@@ -548,10 +559,20 @@ def test_F_COMM_005_approval_backlog_flows_into_metrics_and_dashboard(approval_s
     assert "platoon_supervisor_awaiting_human 1" in text
     assert "platoon_alerts_firing 1" in text
     assert 'platoon_alert_firing{alert="approval_backlog"} 1' in text
+    assert 'platoon_alert_warning_threshold{alert="approval_backlog"} 1' in text
+    assert 'platoon_alert_critical_threshold{alert="approval_backlog"} 5' in text
 
     status, page, _headers = _request_text(f"{approval_server}/dashboard")
     assert status == 200
-    for needle in ("approval-demo", "t2", "awaiting_human", "第三次仍不行", "approval_backlog"):
+    for needle in (
+        "approval-demo",
+        "t2",
+        "awaiting_human",
+        "第三次仍不行",
+        "approval_backlog",
+        "1 / 5",
+        "platoon takeover t2",
+    ):
         assert needle in page, needle
     assert backlog["summary"] in page
 

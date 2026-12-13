@@ -159,6 +159,29 @@ def test_F_CLI_011_approvals_lists_waiting_tasks(approval_server: str, tmp_path:
 
 
 @pytest.mark.feature("F-CLI-011")
+def test_F_CLI_011_approvals_human_output_lists_next_steps(approval_server: str, tmp_path: Path):
+    _submit_and_wait_for_approval(approval_server)
+
+    result = _run(
+        ["approvals", "--url", approval_server, "--token", TOKEN],
+        cwd=tmp_path,
+    )
+
+    assert result.returncode == 0, result.stderr
+    for needle in (
+        "等待人工审批的任务（1 个）",
+        "t2",
+        "连续打回",
+        "下一步",
+        "platoon takeover t2 continue",
+        "platoon takeover t2 deliver",
+        "platoon takeover t2 cancel",
+        "--as <成员>",
+    ):
+        assert needle in result.stdout, needle
+
+
+@pytest.mark.feature("F-CLI-011")
 def test_F_CLI_011_approvals_says_when_nothing_is_waiting(approval_server: str, tmp_path: Path):
     result = _run(
         ["approvals", "--url", approval_server, "--token", TOKEN],

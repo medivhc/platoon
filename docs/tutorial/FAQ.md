@@ -133,13 +133,13 @@ pm:
   - {action: accept}
 ```
 
-人类直接发起的任务不会经过 `delivered`，成功交付后直接 `succeeded`。
+人类或组织成员直接发起的任务不会经过 `delivered`，成功交付后直接 `succeeded`。
 
 ### Q9：人类能直接验收一个 `delivered` 任务吗？
 
-当前版本没有「人类验收已交付任务」的 CLI 命令。人类发起的任务本来就会在成功交付后直接完成；
-agent 发起的子任务由发起它的 agent 验收。只有进入 `awaiting_human` 的任务才能用 `takeover`
-由人工处理。
+当前版本没有「人类验收已交付任务」的 CLI 命令。人类或组织成员发起的任务本来就会在成功交付后
+直接完成；agent 发起的子任务由发起它的 agent 验收。只有进入 `awaiting_human` 的任务才能用
+`takeover` 由人工处理。人工 `deliver` 子任务后会通知发起方 agent，父任务不会停在 `running`。
 
 ### Q10：`accepted`、`running`、`delivered`、`succeeded` 到底差在哪？
 

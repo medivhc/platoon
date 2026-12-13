@@ -5,8 +5,9 @@
 
 当前基线：`main` 已正式发布 v1.2.0，并完成 P58 验收边界、P59 发布定稿与 P60 新用户走查；
 P61 完成发布后验收与基准刷新，P62 把热路径阈值断言接入默认测试，P63 完成发布清单与
-安装/升级/回滚脚本一致性核验，P64 补齐审批 HTTP 回归与发布后监控指标，全量测试
-`674 passed, 4 skipped`，MVP 功能点覆盖 `50/50`。
+安装/升级/回滚脚本一致性核验，P64 补齐审批 HTTP 回归与发布后监控指标，P65 完成 API
+全流程产品视角验收并修复录制污染、回放误报与成员任务终态问题，全量测试
+`678 passed, 4 skipped`，MVP 功能点覆盖 `50/50`。
 
 ## P46 · GA 打磨（`p46-ga-polish`）
 
@@ -497,3 +498,34 @@ CHANGELOG 记录。
 - 基准：3×5 刷新未发现可复现回归；`task-throughput` 约 3626 tasks/s，CLI 冷启动约 30.6ms。
 - 运维文档：新增 [`docs/OPS.md`](OPS.md)，基准对比见 [`docs/benchmarks.md`](benchmarks.md) 第 11 节。
 - 验收记录：[`docs/acceptance/p64-monitor-metrics.md`](acceptance/p64-monitor-metrics.md)。
+
+## P65 · API 全流程产品验收（`p65-acceptance`）
+
+**主题**：从产品使用者视角走查 `launch` / `submit` / `takeover` / `replay` / `compare`
+与 HTTP 渠道的完整旅程，按 P0–P2 记录真实阻塞点，并直接修复其中可稳定复现的 P1。
+
+### 目标清单
+
+- [x] 覆盖 Python API 与 HTTP API 的提交、交付、审批、成员、回放、对比与错误路径。
+- [x] 输出 P0–P2 分级问题清单，P2 至少给出修复建议。
+- [x] 修复失败人类操作污染录制、回放/对比忽略 `scheduler.panics`、成员任务停在
+      `delivered`、人工交付审批子任务后父任务停在 `running` 四个 P1。
+- [x] 新增回归：失败操作不落录制、回放 panic 报 `replay_diverged`、成员任务直接成功、
+      人工交付子任务唤醒父任务。
+- [x] 同步 README、用户指南、FAQ、DESIGN、CHANGELOG、ROADMAP 与验收记录。
+
+### 非目标
+
+- 不新增人类“验收已交付任务”的 API/HTTP 端点；成员任务通过“发起方是人类”语义直接完成。
+- 不重写回放/对比协议，不改变录制格式与任务状态机。
+- 不创建 tag、不直接修改 `main`。
+
+### 执行结果（2026-12-14）
+
+- 全量测试 `678 passed, 4 skipped`；新增 4 条 e2e 回归，调整 2 条既有成员/回放断言。
+- P1 修复：录制只写入真正生效的人类操作；回放与对比检查调度器 panic；成员发起任务
+  成功交付后直接 `succeeded`；人工 `takeover deliver` 子任务后通知发起方并允许幂等验收。
+- P2 已记录未修：Python 与 HTTP 的 takeover payload 校验不一致、`stop()` 后 `submit()`
+  抛 `InternalError`、公开 Python API 示例缺少模型协议说明、`export_recording` 路径错误
+  未包装、`load_recording` 返回普通 dict。
+- 验收记录：[`docs/acceptance/p65-acceptance.md`](acceptance/p65-acceptance.md)。

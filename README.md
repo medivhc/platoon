@@ -7,7 +7,7 @@
 > 以及请求限流、崩溃自动恢复、滚动升级与回滚工具；多成员组织提供 owner/admin/member 权限矩阵、
 > token 邀请与浏览器接受页、成员分页筛选、移除/角色变更与可查询审计日志。
 
-> 仓库按 spec-driven TDD 推进，当前 `674 passed, 4 skipped`，MVP 功能点覆盖 `50/50`。
+> 仓库按 spec-driven TDD 推进，当前 `678 passed, 4 skipped`，MVP 功能点覆盖 `50/50`。
 
 **第一次使用按这个顺序走：**
 
@@ -450,6 +450,7 @@ python scripts/rolling_upgrade.py status --root /srv/platoon --json  # 升级/�
 - [P62 新用户视角走查](docs/acceptance/p62-ux-walkthrough.md)：从空环境安装到首跑、验收、成员、审批、回放与 HTTP 的完整走查，按严重度记录 3 个 P2 / 3 个 P3
 - [P63 发布加固与守卫整合](docs/acceptance/p63-release-hardening.md)：P61 基线与 P62 阈值整合、阈值边界守卫与安装/升级/回滚脚本一致性核验
 - [P64 审批 HTTP 回归与发布后监控](docs/acceptance/p64-monitor-metrics.md)：审批接管错误语义回归、发布后监控指标文档与 3×5 基准刷新
+- [P65 API 全流程产品验收](docs/acceptance/p65-acceptance.md)：Python/HTTP API 全旅程走查，修复录制污染、回放误报、成员任务终态与审批子任务唤醒
 - [发布后监控指标](docs/OPS.md)：健康、审批积压、预算、任务失败与性能基线的采集方式、告警线与排查入口
 - [性能基准](docs/benchmarks.md)：启动/任务延迟、spec / 决策 / pipeline 分层基准与回归观察
 - [发布工程](docs/RELEASE.md)：版本校验、构建、一键安装、安装后 smoke 与一键验收

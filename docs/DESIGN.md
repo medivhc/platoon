@@ -317,7 +317,7 @@ Task:
 | --- | --- | --- | --- |
 | `accepted` | 执行方开始本轮 | `running` | 记录；agent 进入 active |
 | `running` | `deliver(success)`，issuer 是 agent | `delivered` | 保存 result（含工作区 diff）；通知 issuer `task_delivered`；本轮结束 |
-| `running` | `deliver(success)`，issuer 是 human | `succeeded` | 保存 result；不经过验收 |
+| `running` | `deliver(success)`，issuer 是 human 或组织成员 | `succeeded` | 保存 result；不经过验收 |
 | `running` | `deliver(failure)` | `failed` | `failure_reason = reason`；通知 issuer `task_failed`；本轮结束 |
 | `running` | 失联 | `failed` | `failure_reason = assignee_lost`；通知 issuer |
 | `running` | 预算耗尽 | `failed` | `failure_reason = budget_exhausted`；通知 issuer |
@@ -328,7 +328,7 @@ Task:
 | `delivered` | `reject`，`rejections+1 > max` | `degraded` → `awaiting_human` | `rejections += 1`；追加 reason；同一处理步骤内进入 `awaiting_human`；监督者转 `awaiting_human`；**不再**通知执行方重做 |
 | `delivered` | `accept` | `succeeded` | 保留 result |
 | `awaiting_human` | 人工 `continue` | `running` | 清空旧 result；给执行方发 `instruction(text)`；监督者重算 |
-| `awaiting_human` | 人工 `deliver` | `succeeded` | `result = payload`；监督者重算 |
+| `awaiting_human` | 人工 `deliver` | `succeeded` | `result = payload`；通知发起方 agent（若有）；监督者重算 |
 | `awaiting_human` | 人工 `cancel` | `cancelled` | 监督者重算 |
 | 终态 | `cancel` / 人工操作 | 终态 | 拒绝：`task_already_ended`，状态不变 |
 
@@ -461,7 +461,7 @@ Task:
 | `report` | 当前任务 `running/accepted` | 追加 progress，不改任务状态 | 内部错误码 |
 | `deliver` | 当前任务 `running`，actor 是 assignee | 见 6.2；工作区成功交付时加 `change` | 内部错误码 |
 | `reject` | 目标子任务为 `delivered`，actor 是 issuer | 见 6.2 | 内部错误码 |
-| `accept` | 目标子任务为 `delivered`，actor 是 issuer | 转 `succeeded` | 内部错误码 |
+| `accept` | 目标子任务为 `delivered`（或已由人工交付为 `succeeded`），actor 是 issuer | 转 `succeeded`；已是 `succeeded` 时幂等确认 | 内部错误码 |
 | `call_tool` | `tool` 在 actor 的 `tools` 中 | 见第 14 节 | `tool_not_allowed` / `outside_workspace` |
 | `read_kb` | key 存在 | 返回 `{"value","version","owner"}` | `kb_not_found` |
 | `write_kb` | actor 是 key 的 owner | 版本 +1；写入新值 | `kb_not_owner` / 缺失 key 见 Q-03 |

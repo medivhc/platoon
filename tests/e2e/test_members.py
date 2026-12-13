@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from tests.e2e.harness import expect_error
+from tests.e2e.harness import expect_error, turn
 
 pytestmark = pytest.mark.mvp
 
@@ -41,6 +41,17 @@ def test_F_MEMBER_001_b_tasks_record_the_submitting_member(launch, spec):
         lambda: org.submit("越权", "不应该发生", to="pm", actor="nobody"),
         "member_not_found",
     )
+
+
+@pytest.mark.feature("F-MEMBER-001")
+def test_F_MEMBER_001_d_member_tasks_complete_without_an_agent_acceptance(launch, spec, model):
+    """成员是人类发起方，成功交付后直接 succeeded，不会停在无人验收的 delivered。"""
+    model.script("pm", turn("deliver", status="success", artifact="member-1"))
+    org = launch(_with_members(spec))
+    own = org.submit("写代码", "能跑", to="pm", actor="carol")
+    done = org.wait_task(own, "succeeded")
+    assert done["issuer"] == "carol"
+    assert done["result"] == {"artifact": "member-1"}
 
 
 @pytest.mark.feature("F-MEMBER-001")

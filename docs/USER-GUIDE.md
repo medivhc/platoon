@@ -79,8 +79,8 @@ python tools/check_trace.py              # 可追溯性：每个 [MVP] 功能点
 在当前分支上的预期结果（与本指南编写时一致）：
 
 ```text
-674 passed, 4 skipped                   # 不设置 PLATOON_PENDING
-674 passed, 4 skipped                   # PLATOON_PENDING=xfail
+678 passed, 4 skipped                   # 不设置 PLATOON_PENDING
+678 passed, 4 skipped                   # PLATOON_PENDING=xfail
 功能点 84 个，其中 MVP 50 个；已有测试覆盖的 MVP：50/50
 ```
 
@@ -814,7 +814,7 @@ $ platoon errors --json          # 机器可读：{"version", "total", "errors":
 | --- | --- |
 | `accepted` | 已接受、尚未开始 |
 | `running` | 执行中 |
-| `delivered` | 已交付，等待发起方验收 |
+| `delivered` | 已交付，等待发起方 agent 验收（人类/成员发起的任务不会停在这里） |
 | `succeeded` | 验收通过 / 人类任务直接成功 |
 | `failed` | 失败（`failure_reason` 说明原因） |
 | `cancelled` | 已取消 |
@@ -843,7 +843,7 @@ Agent 的回合来自模型。当前可执行的动作：
 | --- | --- | --- |
 | `delegate` | `to, goal, acceptance` | 向**直接下级**创建子任务；越级返回 `not_direct_subordinate` |
 | `report` | `progress` | 追加一条进度 |
-| `deliver` | `status=success` + `artifact` 等，或 `status=failure` + `reason` | 成功则置 `delivered`（发起方是 human 时直接 `succeeded`）；失败置 `failed`；有工作区时结果带 `change` |
+| `deliver` | `status=success` + `artifact` 等，或 `status=failure` + `reason` | 成功则置 `delivered`（发起方是 human 或组织成员时直接 `succeeded`）；失败置 `failed`；有工作区时结果带 `change` |
 | `reject` | `reason` | 发起方打回已交付的任务，任务回到 `running`；超过上限转 `awaiting_human` |
 | `accept` | 无 | 发起方验收，置 `succeeded` |
 | `read_kb` | `key` | 读取共享知识并记录读取历史 |
@@ -1038,7 +1038,7 @@ python tools/check_trace.py      # 确认你引用的功能点 ID 真实存在
 ## 10. 当前能力边界
 
 下表是当前代码的真实状态（1.2.0 正式发布）。完整测试全绿：
-**674 passed / 4 skipped**（不设置 `PLATOON_PENDING` 也全绿，没有 xfailed；跳过项为 Windows 专用脚本用例与 API 已存在的自检）。
+**678 passed / 4 skipped**（不设置 `PLATOON_PENDING` 也全绿，没有 xfailed；跳过项为 Windows 专用脚本用例与 API 已存在的自检）。
 
 ### 已实现
 
@@ -1151,7 +1151,7 @@ A：运行 `platoon serve org.yaml --script turns.yaml --port 8080`，然后 `PO
 A：返回 `{state, reason, task, events}`。有任务打回超限时 `state` 为 `awaiting_human`，`task` 指出任务，`reason` 说明原因；`events` 记录 `agent_lost`、`agent_suspended`、`task_degraded`、`agent_crashed`、`agent_restarted`、`scheduler_panic` 等监督事件（崩溃/panic 事件带 `reason`）。`org.violations(agent)` 返回该 agent 的累计违规次数。
 
 **Q：人类下发的任务交付后，为什么不用 `accept` 就变成 `succeeded`？**
-A：`deliver` 成功时，如果发起方是 `human`，系统直接把任务置为 `succeeded`，因为没有"人类 agent"来发 `accept`。由 agent 发起的子任务则先进入 `delivered`，等待发起方 `accept` 或 `reject`。
+A：`deliver` 成功时，如果发起方是 `human` 或组织成员（成员名不在 agent 角色中），系统直接把任务置为 `succeeded`，因为没有对应的"人类 agent"来发 `accept`。由 agent 发起的子任务则先进入 `delivered`，等待发起方 `accept` 或 `reject`。如果人类在审批中直接 `takeover` 交付了子任务，系统会通知发起方 agent，父任务可以继续推进。
 
 **Q：任务能委派给同级或上级吗？**
 A：不能。只能委派给**直接下级**，否则 `action_result` 返回 `not_direct_subordinate`，且不会创建子任务。

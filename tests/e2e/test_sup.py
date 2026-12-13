@@ -139,6 +139,36 @@ def test_F_SUP_003_c_human_can_deliver_the_result_directly(launch, model):
 
 
 @pytest.mark.feature("F-SUP-003")
+def test_F_SUP_003_f_human_delivery_unblocks_the_parent_task(launch, model):
+    """人工交付审批中的子任务后，发起方 agent 应被唤醒并继续完成父任务。"""
+    model.script(
+        "pm",
+        turn("delegate", to="dev", goal="写代码", acceptance="能跑"),
+        turn("wait"),
+        REJECT,
+        turn("wait"),
+        REJECT,
+        turn("wait"),
+        REJECT,
+        turn("wait"),
+        turn("accept"),
+        turn("deliver", status="success", artifact="root-1"),
+    )
+    model.script("dev", deliver_ok(), deliver_ok(), deliver_ok())
+    org = launch()
+    root = org.submit("交付登录功能", "可以登录", to="pm")
+    child = org.wait_child(root, "dev")
+    org.wait_task(child["id"], "awaiting_human")
+
+    org.takeover(child["id"], "deliver", {"artifact": "human"})
+
+    done = org.wait_task(root, "succeeded")
+    assert done["result"] == {"artifact": "root-1"}
+    assert org.task(child["id"])["result"] == {"artifact": "human"}
+    assert not [event for event in org.supervisor()["events"] if event["kind"] == "scheduler_panic"]
+
+
+@pytest.mark.feature("F-SUP-003")
 def test_F_SUP_003_d_human_can_cancel(launch, model):
     org = launch()
     t = _rejected_three_times(org, model)

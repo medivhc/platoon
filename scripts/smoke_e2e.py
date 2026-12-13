@@ -155,6 +155,8 @@ def _run(
         if isinstance(stderr, bytes):
             stderr = stderr.decode(errors="replace")
         return subprocess.CompletedProcess(args, 124, stdout, f"{stderr}\ntimeout after {timeout}s")
+    except OSError as exc:
+        return subprocess.CompletedProcess(args, 127, "", f"{type(exc).__name__}: {exc}")
 
 
 def _json(result: subprocess.CompletedProcess[str]) -> dict[str, Any]:

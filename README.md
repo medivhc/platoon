@@ -7,7 +7,7 @@
 > 以及请求限流、崩溃自动恢复、滚动升级与回滚工具；多成员组织提供 owner/admin/member 权限矩阵、
 > token 邀请与浏览器接受页、成员分页筛选、移除/角色变更与可查询审计日志。
 
-> 仓库按 spec-driven TDD 推进，当前 `520 passed, 4 skipped`，MVP 功能点覆盖 `49/49`。
+> 仓库按 spec-driven TDD 推进，当前 `521 passed, 4 skipped`，MVP 功能点覆盖 `49/49`。
 
 **第一次使用按这个顺序走：**
 
@@ -256,7 +256,9 @@ platoon audit examples/demo/team-org.yaml --as alice --action member.role --json
 邀请 token 本身就是接受凭证；`--ttl` 控制有效期。成员状态保存在
 `<record-dir>/members.json`，权限矩阵、接受页、分页筛选与审计查询见
 [用户指南 6.4 组织角色与权限](docs/USER-GUIDE.md#64-组织角色与权限成员--邀请--审计)。
-任何操作都不能移除或降级最后一个 owner。
+任何操作都不能移除或降级最后一个 owner。完整邀请/成员流可用
+`python scripts/members_e2e.py --source` 重复验收，最近一次报告见
+[`docs/acceptance/p46-members-e2e.md`](docs/acceptance/p46-members-e2e.md)。
 
 ---
 
@@ -371,6 +373,7 @@ python scripts/rehearse_release.py --report /tmp/opencode/w80-release-drill.md
 python -m build                   # 生成 sdist 与 wheel
 python scripts/verify_release.py  # 全新 venv 安装 wheel 并跑通 run → replay
 python scripts/e2e_release.py     # 一键验收并更新 docs/acceptance/p11-release-e2e.md
+python scripts/members_e2e.py --source  # 成员流验收并更新 docs/acceptance/p46-members-e2e.md
 python scripts/rolling_upgrade.py status --root /srv/platoon --json  # 升级/回滚状态
 ```
 

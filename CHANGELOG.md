@@ -7,6 +7,14 @@
 
 ### 新增
 
+- 成员流端到端验收（P46）：新增 `scripts/members_e2e.py`，用真实 CLI 子进程与 HTTP 请求串起
+  “写组织 → 启动服务 → 签发邀请 → 浏览器接受页 `303` → 改角色/越权/最后 owner 审计 →
+  CLI/HTTP 分页筛选 → 已接受 `409` / 过期 `410` / 撤销 `409` / 未知 `404` → 停止并检查日志脱敏”。
+  脚本支持 `--source`（源码树快速运行）、`--install`（临时 venv 执行 `install.sh`）与
+  `--platoon`（复用已安装 CLI），`--json` 输出机器摘要，默认生成
+  [`docs/acceptance/p46-members-e2e.md`](docs/acceptance/p46-members-e2e.md)；新增
+  `tests/acceptance/test_members_e2e.py` 守住脚本与报告内容。目标清单与后续候选记录在
+  [`docs/ROADMAP.md`](docs/ROADMAP.md)。
 - 成员管理完整闭环（P45）：HTTP 渠道新增邀请接受页 `GET /invitations/<token>` 与
   `POST /invitations/<token>/accept`，浏览器可查看组织/角色/有效期并接受邀请，过期、已接受、
   已撤销分别返回 `410` / `409` / `409` 与下一步建议；`invite` / `invitations` 返回

@@ -28,6 +28,7 @@
 | 13 | CLI 回放发布与停止 | 安装后的 `platoon run` + `publish` / `stop` + 回放 | `test_cli_replay_publish_and_stop_journey` |
 | 14 | CLI 回放人工接管 | 安装后的 `platoon run` + 三次打回 + `takeover` + 回放 | `test_cli_replay_takeover_journey` |
 | 15 | 完整用户旅程：安装 → 创建组织 → 下发 → 审批/返工 → 回放 | `./install.sh` + 手写 org/turns + `platoon validate` + `run --submit --export` + `replay` | `test_install_create_org_submit_approve_and_replay` |
+| 16 | 成员流：邀请 → 接受页 → 角色/审计 → 分页筛选 → 过期/撤销 | `platoon serve` + `invite` + 浏览器接受页 `303` + `role`/`audit` + `members` + `revoke` | `test_members_e2e_covers_invitation_acceptance_audit_and_paging` |
 
 ## 运行
 
@@ -41,11 +42,12 @@ PLATOON_PENDING=xfail pytest tests/ -q   # CI 同款全量门槛
 
 ```bash
 python scripts/journey_e2e.py --report docs/acceptance/p27-user-journey.md
+python scripts/members_e2e.py --source --report docs/acceptance/p46-members-e2e.md
 ```
 
 ## 发布前检查
 
-- [ ] 十五条验收路径全部通过
+- [ ] 十六条验收路径全部通过
 - [ ] `README.md` 的「5 分钟快速上手」命令与 `scripts/` 实际行为一致
 - [ ] `examples/demo/run.json` 能被当前版本回放
 - [ ] `scripts/clean.sh` 不会误删源码、`.git` 或 `examples/`

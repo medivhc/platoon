@@ -171,3 +171,37 @@
 **Given** 缺少必填参数（例如 `platoon run` 未提供 `spec`）  
 **When** 执行命令  
 **Then** 退出码为 `2`，stderr 说明参数错误，并提示运行对应子命令的 `--help`。
+
+## F-CLI-010 错误码目录
+
+### F-CLI-010-a 人类可读目录
+
+**Given** 已安装或从源码运行的 CLI  
+**When** 执行 `platoon errors`  
+**Then** 退出码为 `0`，stdout 列出全部对外错误码及其分类、退出码、HTTP 状态码与一行说明，
+stderr 为空。
+
+### F-CLI-010-b 机器可读目录
+
+**Given** 同一套错误码  
+**When** 执行 `platoon errors --json`  
+**Then** stdout 是 `{"version", "total", "errors"}`，`errors` 每项包含
+`code` / `category` / `exit_code` / `http_status` / `scope` / `summary`，顺序与人类可读目录一致。
+
+### F-CLI-010-c 按分类筛选
+
+**Given** 错误码目录里包含成员类错误  
+**When** 执行 `platoon errors --category member`  
+**Then** 只输出 `category` 为 `member` 的错误码，且与 `--json` 过滤结果一致。
+
+### F-CLI-010-d 未知分类
+
+**Given** 一个不存在的分类  
+**When** 执行 `platoon errors --category nope`  
+**Then** 退出码为 `2`，stderr 说明参数错误并提示 `platoon errors --help`，不打印 traceback。
+
+### F-CLI-010-e 目录、退出码与文档一致
+
+**Given** 用户指南中的错误码目录表  
+**When** 对照 `platoon errors --json`  
+**Then** 两张表的错误码集合、分类、退出码与 HTTP 状态码完全一致；每个错误码都有修复提示。

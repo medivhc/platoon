@@ -2,7 +2,7 @@
 
 本指南面向第一次使用 Platoon 的开发者，说明如何安装、启动、下发任务、定义组织，以及当前版本实际能做什么、还不能做什么。只想先跑起来，直接看[5 分钟快速上手](QUICKSTART.md)；想按步骤学习，看[新手教程](tutorial/README.md)。
 
-> 重要：本文只描述**当前代码的真实行为**。MVP 的 49 个功能点已全部实现并有测试覆盖，其中 CLI 的 9 个功能点（F-CLI-001 ～ F-CLI-009）把校验、运行、查询、人工操作、录制与回放固定为稳定命令契约；阶段二补齐了 CLI 回放、回放一致性校验和运行期错误恢复；阶段三补上回放对比（`platoon compare`）；阶段四补上发布脚本、示例回放与用户视角验收；1.0 统一版本与发布元数据，提供一键安装、安装后 smoke、CHANGELOG、release notes、版本一致性检查、sdist/wheel 构建、干净环境安装验证与一键端到端验收；W18 发布后迭代补充 HTTP / webhook 渠道、预算用量明细与真实干净环境安装证据。流程见[发布工程](RELEASE.md)。真实模型适配器、Zenoh 通信层等面向完整产品的能力列在[第 10 节](#10-当前能力边界)。
+> 重要：本文只描述**当前代码的真实行为**。MVP 的 50 个功能点已全部实现并有测试覆盖，其中 CLI 的 10 个功能点（F-CLI-001 ～ F-CLI-010）把校验、运行、查询、人工操作、录制与回放、错误码目录固定为稳定命令契约；阶段二补齐了 CLI 回放、回放一致性校验和运行期错误恢复；阶段三补上回放对比（`platoon compare`）；阶段四补上发布脚本、示例回放与用户视角验收；1.0 统一版本与发布元数据，提供一键安装、安装后 smoke、CHANGELOG、release notes、版本一致性检查、sdist/wheel 构建、干净环境安装验证与一键端到端验收；W18 发布后迭代补充 HTTP / webhook 渠道、预算用量明细与真实干净环境安装证据。流程见[发布工程](RELEASE.md)。真实模型适配器、Zenoh 通信层等面向完整产品的能力列在[第 10 节](#10-当前能力边界)。
 
 ---
 
@@ -79,9 +79,9 @@ python tools/check_trace.py              # 可追溯性：每个 [MVP] 功能点
 在当前分支上的预期结果（与本指南编写时一致）：
 
 ```text
-573 passed, 4 skipped                   # 不设置 PLATOON_PENDING
-573 passed, 4 skipped                   # PLATOON_PENDING=xfail
-功能点 83 个，其中 MVP 49 个；已有测试覆盖的 MVP：49/49
+570 passed, 4 skipped                   # 不设置 PLATOON_PENDING
+570 passed, 4 skipped                   # PLATOON_PENDING=xfail
+功能点 84 个，其中 MVP 50 个；已有测试覆盖的 MVP：50/50
 ```
 
 > 所有 MVP 功能点均已实现，当前没有 xfailed 用例。`PLATOON_PENDING=xfail` 仍保留：将来新增功能、先写失败用例时，它会把 `NotImplementedError` 记为 xfail，其它失败照常让流水线变红。
@@ -304,16 +304,21 @@ platoon role org.yaml bob admin --as alice --record-dir recordings --json
 platoon remove org.yaml carol --as bob --record-dir recordings --json
 platoon audit org.yaml --as alice --action member.invite --outcome ok --limit 10 --json
 platoon permissions org.yaml --json
+
+# 查询稳定错误码目录（--category 过滤分类，--json 机器可读）
+platoon errors
+platoon errors --category member --json
 ```
 
 > 成员角色、邀请/接受/撤销、改角色、越权错误码与审计查询的完整示例，见
 > [6.4 组织角色与权限](#64-组织角色与权限成员--邀请--审计)。
 
-- CLI 命令与输出对应 `FEATURES.md` 第 15 节的 F-CLI-001 ～ F-CLI-009；场景见
+- CLI 命令与输出对应 `FEATURES.md` 第 15 节的 F-CLI-001 ～ F-CLI-010；场景见
   [`specs/cli-scenarios.md`](specs/cli-scenarios.md)。
-- `platoon --help` 按“组织与任务 / 录制与回放 / 渠道”分组，并给出常用示例与退出码表；每个
+- `platoon --help` 按“组织与任务 / 录制与回放 / 渠道 / 契约”分组，并给出常用示例与退出码表；每个
   子命令的 `--help` 末尾也有可直接运行的示例。出错时 stderr 先给出稳定错误码与原因，再给出
-  一行 `提示：...` 修复建议，例如非法声明会建议先运行 `platoon validate`。
+  一行 `提示：...` 修复建议，例如非法声明会建议先运行 `platoon validate`。错误码的分类、退出码与
+  HTTP 状态码可用 `platoon errors` 查询，完整表格见 [6.6](#66-错误码目录)。
 - `--script`：给 `scripted` 角色预排回合的 YAML/JSON，格式是 `角色名: [回合, ...]`；不提供时所有角色保持 `wait`。
 - `--submit` 需要配合 `--to`；参数错误会在启动组织之前失败，不会留下录制目录或工作副本。
 - `--wait` 是等待秒数（默认 5 秒），`--wait-state` 可重复指定要等待的状态。等待超时且任务正在
@@ -712,9 +717,66 @@ invalid_org_spec: 无法读取组织声明：[Errno 2] No such file or directory
 
 `serve` 创建服务时任何异常都会先停止已启动的组织，再输出一行错误与建议；不会留下后台线程或未清理的运行时。
 
-维护约定：新增错误码时必须同时在 `src/platoon/cli.py` 的 `_ERROR_HINTS` 中给出可执行建议；
+维护约定：新增错误码时必须同时在 `src/platoon/cli_common.py` 的 `_ERROR_HINTS` 中给出可执行建议，
+并在 `src/platoon/errors.py` 的错误码目录里登记分类、退出码与 HTTP 状态码；
 `tests/cli/test_cli_error_hints.py` 会检查所有契约错误码都有提示，并覆盖每个错误码的触发路径；
+`tests/cli/test_cli_error_catalog.py` 会检查目录、CLI/HTTP 映射与本节表格三方一致；
 `tests/cli/test_cli_error_journey.py` 从用户视角覆盖缺参数、非法数值、文件/脚本与网络失败。
+
+### 6.6 错误码目录
+
+`platoon errors` 用一张稳定的目录回答“这个错误码该返回几号退出码、HTTP 渠道用什么状态码”：
+
+```bash
+$ platoon errors                 # 人类可读目录，按分类分组
+$ platoon errors --category member
+$ platoon errors --json          # 机器可读：{"version", "total", "errors": [...]}
+```
+
+`--json` 的每一项固定包含 `code` / `category` / `exit_code` / `http_status` / `scope` / `summary`
+六个字段；`http_status` 为 `null` 表示该错误码不经过 HTTP 渠道，`scope` 为 `cli` 表示 CLI 进程自身
+产生的稳定输出（超时、中断、本地错误），其余为库抛出的契约错误码。未知分类按参数错误处理，退出码为
+`2`，提示指向 `platoon errors --help`。
+
+| 错误码 | 分类 | 退出码 | HTTP 状态 |
+| --- | --- | --- | --- |
+| `invalid_org_spec` | `spec` | 2 | - |
+| `model_unavailable` | `model` | 2 | - |
+| `invalid_state` | `task` | 2 | - |
+| `not_direct_subordinate` | `task` | 2 | - |
+| `rate_limited` | `task` | 2 | 429 |
+| `task_already_ended` | `task` | 2 | - |
+| `unknown_agent` | `task` | 2 | 400 |
+| `unknown_task` | `task` | 2 | 404 |
+| `kb_not_found` | `knowledge` | 2 | - |
+| `kb_not_owner` | `knowledge` | 2 | - |
+| `file_not_found` | `tool` | 1 | - |
+| `outside_workspace` | `tool` | 2 | - |
+| `tool_not_allowed` | `tool` | 2 | - |
+| `workspace_not_configured` | `tool` | 2 | - |
+| `invalid_recording` | `recording` | 2 | - |
+| `replay_diverged` | `recording` | 2 | - |
+| `invalid_request` | `channel` | 2 | 400 |
+| `not_found` | `channel` | 2 | 404 |
+| `unauthorized` | `channel` | 2 | 401 |
+| `invalid_member` | `member` | 2 | 400 |
+| `invalid_membership` | `member` | 2 | 400 |
+| `invalid_role` | `member` | 2 | 400 |
+| `invitation_exists` | `member` | 2 | 409 |
+| `invitation_expired` | `member` | 2 | 410 |
+| `invitation_not_found` | `member` | 2 | 404 |
+| `invitation_not_pending` | `member` | 2 | 409 |
+| `last_owner` | `member` | 2 | 409 |
+| `member_exists` | `member` | 2 | 409 |
+| `member_not_found` | `member` | 2 | 404 |
+| `permission_denied` | `member` | 2 | 403 |
+| `cli_error` | `cli` | 1 | - |
+| `interrupted` | `cli` | 130 | - |
+| `timeout` | `cli` | 3 | - |
+
+分类含义：`spec` 组织声明、`model` 模型、`task` 任务与限流、`knowledge` 共享知识、`tool` 工具与工作区、
+`recording` 录制与回放、`channel` HTTP 渠道、`member` 成员/邀请/审计、`cli` CLI 进程自身。
+触发场景与修复建议见 6.5；动作层错误码出现在 `action_result.error` 与录制里，命令层错误码出现在 stderr。
 
 ---
 
@@ -809,7 +871,8 @@ Agent 的回合来自模型。当前可执行的动作：
 | `replay_diverged` | 回放结果与录制不一致（任务状态或人类操作位置分叉）；`compare` 的候选运行超时或异常也用它报告 |
 | `rate_limited` | `submit` / `cancel` / `takeover` / `publish` 超过组织声明的 `rate_limit` 阈值，请求未生效 |
 
-CLI 命令层错误、对应的 `提示：...` 与排查建议见 [6.5 CLI 错误提示与排查](#65-cli-错误提示与排查)。
+CLI 命令层错误、对应的 `提示：...` 与排查建议见 [6.5 CLI 错误提示与排查](#65-cli-错误提示与排查)；
+每个错误码的分类、退出码与 HTTP 状态码见 [6.6 错误码目录](#66-错误码目录)。
 
 ### 7.5 失败原因常量
 
@@ -937,7 +1000,7 @@ python tools/check_trace.py      # 确认你引用的功能点 ID 真实存在
 ## 10. 当前能力边界
 
 下表是当前代码的真实状态（1.1.0 发布包）。完整测试全绿：
-**573 passed / 4 skipped**（不设置 `PLATOON_PENDING` 也全绿，没有 xfailed；跳过项为 Windows 专用脚本用例与 API 已存在的自检）。
+**570 passed / 4 skipped**（不设置 `PLATOON_PENDING` 也全绿，没有 xfailed；跳过项为 Windows 专用脚本用例与 API 已存在的自检）。
 
 ### 已实现
 
@@ -984,7 +1047,7 @@ python tools/check_trace.py      # 确认你引用的功能点 ID 真实存在
 - 具体真实模型服务的适配器：`LLMProvider` 接口与决策循环已就绪，但仓库内不绑定某家云服务；
   需要按负责人选定的模型服务实现 `check()` / `complete()`（含密钥管理），见阶段 5 的 W-50。
 - Zenoh 通信层替换：当前仍是进程内实现，替换前后 e2e 必须全绿（W-52）。
-- CLI 的模板生成、对话式建组织等更高级交互；现有 CLI 行为已收口为 F-CLI-001 ～ F-CLI-009（W-53），
+- CLI 的模板生成、对话式建组织等更高级交互；现有 CLI 行为已收口为 F-CLI-001 ～ F-CLI-010（W-53、P33），
   新增 CLI 功能点仍需先改 `FEATURES.md` 确认。
 - V2 / 后续功能点：部门广播与摘要汇总（F-COMM-002/003）、模型档位（F-AGENT-002）、
   组织进化、自动回归门禁与模型分配等。回放对比（F-REC-003）已由阶段三实现；

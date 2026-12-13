@@ -1,10 +1,20 @@
 """错误类型、契约错误码与状态常量。
 
 实现侧在这里维护与 ``tests/e2e/harness`` 一致的字面量，避免 ``src`` 反向依赖测试。
-具体的抛出与转换逻辑由后续工作项实现。
+错误码目录是 CLI 退出码、HTTP 状态码与用户指南的统一来源。
 """
 
 from __future__ import annotations
+
+from dataclasses import dataclass
+
+# ---- 退出码 -------------------------------------------------------------
+# CLI 对外承诺的稳定退出码；错误码目录据此给出每个错误码的退出码。
+EXIT_OK = 0
+EXIT_LOCAL_ERROR = 1
+EXIT_CONTRACT_ERROR = 2
+EXIT_TIMEOUT = 3
+EXIT_INTERRUPTED = 130
 
 
 class PlatoonError(Exception):
@@ -51,7 +61,7 @@ ERR_INVALID_REQUEST = "invalid_request"
 ERR_UNAUTHORIZED = "unauthorized"
 ERR_NOT_FOUND = "not_found"
 
-# 设计第 19 节建议的内部扩展错误码。
+# 设计第 19 节建议的扩展错误码；它们同样对外可见，必须出现在错误码目录里。
 ERR_INVALID_STATE = "invalid_state"
 ERR_WORKSPACE_NOT_CONFIGURED = "workspace_not_configured"
 ERR_FILE_NOT_FOUND = "file_not_found"
@@ -71,32 +81,104 @@ ERR_INVITATION_NOT_PENDING = "invitation_not_pending"
 ERR_INVITATION_EXPIRED = "invitation_expired"
 ERR_INVALID_MEMBERSHIP = "invalid_membership"
 
-CONTRACT_ERROR_CODES = frozenset(
-    {
-        ERR_INVALID_ORG_SPEC,
-        ERR_MODEL_UNAVAILABLE,
-        ERR_NOT_DIRECT_SUBORDINATE,
-        ERR_KB_NOT_FOUND,
-        ERR_KB_NOT_OWNER,
-        ERR_TOOL_NOT_ALLOWED,
-        ERR_TASK_ALREADY_ENDED,
-        ERR_OUTSIDE_WORKSPACE,
-        ERR_INVALID_RECORDING,
-        ERR_REPLAY_DIVERGED,
-        ERR_RATE_LIMITED,
-        ERR_PERMISSION_DENIED,
-        ERR_MEMBER_NOT_FOUND,
-        ERR_MEMBER_EXISTS,
-        ERR_INVALID_MEMBER,
-        ERR_INVALID_ROLE,
-        ERR_LAST_OWNER,
-        ERR_INVITATION_NOT_FOUND,
-        ERR_INVITATION_EXISTS,
-        ERR_INVITATION_NOT_PENDING,
-        ERR_INVITATION_EXPIRED,
-        ERR_INVALID_MEMBERSHIP,
-    }
+
+@dataclass(frozen=True)
+class ErrorSpec:
+    """一个对外错误码的稳定元数据。
+
+    ``scope`` 为 ``contract`` 表示错误码由 ``PlatoonError`` 抛出；``cli`` 表示
+    CLI 进程自身的稳定输出（超时、中断、本地错误）。
+    """
+
+    code: str
+    category: str
+    summary: str
+    exit_code: int = EXIT_CONTRACT_ERROR
+    http_status: int | None = None
+    scope: str = "contract"
+
+    def as_dict(self) -> dict[str, object]:
+        """返回稳定的机器可读字段，供 ``platoon errors --json`` 使用。"""
+        return {
+            "code": self.code,
+            "category": self.category,
+            "exit_code": self.exit_code,
+            "http_status": self.http_status,
+            "scope": self.scope,
+            "summary": self.summary,
+        }
+
+
+# 分类顺序即 ``platoon errors`` 的稳定输出顺序。
+ERROR_CATEGORIES = (
+    "spec",
+    "model",
+    "task",
+    "knowledge",
+    "tool",
+    "recording",
+    "channel",
+    "member",
+    "cli",
 )
+
+# 对外错误码目录（F-CLI-010）：新增错误码必须同时更新这里与用户指南 6.6。
+ERROR_CATALOG: tuple[ErrorSpec, ...] = (
+    ErrorSpec("invalid_org_spec", "spec", "组织声明字段缺失、类型错误或角色引用非法"),
+    ErrorSpec("model_unavailable", "model", "非 scripted 模型缺少 provider，或运行期模型调用失败"),
+    ErrorSpec("invalid_state", "task", "当前任务状态不允许该操作"),
+    ErrorSpec("not_direct_subordinate", "task", "委派对象不是直接下级"),
+    ErrorSpec("rate_limited", "task", "外部请求超过组织声明的限流阈值", http_status=429),
+    ErrorSpec("task_already_ended", "task", "任务已进入终态，不能再操作"),
+    ErrorSpec("unknown_agent", "task", "角色未在组织声明中定义", http_status=400),
+    ErrorSpec("unknown_task", "task", "任务 ID 不存在", http_status=404),
+    ErrorSpec("kb_not_found", "knowledge", "共享知识键不存在"),
+    ErrorSpec("kb_not_owner", "knowledge", "非 owner 尝试写入共享知识"),
+    ErrorSpec("file_not_found", "tool", "工具要读取的文件不存在", exit_code=EXIT_LOCAL_ERROR),
+    ErrorSpec("outside_workspace", "tool", "工具路径越出工作区"),
+    ErrorSpec("tool_not_allowed", "tool", "agent 调用了未授权工具"),
+    ErrorSpec("workspace_not_configured", "tool", "未配置工作区就调用文件工具"),
+    ErrorSpec("invalid_recording", "recording", "录制结构非法或版本不支持"),
+    ErrorSpec("replay_diverged", "recording", "回放结果与录制不一致"),
+    ErrorSpec("invalid_request", "channel", "HTTP 请求格式或字段非法", http_status=400),
+    ErrorSpec("not_found", "channel", "HTTP 路由不存在", http_status=404),
+    ErrorSpec("unauthorized", "channel", "缺少或无效的访问令牌", http_status=401),
+    ErrorSpec("invalid_member", "member", "成员名非法或组织缺少 owner", http_status=400),
+    ErrorSpec("invalid_membership", "member", "成员状态文件损坏或字段非法", http_status=400),
+    ErrorSpec("invalid_role", "member", "成员角色不是 owner/admin/member", http_status=400),
+    ErrorSpec("invitation_exists", "member", "该成员已有待接受邀请", http_status=409),
+    ErrorSpec("invitation_expired", "member", "邀请已超过有效期", http_status=410),
+    ErrorSpec("invitation_not_found", "member", "邀请 token 不存在", http_status=404),
+    ErrorSpec("invitation_not_pending", "member", "邀请已被接受、撤销或过期", http_status=409),
+    ErrorSpec("last_owner", "member", "操作会导致组织失去最后一个 owner", http_status=409),
+    ErrorSpec("member_exists", "member", "成员已存在", http_status=409),
+    ErrorSpec("member_not_found", "member", "成员不存在", http_status=404),
+    ErrorSpec("permission_denied", "member", "当前成员权限不足", http_status=403),
+    ErrorSpec(
+        "cli_error", "cli", "CLI 本地/IO/参数错误（非契约错误）", exit_code=EXIT_LOCAL_ERROR, scope="cli"
+    ),
+    ErrorSpec("interrupted", "cli", "用户中断（Ctrl-C 或 SIGTERM）", exit_code=EXIT_INTERRUPTED, scope="cli"),
+    ErrorSpec("timeout", "cli", "等待任务状态超时", exit_code=EXIT_TIMEOUT, scope="cli"),
+)
+
+ERROR_SPECS = {spec.code: spec for spec in ERROR_CATALOG}
+
+# 由目录派生，避免新增错误码时漏登记。``cli`` 作用域是 CLI 输出，不是异常码。
+CONTRACT_ERROR_CODES = frozenset(spec.code for spec in ERROR_CATALOG if spec.scope == "contract")
+CLI_ERROR_CODES = frozenset(spec.code for spec in ERROR_CATALOG if spec.scope == "cli")
+
+
+def exit_code_for(code: str, default: int = EXIT_CONTRACT_ERROR) -> int:
+    """返回错误码对应的 CLI 退出码；未知错误码按契约错误处理。"""
+    spec = ERROR_SPECS.get(code)
+    return default if spec is None else spec.exit_code
+
+
+def http_status_for(code: str) -> int | None:
+    """返回错误码在 HTTP 渠道使用的状态码；不适用时返回 ``None``。"""
+    spec = ERROR_SPECS.get(code)
+    return None if spec is None else spec.http_status
+
 
 # ---- 任务失败/取消原因 ---------------------------------------------------
 REASON_BUDGET_EXHAUSTED = "budget_exhausted"

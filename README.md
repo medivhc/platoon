@@ -2,12 +2,12 @@
 
 把 L4 智驾中间件的工程方法引入多 agent 协作，让一群 agent 像一家靠谱的公司一样工作：分工明确、协作灵活、越做越好，出了问题有人兜底。
 
-> 状态：**1.1.0 已发布**。当前分支 MVP 49 个功能点全部实现；CLI 提供校验、运行、录制、确定性回放与回放对比；
+> 状态：**1.1.0 已发布**。当前分支 MVP 50 个功能点全部实现；CLI 提供校验、运行、录制、确定性回放、回放对比与错误码目录；
 > 发布包包含一键安装、安装后 smoke、单命令脚本、示例回放、版本一致性检查与干净环境安装验证，
 > 以及请求限流、崩溃自动恢复、滚动升级与回滚工具；多成员组织提供 owner/admin/member 权限矩阵、
 > token 邀请与浏览器接受页、成员分页筛选、移除/角色变更与可查询审计日志。
 
-> 仓库按 spec-driven TDD 推进，当前 `573 passed, 4 skipped`，MVP 功能点覆盖 `49/49`。
+> 仓库按 spec-driven TDD 推进，当前 `570 passed, 4 skipped`，MVP 功能点覆盖 `50/50`。
 
 **第一次使用按这个顺序走：**
 
@@ -307,6 +307,9 @@ platoon remove examples/demo/team-org.yaml dave --as alice --record-dir recordin
 platoon role examples/demo/team-org.yaml dave admin --as alice --record-dir recordings
 platoon audit examples/demo/team-org.yaml --as alice --action member.invite --outcome denied
 platoon permissions examples/demo/team-org.yaml --json
+
+# 契约
+platoon errors --category member
 ```
 
 | 子命令 | 用途 | 关键参数 |
@@ -325,6 +328,7 @@ platoon permissions examples/demo/team-org.yaml --json
 | `role` | 修改成员角色 | `NAME`、`ROLE`、`--as` |
 | `audit` | 查询审计日志 | `--action`、`--actor`、`--outcome`、`--limit` |
 | `permissions` | 显示角色权限矩阵 | `--as`、`--json` |
+| `errors` | 列出稳定错误码与退出码 | `--category`、`--json` |
 
 常用全局参数：`--version` 查看版本，`--help` 查看分组帮助；每个子命令的 `--help` 都有独立示例。
 
@@ -353,6 +357,7 @@ CLI 错误固定为两行：`<错误码>: <原因>` 和 `提示：<下一步动�
 | `invalid_recording` / `replay_diverged` | 用导出时的同版本与配置回放；改过声明/脚本就重新 `--export` |
 | `timeout` | 增大 `--wait`，或用 `--wait-state` 等待更早状态 |
 | `permission_denied` / `last_owner` | 换 owner/admin 身份，或运行 `platoon permissions` 查看矩阵 |
+| 不确定错误码的退出码或 HTTP 状态 | 运行 `platoon errors`（或 `--json`）查询稳定目录 |
 | `serve` 端口占用 | 换 `--port`，或用 `--port 0` 让系统分配空闲端口 |
 | `--script` YAML 解析失败 | 按提示检查行/列附近的缩进、冒号和括号 |
 | 测试/追溯失败 | `pytest`、`python tools/check_trace.py`、`python tools/check_version.py` |
@@ -366,7 +371,9 @@ platoon run org.yaml --json 2>error.log   # 3. 保留 stderr 的错误码与提�
 ```
 
 完整错误码到提示的映射见 [用户指南 6.5 CLI 错误提示与排查](docs/USER-GUIDE.md#65-cli-错误提示与排查)，
-以及 [5 分钟快速上手](docs/QUICKSTART.md) 的错误路径与检查清单。
+错误码分类、退出码与 HTTP 状态码见
+[用户指南 6.6 错误码目录](docs/USER-GUIDE.md#66-错误码目录)，以及
+[5 分钟快速上手](docs/QUICKSTART.md) 的错误路径与检查清单。
 
 ---
 

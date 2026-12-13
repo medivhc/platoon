@@ -20,8 +20,8 @@ from urllib.request import Request, urlopen
 
 import pytest
 
-REPO = Path(__file__).resolve().parents[2]
-SRC = REPO / "src"
+from tests.support import src_env
+
 TOKEN = "w18-secret"
 
 SPEC = """\
@@ -146,9 +146,7 @@ def _serve(tmp_path: Path, spec_text: str, script_text: str):
     spec.write_text(spec_text, encoding="utf-8")
     script.write_text(script_text, encoding="utf-8")
 
-    env = os.environ.copy()
-    existing = env.get("PYTHONPATH")
-    env["PYTHONPATH"] = str(SRC) + (os.pathsep + existing if existing else "")
+    env = src_env()
     proc = subprocess.Popen(
         [
             sys.executable,

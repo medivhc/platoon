@@ -7,9 +7,8 @@
 P61 完成发布后验收与基准刷新，P62 把热路径阈值断言接入默认测试，P63 完成发布清单与
 安装/升级/回滚脚本一致性核验，P64 补齐审批 HTTP 回归与发布后监控指标，P65 完成 API
 全流程产品视角验收，P66 完成 CLI+API 成员到审批、回放的全链路走查并修复审批取消死锁，
-P67 补齐顶层远程审批 CLI，P68 收口审批 / 回放边界并整理发布文档，
-P69 在真实安装产物上回归 CLI 完整旅程并收敛 P65-05 / P65-06，
-全量测试 `731 passed, 4 skipped`，MVP 功能点覆盖 `51/51`。
+P64-par-docs 完成新用户上手路径与文档一致性复走，
+全量测试 `726 passed, 4 skipped`，MVP 功能点覆盖 `51/51`。
 
 ## P46 · GA 打磨（`p46-ga-polish`）
 
@@ -635,12 +634,12 @@ README、QUICKSTART 与五篇新手教程，修正合并后重新出现的帮助
 
 ### 执行结果（2026-12-14）
 
-- 全量测试 `719 passed, 4 skipped`；新增 5 条文档检查单元测试，CLI UX 用例同时守住
+- 全量测试 `726 passed, 4 skipped`；新增 5 条文档检查单元测试，CLI UX 用例同时守住
   “远程审批”与“成员管理”分组。
 - P2 修复：恢复 `platoon --help` 的“远程审批”分组；教程第 4 篇远程审批示例改为显式令牌、
   先经 `POST /tasks` 提交任务，再 `approvals` / `takeover`。
 - P2/P3 修复：README、用户指南、QUICKSTART、FAQ 与教程索引补齐顶层远程审批入口和令牌作用域
-  说明；测试计数与 MVP 覆盖更新为 `719 passed, 4 skipped`、`51/51`。
+  说明；测试计数与 MVP 覆盖更新为 `726 passed, 4 skipped`、`51/51`。
 - 工具加强：`check_docs.py` 现在校验帮助分组完整性、用户文档中的 `platoon <命令>` 引用、
   教程索引、README / 用户指南 / 路线图 / CHANGELOG 的当前基线计数，以及全部用户文档的相对链接。
 - 验收记录：[`docs/acceptance/p65-par-ux.md`](acceptance/p65-par-ux.md)。

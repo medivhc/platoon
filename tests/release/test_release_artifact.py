@@ -5,34 +5,20 @@ from __future__ import annotations
 import hashlib
 import io
 import json
-import os
 import subprocess
-import sys
 import tarfile
 from pathlib import Path
 
 import pytest
 
-REPO = Path(__file__).resolve().parents[2]
+from tests.support import REPO, run_python
+
 SCRIPT = REPO / "scripts" / "verify_artifact.py"
 VERSION = "1.2.0"
 
 
 def _run(*args: str, timeout: int = 60) -> subprocess.CompletedProcess[str]:
-    env = os.environ.copy()
-    pythonpath = [str(REPO / "src"), str(REPO)]
-    if env.get("PYTHONPATH"):
-        pythonpath.append(env["PYTHONPATH"])
-    env["PYTHONPATH"] = os.pathsep.join(pythonpath)
-    return subprocess.run(
-        [sys.executable, str(SCRIPT), *args],
-        cwd=REPO,
-        env=env,
-        text=True,
-        capture_output=True,
-        timeout=timeout,
-        check=False,
-    )
+    return run_python(SCRIPT, args, timeout=timeout)
 
 
 def _sdist(

@@ -22,8 +22,9 @@ from urllib.request import Request, urlopen
 
 import pytest
 
-REPO = Path(__file__).resolve().parents[2]
-SRC = REPO / "src"
+from tests.support import run_cli as _run
+from tests.support import src_env
+
 TOKEN = "p67-secret"
 
 SPEC = """\
@@ -58,25 +59,6 @@ dev:
 """
 
 pytestmark = pytest.mark.mvp
-
-
-def _run(
-    args: list[str], *, cwd: Path, env_extra: dict[str, str] | None = None
-) -> subprocess.CompletedProcess[str]:
-    env = os.environ.copy()
-    existing = env.get("PYTHONPATH")
-    env["PYTHONPATH"] = str(SRC) + (os.pathsep + existing if existing else "")
-    if env_extra:
-        env.update(env_extra)
-    return subprocess.run(
-        [sys.executable, "-m", "platoon", *args],
-        cwd=cwd,
-        env=env,
-        text=True,
-        capture_output=True,
-        timeout=120,
-        check=False,
-    )
 
 
 def _request(
@@ -114,9 +96,7 @@ def _serve(tmp_path: Path):
     spec.write_text(SPEC, encoding="utf-8")
     script.write_text(SCRIPT, encoding="utf-8")
 
-    env = os.environ.copy()
-    existing = env.get("PYTHONPATH")
-    env["PYTHONPATH"] = str(SRC) + (os.pathsep + existing if existing else "")
+    env = src_env()
     proc = subprocess.Popen(
         [
             sys.executable,

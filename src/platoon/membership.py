@@ -348,13 +348,17 @@ class MemberRegistry:
         if status is not None and status not in _INVITATION_STATUSES:
             raise PlatoonError(ERR_INVALID_REQUEST, reason=f"未知邀请状态：{status}")
         with self._read():
-            invitations = [
-                invitation
-                for invitation in self._invitations
-                if status is None or invitation.status == status
-            ]
-            invitations.sort(key=lambda invitation: (invitation.created_at, invitation.token))
-            return [invitation.to_dict() for invitation in invitations]
+            invitations: list[dict[str, Any]] = []
+            for invitation in self._invitations:
+                # pending 邀请过期后无需等到 accept 才可见；查询返回有效状态，
+                # 真正落盘为 expired 仍由 accept 完成。
+                effective = self._effective_invitation_status_locked(invitation)
+                if status is None or effective == status:
+                    item = invitation.to_dict()
+                    item["status"] = effective
+                    invitations.append(item)
+            invitations.sort(key=lambda item: (item["created_at"], item["token"]))
+            return invitations
 
     def audit_log(
         self,
@@ -762,6 +766,11 @@ class MemberRegistry:
             if invitation.token == token:
                 return invitation
         return None
+
+    def _effective_invitation_status_locked(self, invitation: Invitation) -> str:
+        if invitation.status == "pending" and self._is_expired_locked(invitation):
+            return "expired"
+        return invitation.status
 
     def _is_expired_locked(self, invitation: Invitation) -> bool:
         if invitation.expires_at is None:

@@ -16,6 +16,7 @@ import json
 import logging
 import re
 import threading
+import time
 from collections.abc import Callable
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -39,7 +40,7 @@ LOGGER = logging.getLogger("platoon.httpapi")
 
 _MAX_BODY_BYTES = 1 << 20  # 1 MiB
 _POST_ROUTES = {"/tasks", "/webhook"}
-_GET_ROUTES = {"/health", "/usage", "/budget", "/members", "/approvals"}
+_GET_ROUTES = {"/health", "/usage", "/budget", "/members", "/approvals", "/metrics", "/dashboard"}
 
 
 def create_server(
@@ -66,7 +67,8 @@ class ApiServer:
     ) -> None:
         self.org = org
         self.token = token
-        self._httpd = ThreadingHTTPServer((host, port), _handler_class(org, token))
+        self.started_at = time.monotonic()
+        self._httpd = ThreadingHTTPServer((host, port), _handler_class(org, token, self.started_at))
         self._httpd.daemon_threads = True
         self._thread: threading.Thread | None = None
 
@@ -109,18 +111,20 @@ class ApiServer:
         self.stop()
 
 
-def _handler_class(org: Org, token: str | None) -> type[BaseHTTPRequestHandler]:
+def _handler_class(org: Org, token: str | None, started_at: float) -> type[BaseHTTPRequestHandler]:
     class Handler(_ApiHandler):
         pass
 
     Handler.org = org
     Handler.token = token
+    Handler.started_at = started_at
     return Handler
 
 
 class _ApiHandler(BaseHTTPRequestHandler):
     org: Org
     token: str | None = None
+    started_at: float = 0.0
     server_version = f"platoon/{__version__}"
     sys_version = ""
 
@@ -194,6 +198,12 @@ class _ApiHandler(BaseHTTPRequestHandler):
             return
         if path == "/approvals":
             self._approvals()
+            return
+        if path == "/metrics":
+            self._metrics(parsed.query)
+            return
+        if path == "/dashboard":
+            self._dashboard()
             return
         if path == "/usage":
             self._usage(parsed.query)
@@ -302,6 +312,40 @@ class _ApiHandler(BaseHTTPRequestHandler):
                 "total": len(waiting),
                 "approvals": waiting,
             },
+        )
+
+    def _metrics_payload(self) -> dict[str, Any]:
+        uptime = max(time.monotonic() - self.started_at, 0.0)
+        return {
+            "ok": True,
+            "up": 1,
+            "org": self.org.spec.name,
+            "version": __version__,
+            "uptime_seconds": round(uptime, 3),
+            **self.org.metrics(),
+        }
+
+    def _metrics(self, query: str) -> None:
+        """用户可见的监控指标：默认 JSON，``?format=prometheus`` 输出文本格式。"""
+        format_name = parse_qs(query).get("format", ["json"])[0].strip().lower()
+        if format_name not in {"", "json", "prometheus", "text"}:
+            self._error(
+                HTTPStatus.BAD_REQUEST,
+                ERR_INVALID_REQUEST,
+                "format 只支持 json 或 prometheus",
+            )
+            return
+        payload = self._metrics_payload()
+        if format_name in {"prometheus", "text"}:
+            self._send_text(HTTPStatus.OK, _render_prometheus(payload))
+            return
+        self._send_json(HTTPStatus.OK, payload)
+
+    def _dashboard(self) -> None:
+        """浏览器可读的监控页；令牌模式下与其它接口一样要求 Bearer 令牌。"""
+        self._send_html(
+            HTTPStatus.OK,
+            _render_dashboard_page(self._metrics_payload(), self.org.approvals()),
         )
 
     def _takeover(self, task_id: str, payload: dict[str, Any]) -> None:
@@ -558,6 +602,15 @@ class _ApiHandler(BaseHTTPRequestHandler):
         if self.command != "HEAD":
             self.wfile.write(body)
 
+    def _send_text(self, status: HTTPStatus, body: str) -> None:
+        payload = body.encode("utf-8")
+        self.send_response(int(status))
+        self.send_header("Content-Type", "text/plain; version=0.0.4; charset=utf-8")
+        self.send_header("Content-Length", str(len(payload)))
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        self.wfile.write(payload)
+
     def _send_html(self, status: HTTPStatus, body: str) -> None:
         payload = body.encode("utf-8")
         self.send_response(int(status))
@@ -641,6 +694,216 @@ def _query_int(
             return None, f"{name} 必须是正整数"
         return None, f"{name} 必须是非负整数"
     return value, None
+
+
+def _metric_label(value: Any) -> str:
+    """转义 Prometheus 标签值中的反斜杠、换行与双引号。"""
+    return str(value).replace("\\", "\\\\").replace("\n", "\\n").replace('"', '\\"')
+
+
+def _render_prometheus(payload: dict[str, Any]) -> str:
+    tasks = payload["tasks"]
+    approvals = payload["approvals"]
+    agents = payload["agents"]
+    budget = payload["budget"]
+    supervisor = payload["supervisor"]
+    lines = [
+        "# HELP platoon_up HTTP 服务是否可用（固定为 1，仅表示本次抓取成功）。",
+        "# TYPE platoon_up gauge",
+        "platoon_up 1",
+        "# HELP platoon_info 组织与版本信息。",
+        "# TYPE platoon_info gauge",
+        (
+            f'platoon_info{{org="{_metric_label(payload["org"])}",'
+            f'version="{_metric_label(payload["version"])}"}} 1'
+        ),
+        "# HELP platoon_uptime_seconds HTTP 服务启动后的秒数。",
+        "# TYPE platoon_uptime_seconds gauge",
+        f"platoon_uptime_seconds {payload['uptime_seconds']}",
+        "# HELP platoon_tasks_total 按状态统计的任务数。",
+        "# TYPE platoon_tasks_total gauge",
+    ]
+    for state, count in tasks["by_state"].items():
+        lines.append(f'platoon_tasks_total{{state="{_metric_label(state)}"}} {count}')
+    lines += [
+        "# HELP platoon_tasks_non_terminal 尚未进入终态的任务数。",
+        "# TYPE platoon_tasks_non_terminal gauge",
+        f"platoon_tasks_non_terminal {tasks['non_terminal']}",
+        "# HELP platoon_tasks_terminal_total 已进入终态的任务数。",
+        "# TYPE platoon_tasks_terminal_total gauge",
+    ]
+    for state, count in tasks["terminal"].items():
+        lines.append(f'platoon_tasks_terminal_total{{state="{_metric_label(state)}"}} {count}')
+    lines += [
+        "# HELP platoon_task_failure_ratio 终态任务中 failed 的比例。",
+        "# TYPE platoon_task_failure_ratio gauge",
+        f"platoon_task_failure_ratio {tasks['failure_ratio']}",
+        "# HELP platoon_approval_backlog 等待人工接管的任务数。",
+        "# TYPE platoon_approval_backlog gauge",
+        f"platoon_approval_backlog {approvals['pending']}",
+        "# HELP platoon_approval_rejections 待审批任务累计打回次数。",
+        "# TYPE platoon_approval_rejections gauge",
+        f"platoon_approval_rejections {approvals['rejections']}",
+        "# HELP platoon_agents_total 组织内角色总数。",
+        "# TYPE platoon_agents_total gauge",
+        f"platoon_agents_total {agents['total']}",
+        "# HELP platoon_agents_state 按生命周期状态统计的角色数。",
+        "# TYPE platoon_agents_state gauge",
+    ]
+    for state, count in agents["by_state"].items():
+        lines.append(f'platoon_agents_state{{state="{_metric_label(state)}"}} {count}')
+    lines += [
+        "# HELP platoon_budget_used 已用预算。",
+        "# TYPE platoon_budget_used gauge",
+        f"platoon_budget_used {budget['used']}",
+        "# HELP platoon_budget_limit 预算上限。",
+        "# TYPE platoon_budget_limit gauge",
+        f"platoon_budget_limit {budget['limit']}",
+        "# HELP platoon_budget_remaining 剩余预算。",
+        "# TYPE platoon_budget_remaining gauge",
+        f"platoon_budget_remaining {budget['remaining']}",
+        "# HELP platoon_budget_utilization 预算利用率（0-1）。",
+        "# TYPE platoon_budget_utilization gauge",
+        f"platoon_budget_utilization {budget['utilization']}",
+        "# HELP platoon_model_calls_total 模型调用次数。",
+        "# TYPE platoon_model_calls_total counter",
+        f"platoon_model_calls_total {budget['model_calls']}",
+        "# HELP platoon_model_cost 模型成本。",
+        "# TYPE platoon_model_cost gauge",
+        f"platoon_model_cost {budget['model_cost']}",
+        "# HELP platoon_spend 显式 spend 总量。",
+        "# TYPE platoon_spend gauge",
+        f"platoon_spend {budget['spend']}",
+        "# HELP platoon_supervisor_awaiting_human 是否有人工审批积压。",
+        "# TYPE platoon_supervisor_awaiting_human gauge",
+        f"platoon_supervisor_awaiting_human {1 if supervisor.get('state') == 'awaiting_human' else 0}",
+    ]
+    return "\n".join(lines) + "\n"
+
+
+def _render_dashboard_page(payload: dict[str, Any], approvals: list[dict[str, Any]]) -> str:
+    tasks = payload["tasks"]
+    agents = payload["agents"]
+    budget = payload["budget"]
+    utilization = float(budget["utilization"])
+    state_rows = (
+        "".join(
+            f"<tr><td>{html.escape(str(state))}</td><td>{count}</td></tr>"
+            for state, count in tasks["by_state"].items()
+        )
+        or '<tr><td colspan="2">还没有任务</td></tr>'
+    )
+    if approvals:
+        approval_rows = "".join(
+            "<tr>"
+            f"<td>{html.escape(str(item.get('id', '')))}</td>"
+            f"<td>{html.escape(str(item.get('state', '')))}</td>"
+            f"<td>{int(item.get('rejections', 0) or 0)}</td>"
+            f"<td>{html.escape(str(item.get('reason', '')))}</td>"
+            "</tr>"
+            for item in approvals
+        )
+    else:
+        approval_rows = '<tr><td colspan="4">当前没有等待人工审批的任务</td></tr>'
+    agent_rows = (
+        "".join(
+            f"<tr><td>{html.escape(str(state))}</td><td>{count}</td></tr>"
+            for state, count in agents["by_state"].items()
+        )
+        or '<tr><td colspan="2">还没有角色</td></tr>'
+    )
+    supervisor_state = html.escape(str(payload["supervisor"].get("state")))
+    supervisor_task = payload["supervisor"].get("task")
+    supervisor_hint = f" · 任务 {html.escape(str(supervisor_task))}" if supervisor_task else ""
+    body = f"""
+<header>
+  <p class="eyebrow">Platoon · 发布后监控</p>
+  <h1>{html.escape(str(payload["org"]))}</h1>
+  <p class="sub">版本 {html.escape(str(payload["version"]))} · 已运行 {float(payload["uptime_seconds"]):.1f}s
+  · <a href="/metrics">JSON 指标</a> · <a href="/metrics?format=prometheus">Prometheus</a></p>
+</header>
+<section class="cards">
+  <div class="metric"><span>任务总数</span><strong>{tasks["total"]}</strong></div>
+  <div class="metric"><span>待审批</span><strong>{len(approvals)}</strong></div>
+  <div class="metric"><span>活跃角色</span><strong>{agents["by_state"].get("active", 0)}</strong></div>
+  <div class="metric"><span>预算利用率</span><strong>{utilization:.0%}</strong></div>
+</section>
+<section>
+  <h2>任务状态</h2>
+  <table><thead><tr><th>状态</th><th>数量</th></tr></thead><tbody>{state_rows}</tbody></table>
+</section>
+<section>
+  <h2>待审批</h2>
+  <table><thead><tr><th>任务</th><th>状态</th><th>打回</th><th>原因</th></tr></thead>
+  <tbody>{approval_rows}</tbody></table>
+</section>
+<section class="split">
+  <div>
+    <h2>预算与用量</h2>
+    <table><tbody>
+      <tr><td>已用 / 上限</td><td>{budget["used"]} / {budget["limit"]}</td></tr>
+      <tr><td>剩余</td><td>{budget["remaining"]}</td></tr>
+      <tr><td>利用率</td><td>{utilization:.1%}</td></tr>
+      <tr><td>模型调用</td><td>{budget["model_calls"]}</td></tr>
+      <tr><td>模型成本</td><td>{budget["model_cost"]}</td></tr>
+      <tr><td>显式 spend</td><td>{budget["spend"]}</td></tr>
+    </tbody></table>
+  </div>
+  <div>
+    <h2>角色状态</h2>
+    <table><tbody>{agent_rows}</tbody></table>
+    <p class="hint">监督状态：{supervisor_state}{supervisor_hint}</p>
+  </div>
+</section>
+<footer>页面每 30 秒自动刷新。指标含义、告警线与排查入口见 <code>docs/OPS.md</code>。</footer>
+"""
+    return f"""<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="refresh" content="30">
+<title>{html.escape(str(payload["org"]))} · 监控 · Platoon</title>
+<style>
+:root {{ color-scheme: light dark; }}
+body {{ margin: 0; padding: 2rem 1rem; font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+  background: #f5f6f8; color: #1f2933; }}
+main {{ width: min(96vw, 72rem); margin: 0 auto; }}
+header {{ margin-bottom: 1.5rem; }}
+.eyebrow {{ margin: 0 0 .3rem; color: #52606d; font-size: .8rem; letter-spacing: .08em;
+  text-transform: uppercase; }}
+h1 {{ margin: 0 0 .35rem; font-size: 2rem; }}
+h2 {{ margin: 0 0 .75rem; font-size: 1.1rem; }}
+.sub, .hint {{ margin: 0; color: #52606d; font-size: .9rem; line-height: 1.5; }}
+a {{ color: #0f62fe; }}
+.cards {{ display: grid; grid-template-columns: repeat(auto-fit, minmax(11rem, 1fr));
+  gap: 1rem; margin-bottom: 1.5rem; }}
+.metric, section {{ background: #fff; border-radius: .8rem; padding: 1rem 1.2rem;
+  box-shadow: 0 6px 24px rgb(15 23 42 / 8%); }}
+.metric span {{ display: block; color: #52606d; font-size: .85rem; }}
+.metric strong {{ font-size: 1.8rem; }}
+section {{ margin-bottom: 1.25rem; }}
+.split {{ display: grid; grid-template-columns: repeat(auto-fit, minmax(18rem, 1fr)); gap: 1rem;
+  background: transparent; box-shadow: none; padding: 0; }}
+.split > div {{ background: #fff; border-radius: .8rem; padding: 1rem 1.2rem;
+  box-shadow: 0 6px 24px rgb(15 23 42 / 8%); }}
+table {{ width: 100%; border-collapse: collapse; font-size: .92rem; }}
+th, td {{ padding: .45rem .5rem; border-bottom: 1px solid #e4e7eb; text-align: left;
+  vertical-align: top; }}
+th {{ color: #52606d; font-weight: 600; }}
+footer {{ margin-top: 1.5rem; color: #52606d; font-size: .85rem; }}
+@media (prefers-color-scheme: dark) {{
+  body {{ background: #111827; color: #f3f4f6; }}
+  .metric, section, .split > div {{ background: #1f2937; box-shadow: none; }}
+  th, td {{ border-color: #374151; }}
+  th, .sub, .hint, footer, .eyebrow, .metric span {{ color: #9ca3af; }}
+  a {{ color: #60a5fa; }}
+}}
+</style>
+</head>
+<body><main>{body}</main></body>
+</html>
+"""
 
 
 def _render_page(*, title: str, body: str) -> str:

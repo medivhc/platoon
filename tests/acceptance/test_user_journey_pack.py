@@ -66,6 +66,37 @@ pm:
   - {action: deliver, status: success, artifact: http-1}
 """
 
+MONITOR_APPROVAL_ORG = """\
+org: journey-monitor-approval
+roles:
+  pm:
+    reports_to: null
+    budget: 10000
+    model: scripted
+  dev:
+    reports_to: pm
+    budget: 10000
+    model: scripted
+supervision:
+  heartbeat_timeout_s: 5.0
+  max_rejections: 1
+  max_violations: 2
+  max_invalid_outputs: 2
+"""
+
+MONITOR_APPROVAL_TURNS = """\
+pm:
+  - {action: delegate, to: dev, goal: 实现监控页, acceptance: 指标可见}
+  - {action: wait}
+  - {action: reject, reason: 缺少监控指标}
+  - {action: wait}
+  - {action: reject, reason: 仍缺少监控指标}
+  - {action: wait}
+dev:
+  - {action: deliver, status: success, artifact: monitor-v1}
+  - {action: deliver, status: success, artifact: monitor-v2}
+"""
+
 BUDGET_ORG = """\
 org: journey-budget
 roles:
@@ -415,6 +446,22 @@ def _request(
         return exc.code, json.loads(exc.read())
 
 
+def _request_text(
+    url: str,
+    *,
+    token: str | None = TOKEN,
+) -> tuple[int, str, dict[str, str]]:
+    headers = {}
+    if token is not None:
+        headers["Authorization"] = f"Bearer {token}"
+    request = Request(url, headers=headers)
+    try:
+        with urlopen(request, timeout=10) as response:
+            return response.status, response.read().decode("utf-8"), dict(response.headers)
+    except HTTPError as exc:
+        return exc.code, exc.read().decode("utf-8"), dict(exc.headers)
+
+
 def _wait_http_task(
     url: str,
     task_id: str,
@@ -430,6 +477,17 @@ def _wait_http_task(
             return last
         time.sleep(0.02)
     raise AssertionError(f"HTTP 任务 {task_id} 超时（{timeout}s），最后状态：{last!r}")
+
+
+def _wait_http_approval(url: str, *, timeout: float = DEFAULT_TIMEOUT) -> dict[str, Any]:
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        status, page = _request(f"{url}/approvals")
+        assert status == 200, page
+        if page["total"]:
+            return page["approvals"][0]
+        time.sleep(0.02)
+    raise AssertionError(f"等待 HTTP 审批超时（{timeout}s）")
 
 
 def test_user_installs_then_launches_turns_and_cancels(installed: Installed, tmp_path: Path) -> None:
@@ -778,6 +836,138 @@ def test_http_channel_journey(installed: Installed, tmp_path: Path) -> None:
         assert usage["limit"] == 1000
         assert usage["model_calls"] >= 1
         assert usage["remaining"] == 1000
+
+
+@pytest.mark.feature("F-COMM-005")
+def test_http_monitoring_dashboard_journey(installed: Installed, tmp_path: Path) -> None:
+    """外部系统完成一次任务后，能从指标 API、Prometheus 文本与 HTML 面板看到同一状态。"""
+    org = _write(tmp_path / "monitor-org.yaml", HTTP_ORG)
+    turns = _write(tmp_path / "monitor-turns.yaml", HTTP_TURNS)
+
+    with _serve(
+        installed,
+        [
+            str(org),
+            "--script",
+            str(turns),
+            "--record-dir",
+            str(tmp_path / "monitor-recordings"),
+            "--port",
+            "0",
+            "--token",
+            TOKEN,
+            "--json",
+        ],
+        cwd=tmp_path,
+    ) as url:
+        status, created = _request(
+            f"{url}/tasks",
+            method="POST",
+            payload={"goal": "交付可观测结果", "acceptance": "指标可见", "to": "pm"},
+        )
+        assert status == 202, created
+        task = _wait_http_task(url, created["task"])
+        assert task["state"] == "succeeded"
+        assert task["result"] == {"artifact": "http-1"}
+
+        status, metrics = _request(f"{url}/metrics")
+        assert status == 200, metrics
+        assert metrics["ok"] is True
+        assert metrics["up"] == 1
+        assert metrics["org"] == "journey-http"
+        assert metrics["version"] == installed.summary["version"]
+        assert metrics["uptime_seconds"] >= 0
+        assert metrics["tasks"]["total"] == 1
+        assert metrics["tasks"]["by_state"] == {"succeeded": 1}
+        assert metrics["tasks"]["terminal"] == {"cancelled": 0, "failed": 0, "succeeded": 1}
+        assert metrics["tasks"]["failure_ratio"] == 0.0
+        assert metrics["approvals"] == {"pending": 0, "rejections": 0, "task_ids": []}
+        assert metrics["agents"]["total"] == 1
+        assert metrics["budget"]["limit"] == 1000
+        assert metrics["budget"]["model_calls"] >= 1
+        assert metrics["supervisor"] == {"state": "normal", "task": None}
+
+        status, text, headers = _request_text(f"{url}/metrics?format=prometheus")
+        assert status == 200
+        assert headers["Content-Type"].startswith("text/plain")
+        assert 'platoon_info{org="journey-http"' in text
+        assert 'platoon_tasks_total{state="succeeded"} 1' in text
+        assert "platoon_approval_backlog 0" in text
+        assert "platoon_agents_total 1" in text
+
+        status, page, headers = _request_text(f"{url}/dashboard")
+        assert status == 200
+        assert headers["Content-Type"].startswith("text/html")
+        for needle in ("发布后监控", "journey-http", "任务状态", "succeeded", "JSON 指标"):
+            assert needle in page, needle
+
+
+@pytest.mark.feature("F-COMM-005")
+def test_http_approval_monitoring_journey(installed: Installed, tmp_path: Path) -> None:
+    """审批积压会出现在指标和面板中；接管取消后指标归零并记录终态。"""
+    org = _write(tmp_path / "monitor-approval-org.yaml", MONITOR_APPROVAL_ORG)
+    turns = _write(tmp_path / "monitor-approval-turns.yaml", MONITOR_APPROVAL_TURNS)
+
+    with _serve(
+        installed,
+        [
+            str(org),
+            "--script",
+            str(turns),
+            "--record-dir",
+            str(tmp_path / "monitor-approval-recordings"),
+            "--port",
+            "0",
+            "--token",
+            TOKEN,
+            "--json",
+        ],
+        cwd=tmp_path,
+    ) as url:
+        status, created = _request(
+            f"{url}/tasks",
+            method="POST",
+            payload={"goal": "交付带审批的任务", "acceptance": "审批可见", "to": "pm"},
+        )
+        assert status == 202, created
+        approval = _wait_http_approval(url)
+        assert approval["id"] == "t2"
+        assert approval["state"] == "awaiting_human"
+        assert approval["rejections"] == 2
+
+        status, metrics = _request(f"{url}/metrics")
+        assert status == 200, metrics
+        assert metrics["tasks"]["by_state"]["awaiting_human"] == 1
+        assert metrics["approvals"] == {"pending": 1, "rejections": 2, "task_ids": ["t2"]}
+        assert metrics["supervisor"] == {"state": "awaiting_human", "task": "t2"}
+
+        status, page, _headers = _request_text(f"{url}/dashboard")
+        assert status == 200
+        for needle in ("待审批", "t2", "仍缺少监控指标", "awaiting_human"):
+            assert needle in page, needle
+
+        status, cancelled = _request(
+            f"{url}/approvals/t2/takeover",
+            method="POST",
+            payload={"decision": "cancel"},
+        )
+        assert status == 200, cancelled
+        assert cancelled["state"] == "cancelled"
+
+        status, metrics = _request(f"{url}/metrics")
+        assert status == 200, metrics
+        assert metrics["approvals"] == {"pending": 0, "rejections": 0, "task_ids": []}
+        assert metrics["tasks"]["by_state"]["cancelled"] == 1
+        assert metrics["tasks"]["terminal"]["cancelled"] == 1
+        assert metrics["supervisor"] == {"state": "normal", "task": None}
+
+        status, page = _request(f"{url}/approvals")
+        assert status == 200
+        assert page["total"] == 0
+
+        status, page, _headers = _request_text(f"{url}/dashboard")
+        assert status == 200
+        assert "当前没有等待人工审批的任务" in page
 
 
 def test_budget_detail_journey(installed: Installed, tmp_path: Path) -> None:

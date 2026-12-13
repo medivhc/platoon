@@ -31,6 +31,9 @@
 | 16 | 成员流：邀请 → 接受页 → 角色/审计 → 分页筛选 → 过期/撤销 | `platoon serve` + `invite` + 浏览器接受页 `303` + `role`/`audit` + `members` + `revoke` | `test_members_e2e_covers_invitation_acceptance_audit_and_paging` |
 | 17 | 验收脚本边界：安装失败 / CLI 入口缺失仍产出失败报告 | `journey_e2e.py --python <missing>` / `smoke_e2e.py --platoon <missing>` | `test_journey_e2e_writes_report_when_install_fails`、`test_smoke_e2e_reports_missing_platoon_without_traceback` |
 | 18 | 统一 e2e 套件编排 | `make e2e` / `python scripts/e2e_suite.py --profile full` | `test_e2e_suite.py` |
+| 19 | 待审批录制回放 | 安装后的 `platoon run` + `submit` → 等待审批 → `export` → `replay` | `test_cli_replay_pending_approval_journey` |
+| 20 | 取消审批后的父子回放 | 安装后的 `platoon run` + `takeover cancel` → 父任务失败 → `replay` | `test_cli_replay_cancelled_approval_journey` |
+| 21 | 安装后 CLI 错误路径 | `validate` 缺失/非法声明、`run` 非法脚本与 `record-dir`、`replay` 目录、远程审批连接失败/缺 payload | `test_cli_install_run_and_error_paths_journey` |
 
 ## 运行
 
@@ -59,7 +62,7 @@ python scripts/e2e_release.py --report docs/acceptance/p11-release-e2e.md
 
 ## 发布前检查
 
-- [ ] 十八条验收路径全部通过
+- [ ] 二十一条验收路径全部通过
 - [ ] `README.md` 的「5 分钟快速上手」命令与 `scripts/` 实际行为一致
 - [ ] `examples/demo/run.json` 能被当前版本回放
 - [ ] `scripts/clean.sh` 不会误删源码、`.git` 或 `examples/`

@@ -2,9 +2,12 @@
 
 from __future__ import annotations
 
+import functools
 import json
 import os
 import shlex
+import shutil
+import socket
 import subprocess
 import sys
 from pathlib import Path
@@ -17,6 +20,26 @@ INSTALL = REPO / "install.sh"
 BOOTSTRAP = REPO / "scripts" / "bootstrap_pip.sh"
 RELEASE_NOTES = REPO / "docs" / "release-notes" / "v1.0.0.md"
 EXPECTED_PHASES = ["init", "turn", "task", "replay"]
+
+
+@functools.lru_cache(maxsize=1)
+def _network_available() -> bool:
+    """离线沙箱没有网络：跳过依赖真实网络/uv 的 pip bootstrap 回归。"""
+    if os.environ.get("PLATOON_SKIP_NETWORK_TESTS") == "1":
+        return False
+    if shutil.which("uv") is not None:
+        return True
+    try:
+        with socket.create_connection(("bootstrap.pypa.io", 443), timeout=2):
+            return True
+    except OSError:
+        return False
+
+
+requires_pip_bootstrap_env = pytest.mark.skipif(
+    not _network_available(),
+    reason="离线沙箱：pip bootstrap 回归需要真实网络或 uv；设置 PLATOON_SKIP_NETWORK_TESTS=1 可显式跳过",
+)
 
 
 def _run(args: list[str], *, timeout: int = 180) -> subprocess.CompletedProcess[str]:
@@ -138,6 +161,7 @@ def test_pip_bootstrap_script_is_executable_and_requires_a_venv_python() -> None
     assert "用法" in usage.stderr
 
 
+@requires_pip_bootstrap_env
 @pytest.mark.skipif(
     os.name == "nt",
     reason="bootstrap_pip.sh 是 POSIX shell；Windows 使用 install.ps1",
@@ -159,6 +183,7 @@ def test_pip_bootstrap_prefers_uv_and_does_not_need_ensurepip(tmp_path: Path) ->
     assert _run([str(venv_python), "-m", "pip", "--version"]).returncode == 0
 
 
+@requires_pip_bootstrap_env
 @pytest.mark.skipif(
     os.name == "nt",
     reason="bootstrap_pip.sh 是 POSIX shell；Windows 使用 install.ps1",
@@ -216,6 +241,7 @@ def _last_json(text: str) -> dict[str, object]:
     return json.loads(lines[-1])
 
 
+@requires_pip_bootstrap_env
 @pytest.mark.skipif(
     os.name == "nt",
     reason="复用 POSIX install.sh 创建的 venv；Windows 使用 install.ps1",

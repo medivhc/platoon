@@ -6,7 +6,7 @@
     python -m build --sdist
     python scripts/verify_artifact.py
     python scripts/verify_artifact.py --dist dist --json
-    python scripts/verify_artifact.py --artifact dist/platoon-1.1.0.tar.gz
+    python scripts/verify_artifact.py --artifact dist/platoon-1.2.0.tar.gz
 
 脚本默认从 ``dist/`` 找到与 ``pyproject.toml`` 版本一致的 sdist，然后检查：
 

@@ -108,6 +108,9 @@ def test_F_SUP_003_e_org_lists_the_tasks_waiting_for_approval_with_reason(launch
     assert waiting[0]["rejections"] == 3
     assert waiting[0]["reason"].startswith("连续打回 3 次（上限 2）")
     assert "还是不行" in waiting[0]["reason"]
+    assert [action["decision"] for action in waiting[0]["actions"]] == ["continue", "deliver", "cancel"]
+    assert waiting[0]["actions"][0]["requires_payload"] is True
+    assert waiting[0]["actions"][2]["requires_payload"] is False
 
     waiting[0]["state"] = "tampered"
     assert org.approvals()[0]["state"] == "awaiting_human"

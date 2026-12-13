@@ -3,9 +3,8 @@
 本文件记录面向 GA 的后续工作。每个阶段先在分支写目标清单，实现完成后回填结果与验收证据，
 让“下一阶段做什么、做到什么程度算完成”保持可追溯。
 
-当前基线：`main` 已合并 P55 性能基准复跑，版本定稿为 `1.1.0`，
-P56 发布运维补齐后全量测试 `558 passed, 4 skipped`；错误码目录迭代（`p33-cli-contract`）
-合入后为 `570 passed, 4 skipped`。
+当前基线：`main` 已合并 P56 发布运维补齐，版本进入 `1.2.0` 发布候选，
+P57 审批 UX 与 API 错误语义完成后全量测试 `564 passed, 4 skipped`。
 
 ## P46 · GA 打磨（`p46-ga-polish`）
 
@@ -257,32 +256,27 @@ CHANGELOG 记录。
   文档/CLI 示例/版本检查全绿。
 - 验收记录：[`docs/acceptance/p56-release-ops.md`](acceptance/p56-release-ops.md)。
 
-## P32 · 契约测试扩展与基准常态化（`p32-contract-bench`）
+## P57 · 审批 UX、API 错误语义与发布候选（`p57-approval-api-rc`）
 
-**目标**：在 P31 合入后的 `main` 上开启下一轮产品迭代：扩大 harness 对外契约的
-回归覆盖，把性能基准从“需要时手工复跑”变成“每周有基线、有阈值、有报告”的常态
-流程，并同步文档与测试计数。早先的 `p32-contract-iter` 已随 `59da444` 合入，本轮
-沿用 P32 编号但使用独立分支 `p32-contract-bench`，基于最新 `main`（`6542e1b`）。
+**目标**：在 v1.1.0 的基础上完善人工审批的下一步指引，把 CLI 与 HTTP 的错误语义收敛到
+同一份稳定契约，并把增量定稿为 v1.2.0 发布候选。
 
 ### 目标清单
 
-- [x] 从 `main@6542e1b` 新建 `p32-contract-bench`，先跑全量回归确认基线。
-- [x] 契约测试从 ORG / REC / AGENT 扩展到 SUP / COMM / STATE / API：监督者快照与
-      事件、接管与取消错误码、违规计数、发布与接收、知识读取、组织总计用量、
-      `launch()` 非法声明/模型不可用、损坏录制与人类操作条目形状。
-- [x] 新增 `tools/bench_gate.py`：归一化两种基准 JSON，按场景中位数与基线比较，
-      支持写基线、阈值、只告警、JSON 摘要与 Markdown 报告。
-- [x] 新增 `tests/bench/test_bench_gate.py`，并把基准脚本本身纳入默认 pytest。
-- [x] 新增 `.github/workflows/bench.yml`：每周复跑分层/端到端基准，滚动缓存上次
-      结果，2.5× 阈值门禁，上传 artifact 与 Job Summary。
-- [x] 在 `docs/benchmarks.md` 增加“常态化基准与回归门禁”章节。
-- [x] 同步 README、USER-GUIDE、CHANGELOG、ROADMAP 与验收记录。
+- [x] `Org.approvals()` 每项新增 `actions`（`continue` / `deliver` / `cancel` 与
+      `requires_payload`），交互式 `approvals` 输出下一步 `takeover` 提示，空列表明确说明。
+- [x] `--wait` 超时的 `approval_required` 提示给出待审批数量与最多三个任务 ID。
+- [x] 新增共享 `error_hints.py`；CLI 与 HTTP 复用同一份错误码建议。
+- [x] HTTP 错误信封保留 `error` / `reason`，新增 `status` / `hint`；`401` 带
+      `WWW-Authenticate`，`405` 带 `Allow`，错误响应带 `Cache-Control: no-store`。
+- [x] 新增 `method_not_allowed` / `internal_error`，未捕获异常不再向客户端泄露 traceback。
+- [x] 版本三处提升为 `1.2.0`，新增 release notes，并同步 README / 用户指南 / 快速上手 /
+      发布工程与测试计数。
+- [x] 全量回归、lint、格式、类型、trace、文档计数、版本一致性全部通过。
 
-### 执行结果（2026-12-13）
+### 非目标
 
-- 基线：`main@6542e1b` 全量 `559 passed, 4 skipped`；补齐文档计数后新增 9 条契约
-  用例与 5 条门禁用例，最终 `573 passed, 4 skipped`。
-- 契约用例文件 `tests/e2e/test_contract.py` 由 11 条增至 20 条，覆盖 6 组接口。
-- 基准门禁在 spec 套件 10 个场景上完成“写基线 → 再比较”冒烟，0 回归；门禁脚本
-  单测覆盖回归、变快、新增场景、退出码与 warn-only。
-- 验收记录：[`docs/acceptance/p32-contract-bench.md`](acceptance/p32-contract-bench.md)。
+- 不改变既有任务状态机、审批决策语义、错误码字符串或录制格式。
+- 不新增 HTTP 审批路由；本轮只统一既有错误语义与 CLI 审批指引。
+- 不创建 tag、不直接修改 `main`；发布动作留给协调者验收后执行。
+

@@ -15,7 +15,7 @@ import pytest
 
 REPO = Path(__file__).resolve().parents[2]
 SCRIPT = REPO / "scripts" / "verify_artifact.py"
-VERSION = "1.1.0"
+VERSION = "1.2.0"
 
 
 def _run(*args: str, timeout: int = 60) -> subprocess.CompletedProcess[str]:
@@ -87,7 +87,7 @@ def test_valid_sdist_reports_integrity_and_sha256(tmp_path: Path) -> None:
 
 
 def test_missing_tarball_returns_usage_error(tmp_path: Path) -> None:
-    result = _run("--artifact", str(tmp_path / "platoon-1.1.0.tar.gz"))
+    result = _run("--artifact", str(tmp_path / f"platoon-{VERSION}.tar.gz"))
 
     assert result.returncode == 2
     assert "不存在" in result.stderr

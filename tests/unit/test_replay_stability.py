@@ -156,8 +156,15 @@ def test_loaded_recording_survives_the_source_file_disconnecting(tmp_path: Path)
         org.stop()
 
 
-def test_replay_and_compare_clean_up_temporary_directories(tmp_path: Path) -> None:
+def test_replay_and_compare_clean_up_temporary_directories(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """一次性的回放/对比不应在临时目录留下 ``platoon-replay-*`` 垃圾。"""
+    # 共享 /tmp 下可能有并发测试同时创建同类目录；把本用例的临时目录隔离出来。
+    isolated_tmp = tmp_path / "tmp"
+    isolated_tmp.mkdir()
+    monkeypatch.setattr(tempfile, "tempdir", str(isolated_tmp))
+
     source = Path(__file__).resolve().parents[2] / "examples" / "demo" / "run.json"
     recording = tmp_path / "run.rec"
     recording.write_bytes(source.read_bytes())

@@ -51,7 +51,8 @@ def _request(
     payload: dict[str, Any] | None = None,
     token: str | None = TOKEN,
     raw: bytes | None = None,
-) -> tuple[int, dict[str, Any]]:
+    include_headers: bool = False,
+) -> Any:
     data = raw if raw is not None else (json.dumps(payload).encode("utf-8") if payload is not None else None)
     headers = {"Content-Type": "application/json"}
     if token is not None:
@@ -59,9 +60,15 @@ def _request(
     request = Request(url, data=data, method=method, headers=headers)
     try:
         with urlopen(request, timeout=10) as response:
-            return response.status, json.loads(response.read())
+            body = json.loads(response.read())
+            if include_headers:
+                return response.status, body, dict(response.headers)
+            return response.status, body
     except HTTPError as exc:
-        return exc.code, json.loads(exc.read())
+        body = json.loads(exc.read())
+        if include_headers:
+            return exc.code, body, dict(exc.headers)
+        return exc.code, body
 
 
 @pytest.fixture
@@ -225,6 +232,56 @@ def test_F_COMM_004_unknown_route_is_404(server: str):
     status, error = _request(f"{server}/no-such-route")
     assert status == 404
     assert error["error"] == "not_found"
+
+
+@pytest.mark.feature("F-COMM-004")
+def test_F_COMM_004_error_payload_has_stable_status_and_hint(server: str):
+    status, error, headers = _request(f"{server}/usage", token=None, include_headers=True)
+    assert status == 401
+    assert error["error"] == "unauthorized"
+    assert error["status"] == 401
+    assert error["reason"]
+    assert "Bearer" in error["hint"]
+    assert headers["WWW-Authenticate"] == "Bearer"
+    assert headers["Cache-Control"] == "no-store"
+
+
+@pytest.mark.feature("F-COMM-004")
+def test_F_COMM_004_method_not_allowed_is_distinct_from_unknown_route(server: str):
+    status, error, headers = _request(f"{server}/tasks", include_headers=True)
+    assert status == 405
+    assert error["error"] == "method_not_allowed"
+    assert error["status"] == 405
+    assert headers["Allow"] == "POST"
+
+    status, error, headers = _request(f"{server}/members", method="POST", payload={}, include_headers=True)
+    assert status == 405
+    assert error["error"] == "method_not_allowed"
+    assert headers["Allow"] == "GET"
+
+    status, error, headers = _request(f"{server}/invitations/inv_missing/accept", include_headers=True)
+    assert status == 405
+    assert error["error"] == "method_not_allowed"
+    assert headers["Allow"] == "POST"
+
+
+@pytest.mark.feature("F-COMM-004")
+def test_F_COMM_004_unhandled_exception_becomes_internal_error_without_traceback():
+    from platoon.httpapi import ApiServer
+
+    class _BrokenOrg:
+        def members_page(self, **_kwargs: Any) -> dict[str, Any]:
+            raise RuntimeError("boom secret")
+
+    with ApiServer(_BrokenOrg(), token=TOKEN) as api:  # type: ignore[arg-type]
+        status, error = _request(f"{api.url}/members")
+
+    assert status == 500
+    assert error["error"] == "internal_error"
+    assert error["status"] == 500
+    assert error["hint"]
+    assert "boom secret" not in error["reason"]
+    assert "Traceback" not in json.dumps(error)
 
 
 @pytest.mark.feature("F-MEMBER-001")

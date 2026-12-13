@@ -230,6 +230,30 @@ def test_approvals_command_emits_waiting_tasks(capsys: pytest.CaptureFixture[str
     assert emitted[0]["id"] == "t2"
 
 
+@pytest.mark.feature("F-SUP-003")
+def test_approvals_command_prints_takeover_hint(capsys: pytest.CaptureFixture[str]) -> None:
+    """人类可读模式下，approvals 输出后追加下一步 takeover 提示。"""
+
+    class _StubOrg:
+        def approvals(self) -> list[dict[str, Any]]:
+            return [{"id": "t2", "state": "awaiting_human", "reason": "人工介入"}]
+
+    assert cli._dispatch(_StubOrg(), "approvals", as_json=False) is True  # type: ignore[arg-type]
+    out = capsys.readouterr().out
+    assert "takeover <id> continue|deliver|cancel" in out
+    assert "reason" in out
+
+
+@pytest.mark.feature("F-SUP-003")
+def test_approvals_command_says_when_nothing_is_waiting(capsys: pytest.CaptureFixture[str]) -> None:
+    class _StubOrg:
+        def approvals(self) -> list[dict[str, Any]]:
+            return []
+
+    assert cli._dispatch(_StubOrg(), "approvals", as_json=False) is True  # type: ignore[arg-type]
+    assert "没有等待人工审批的任务" in capsys.readouterr().out
+
+
 @pytest.mark.feature("F-CLI-002")
 @pytest.mark.feature("F-CLI-004")
 def test_run_reads_commands_from_stdin(tmp_path: Path) -> None:

@@ -5,25 +5,25 @@
 
 ## [Unreleased]
 
+## [1.2.0] - 2026-12-13
+
 ### 新增
 
-- 契约测试扩展（P32）：`tests/e2e/test_contract.py` 新增 9 条契约用例，把 harness
-  声明的监督者快照与事件、人工接管/取消的稳定错误码、违规计数、频道发布与接收、
-  共享知识读取、组织总计用量、`launch()` 的非法声明与模型不可用错误、以及损坏录制
-  和录制中人类操作条目的形状纳入回归。契约用例只校验外部可见字段与错误码，不重复
-  业务断言；测试计数同步为 `573 passed, 4 skipped`。见
-  [`docs/acceptance/p32-contract-bench.md`](docs/acceptance/p32-contract-bench.md)。
-- 性能基准常态化（P32）：新增 `tools/bench_gate.py`，把 `python -m tests.bench --json`
-  与 `tools/bench.py --json` 归一化为场景键，按中位数与同机基线比较，超过
-  `--max-ratio` 时以非零退出码阻断，并支持 `--write-baseline`、`--warn-only`、
-  `--json` 与 Markdown 报告；新增 `tests/bench/test_bench_gate.py` 5 条用例。
-  新增每周运行的 `.github/workflows/bench.yml`：复跑分层与端到端基准，用滚动缓存
-  保存上次结果，默认以 2.5× 阈值比较，并上传 JSON / Markdown artifact。见
-  [`docs/benchmarks.md`](docs/benchmarks.md) 第 9 节与
-  [`docs/acceptance/p32-contract-bench.md`](docs/acceptance/p32-contract-bench.md)。
-- 文档同步（P32）：README、USER-GUIDE、ROADMAP、CHANGELOG 与验收记录同步本轮
-  契约覆盖、基准流程和测试计数。
-
+- 审批 UX 完善（P57）：`Org.approvals()` 的每项在 `reason` 之外新增 `actions`，列出
+  `continue` / `deliver` / `cancel` 三种决策及是否需要 payload，CLI、HTTP 客户端与其他 UI
+  可复用同一份下一步动作，不需要各自硬编码。交互式 shell 的 `approvals` 在没有待审批任务时
+  明确提示，在有任务时追加 `takeover <id> continue|deliver|cancel`；`--wait` 超时提示会给出
+  待审批任务数量与最多三个任务 ID。见
+  [`docs/acceptance/p57-approval-api-rc.md`](docs/acceptance/p57-approval-api-rc.md)。
+- API 错误语义统一（P57）：新增 `src/platoon/error_hints.py`，把错误码到可执行建议的映射从
+  CLI 抽成共享模块；HTTP 错误信封在保留 `error` / `reason` 的同时增加 `status` 与 `hint`，
+  `401` 附 `WWW-Authenticate: Bearer`，`405` 附 `Allow`，错误响应统一 `Cache-Control: no-store`。
+  新增 `method_not_allowed` 与 `internal_error` 两个稳定错误码：前者区分“路径存在但方法不对”
+  与未知路由，后者把未捕获异常收敛为 500 且不泄露 traceback。见
+  [`docs/acceptance/p57-approval-api-rc.md`](docs/acceptance/p57-approval-api-rc.md)。
+- 发布候选 v1.2.0（P57）：版本三处统一提升为 `1.2.0`，新增
+  [`docs/release-notes/v1.2.0.md`](docs/release-notes/v1.2.0.md)，同步 README / 用户指南 /
+  快速上手 / 发布工程的版本与测试计数。
 - 发布物校验（P56）：新增 `scripts/verify_artifact.py`，从 `dist/` 定位与
   `pyproject.toml` 版本一致的 sdist，校验 tarball 可完整读取、无绝对路径/盘符/`..`
   成员、单一 `platoon-<version>/` 顶层目录，并核对文件名、`PKG-INFO`、归档内
@@ -60,6 +60,9 @@
 
 ### 修复
 
+- 回放临时目录清理用例（P57）：`test_replay_and_compare_clean_up_temporary_directories`
+  改为在 `tmp_path` 下隔离 `tempfile.tempdir`，避免共享 `/tmp` 中其他并发测试/进程
+  创建同名 `platoon-replay-*` / `platoon-compare-*` 目录时把清理断言误判为失败。
 - 回放稳定性扩展（P52）：识别系统时钟向前/向后跳变，不再把仍在推进的回放误判为
   “未在限定时间内到达终点”；超时改为按实际进展重置（真正卡住仍会失败）。回放与回放对比
   的临时目录改为在 `Org.stop()` 后清理，避免并发回放长期累积 `platoon-replay-*` /

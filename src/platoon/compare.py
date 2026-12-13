@@ -14,7 +14,7 @@ from . import _timing
 from .errors import ERR_INVALID_RECORDING, ERR_REPLAY_DIVERGED, PlatoonError
 from .org import Org
 from .recorder import Recording, load_recording
-from .replay import ReplayModel
+from .replay import ReplayModel, _reject_scheduler_panics
 from .spec import OrgSpec, load_spec, parse_spec
 
 _TASK_FIELDS = ("state", "rejections", "result", "failure_reason")
@@ -55,6 +55,7 @@ def compare(
     try:
         org.start()
         _drive_to_rest(org)
+        _reject_scheduler_panics(org, "对比")
         candidate = _candidate_metrics(org, counting)
         applied = len(org.recorder.snapshot()["human_actions"])
     finally:

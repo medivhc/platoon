@@ -48,6 +48,7 @@ class AgentRunner:
         bus: ChannelBus | None = None,
         kb: KnowledgeBase | None = None,
         subordinates: frozenset[str] = frozenset(),
+        agents: frozenset[str] = frozenset(),
         notify: Callable[[str, dict[str, Any]], None] | None = None,
         max_rejections: int = 2,
         max_invalid_outputs: int = 2,
@@ -67,6 +68,7 @@ class AgentRunner:
         self._bus = bus
         self._kb = kb
         self._subordinates = subordinates
+        self._agents = agents
         self._notify = notify
         self._max_rejections = max_rejections
         self._max_invalid_outputs = max_invalid_outputs
@@ -223,7 +225,10 @@ class AgentRunner:
         if task is None or task.state in TERMINAL_TASK_STATES:
             return
         failed = self._tasks.fail(task.id, reason) if self._tasks is not None else task
-        if failed.issuer not in {None, "human"} and self._notify is not None:
+        issuer_is_human = failed.issuer in {None, "human"} or (
+            bool(self._agents) and failed.issuer not in self._agents
+        )
+        if not issuer_is_human and self._notify is not None:
             self._notify(str(failed.issuer), failed.observation("task_failed"))
 
     def _fail_tasks(self, reason: str) -> None:
@@ -279,6 +284,7 @@ class AgentRunner:
             tool_names=frozenset(self._role.tools),
             notify=self._notify,  # type: ignore[arg-type]
             subordinates=self._subordinates,
+            agents=self._agents,
             max_rejections=self._max_rejections,
             workspace=self._workspace,
             violate=self._on_violation,

@@ -117,6 +117,7 @@ class Replayer:
         raise _diverged("回放未在限定时间内到达录制终点")
 
     def _verify(self, org: Org, replay_model: ReplayModel) -> None:
+        _reject_scheduler_panics(org, "回放")
         if replay_model.remaining():
             raise _diverged(f"录制中还有 {replay_model.remaining()} 次模型调用没有被重放")
         if replay_model.misses:
@@ -129,6 +130,19 @@ class Replayer:
         expected_actions = list(self.recording.get("human_actions") or [])
         actual_actions = list(actual["human_actions"])
         _compare_human_actions(expected_actions, actual_actions)
+
+
+def _reject_scheduler_panics(org: Org, phase: str) -> None:
+    """调度器捕获到异常时回放/对比不能报“已验证”。
+
+    人类操作和事件都由调度线程执行；异常被 ``panic_handler`` 收进 ``panics`` 后
+    循环仍会继续，若不检查就会得到“状态一致”的假阳性。
+    """
+    panics = getattr(org.scheduler, "panics", None) or []
+    if not panics:
+        return
+    stage, exc = panics[0]
+    raise _diverged(f"{phase}期间调度器捕获异常 {stage}: {type(exc).__name__}: {exc}（共 {len(panics)} 次）")
 
 
 def _compare_human_actions(expected: list[Any], actual: list[Any]) -> None:

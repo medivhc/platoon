@@ -211,6 +211,53 @@ def test_F_REC_002_f_replay_reports_the_first_divergence(api, launch, model, tmp
 
 
 @pytest.mark.feature("F-REC-002")
+def test_F_REC_002_t_failed_human_actions_are_not_recorded(api, launch, model, tmp_path):
+    """被拒绝的人类操作没有生效，不能进入录制；否则回放会重放一个不存在的输入。"""
+    model.script("pm", WAIT)
+    org = launch()
+    root = org.submit("取消这个任务", "-", to="pm")
+    org.wait_task(root, "running")
+
+    expect_error(lambda: org.takeover(root, "continue", "还没到审批"), "invalid_state")
+    expect_error(lambda: org.takeover("t404", "deliver", {"artifact": "x"}), "unknown_task")
+    org.cancel(root)
+    expect_error(lambda: org.cancel(root), "task_already_ended")
+
+    path = org.export_recording(tmp_path / "failed-actions.rec")
+    actions = api.load_recording(path)["human_actions"]
+    assert [action["action"] for action in actions] == ["submit", "cancel"]
+
+    replayed = api.replay(path, model=ScriptedModel())
+    try:
+        assert replayed.scheduler.panics == []
+        assert replayed.task(root)["state"] == "cancelled"
+    finally:
+        stop_org(replayed)
+
+
+@pytest.mark.feature("F-REC-002")
+def test_F_REC_002_u_replay_rejects_a_recording_that_panics(api, launch, model, tmp_path):
+    """回放中调度器捕获到异常时不能报 verified，必须报 replay_diverged。"""
+    org = launch()
+    _full_loop(org, model)
+    path = org.export_recording(tmp_path / "panic.rec")
+
+    data = json.loads(path.read_text(encoding="utf-8"))
+    data["human_actions"].append(
+        {
+            "action": "takeover",
+            "payload": {"task": "t404", "decision": "continue", "payload": "无效目标"},
+            "after_seq": 0,
+        }
+    )
+    tampered = tmp_path / "panic-tampered.rec"
+    tampered.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+
+    err = expect_error(lambda: api.replay(tampered, model=ScriptedModel()), ERR_REPLAY_DIVERGED)
+    assert "调度器" in str(err.reason)
+
+
+@pytest.mark.feature("F-REC-002")
 def test_F_REC_002_m_replay_records_the_same_messages(api, launch, model, tmp_path):
     """回放期间也记录消息，导出的录制与原录制逐条一致，不漏掉消息层证据。"""
     org = launch()
@@ -525,7 +572,7 @@ def test_F_REC_002_s_replay_preserves_the_submitting_member(api, launch, model, 
     org = launch(spec)
 
     root = org.submit("整理权限矩阵", "归属保留", to="pm", actor="carol")
-    org.wait_task(root, "delivered")
+    org.wait_task(root, "succeeded")
     path = org.export_recording(tmp_path / "member.rec")
     recorded = api.load_recording(path)
     submit_action = next(a for a in recorded["human_actions"] if a["action"] == "submit")
@@ -534,6 +581,6 @@ def test_F_REC_002_s_replay_preserves_the_submitting_member(api, launch, model, 
     replayed = api.replay(path, model=ScriptedModel())
     try:
         assert replayed.task(root)["issuer"] == "carol"
-        assert replayed.task(root)["state"] == "delivered"
+        assert replayed.task(root)["state"] == "succeeded"
     finally:
         stop_org(replayed)

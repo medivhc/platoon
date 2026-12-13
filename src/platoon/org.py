@@ -617,6 +617,7 @@ class Org:
                 bus=self.bus,
                 kb=self.kb,
                 subordinates=frozenset(self.spec.subordinates(name)),
+                agents=frozenset(self.spec.roles),
                 notify=self._notify,
                 max_rejections=self.spec.supervision.max_rejections,
                 max_invalid_outputs=self.spec.supervision.max_invalid_outputs,
@@ -670,6 +671,10 @@ class Org:
         return task.id
 
     def _cancel(self, task_id: str, *, actor: str = HUMAN) -> None:
+        # 先校验再录制：失败的人类操作不能写进录像，否则回放会重放一个从未生效的输入。
+        task = self.tasks.get(task_id)
+        if task.state in TERMINAL_TASK_STATES:
+            raise PlatoonError(ERR_TASK_ALREADY_ENDED, reason=f"任务 {task_id} 已结束")
         self._record_human_action("cancel", {"task": task_id}, actor=actor)
         cancelled = self.tasks.cancel(task_id)
         for task in cancelled:
@@ -683,17 +688,21 @@ class Org:
         self._publish_snapshot()
 
     def _takeover(self, task_id: str, decision: str, payload: Any, *, actor: str = HUMAN) -> None:
-        self._record_human_action(
-            "takeover",
-            {"task": task_id, "decision": decision, "payload": payload},
-            actor=actor,
-        )
+        # 同 _cancel：只有确实生效的接管才进入录制；非法决策、未知任务或非审批任务
+        # 只返回错误，不污染 human_actions。
         task = self.tasks.get(task_id)
+        if decision not in {"continue", "deliver", "cancel"}:
+            raise PlatoonError(ERR_INVALID_STATE, reason=f"未知接管决策 {decision}")
         if task.state in TERMINAL_TASK_STATES:
             raise PlatoonError(ERR_TASK_ALREADY_ENDED, reason=f"任务 {task_id} 已结束")
         if task.state != "awaiting_human":
             raise PlatoonError(ERR_INVALID_STATE, reason=f"任务 {task_id} 不在 awaiting_human")
 
+        self._record_human_action(
+            "takeover",
+            {"task": task_id, "decision": decision, "payload": payload},
+            actor=actor,
+        )
         if decision == "continue":
             text = payload if isinstance(payload, str) else str(payload or "")
             task = self.tasks.transition(task.id, "running")
@@ -702,6 +711,9 @@ class Org:
             result = payload if isinstance(payload, dict) else {"value": payload}
             self.tasks.set_result(task.id, result)
             self.tasks.transition(task.id, "succeeded")
+            # 人工直接交付的是子任务时通知发起方，否则上级会一直停在 running。
+            if task.issuer not in {None, HUMAN} and task.issuer in self.agents_by_name:
+                self._notify(str(task.issuer), task.observation("task_delivered"))
         else:
             for cancelled in self.tasks.cancel(task.id):
                 self._notify(cancelled.assignee, cancelled.observation("task_cancelled"))

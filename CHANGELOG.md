@@ -5,6 +5,16 @@
 
 ## [Unreleased]
 
+### 修复
+
+- API 全流程产品验收（P65）：修复失败的人类操作仍被写入录制、回放时触发调度器
+  panic 却报告 `verified=true` 的问题；`replay` / `compare` 现在把调度器捕获到的异常
+  报为 `replay_diverged`。多成员组织中成员发起的任务成功交付后直接 `succeeded`，
+  不再停在无人验收的 `delivered`；人工 `takeover deliver` 审批中的子任务后会通知
+  发起方 agent，发起方对已完成子任务的 `accept` 变为幂等确认，父任务不会停在
+  `running`。全量测试 `678 passed, 4 skipped`。见
+  [`docs/acceptance/p65-acceptance.md`](docs/acceptance/p65-acceptance.md)。
+
 ### 新增
 
 - 发布后监控指标（P64）：新增 [`docs/OPS.md`](docs/OPS.md)，把 `/health`、`/approvals`、

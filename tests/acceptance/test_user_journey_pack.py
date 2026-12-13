@@ -1363,7 +1363,7 @@ def test_member_submit_task_and_owner_audit_journey(installed: Installed, tmp_pa
             "--wait",
             "5",
             "--wait-state",
-            "delivered",
+            "succeeded",
             "--export",
             str(recording),
             "--json",
@@ -1372,7 +1372,7 @@ def test_member_submit_task_and_owner_audit_journey(installed: Installed, tmp_pa
     )
     assert result.returncode == 0, _output(result)
     task = json.loads(result.stdout)
-    assert task["state"] == "delivered"
+    assert task["state"] == "succeeded"
     assert task["issuer"] == "carol"
     assert task["assignee"] == "pm"
     assert task["result"] == {"artifact": "member-task-1"}
@@ -1404,4 +1404,4 @@ def test_member_submit_task_and_owner_audit_journey(installed: Installed, tmp_pa
     summary = json.loads(replay.stdout)
     assert summary["verified"] is True
     assert summary["tasks"][task["id"]]["issuer"] == "carol"
-    assert summary["tasks"][task["id"]]["state"] == "delivered"
+    assert summary["tasks"][task["id"]]["state"] == "succeeded"

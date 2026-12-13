@@ -46,6 +46,8 @@ class ActionContext:
     tool_names: frozenset[str]
     notify: Notify
     subordinates: frozenset[str] = frozenset()
+    # 组织里所有 agent 角色的名字；issuer 不在其中说明任务由人类/成员发起。
+    agents: frozenset[str] = frozenset()
     max_rejections: int = 2
     workspace: Workspace | None = None
     violate: Callable[[], bool] | None = None
@@ -125,12 +127,13 @@ class ActionExecutor:
         if task.state not in {"accepted", "running"}:
             raise InternalError(f"任务 {task.id} 不在执行中，无法交付")
 
+        issuer_is_human = _issuer_is_human(task, context)
         if turn.get("status") == "success":
             payload = {key: value for key, value in turn.items() if key not in {"action", "status"}}
             if context.workspace is not None:
                 payload["change"] = context.workspace.diff()
             context.tasks.set_result(task.id, payload)
-            if task.issuer == HUMAN:
+            if issuer_is_human:
                 context.tasks.transition(task.id, "succeeded")
             else:
                 context.tasks.transition(task.id, "delivered")
@@ -147,7 +150,7 @@ class ActionExecutor:
 
         reason = str(turn.get("reason", ""))
         context.tasks.fail(task.id, reason)
-        if task.issuer != HUMAN:
+        if not issuer_is_human:
             context.notify(str(task.issuer), task.observation("task_failed"))
         trace_emit(
             "task.deliver",
@@ -186,6 +189,10 @@ class ActionExecutor:
 
     def _accept(self, turn: Mapping[str, Any], context: ActionContext) -> ActionResult:
         task = _require_task(context)
+        # 人类可能在审批中直接交付子任务；该子任务已是 succeeded，发起方收到通知后
+        # 再 accept 应当是无害的幂等确认，而不是把 agent 打崩、让父任务永远 running。
+        if task.state == "succeeded" and task.issuer == context.actor:
+            return _result("accept", result={"task": task.snapshot()})
         if task.state != "delivered" or task.issuer != context.actor:
             raise InternalError(f"{context.actor} 不能验收任务 {task.id}")
         started = stage_start("acceptance", task=task.id, by=context.actor)
@@ -263,6 +270,16 @@ def _require_task(context: ActionContext) -> Task:
     if context.task is None:
         raise InternalError(f"{context.actor} 的动作没有当前任务")
     return context.task
+
+
+def _issuer_is_human(task: Task, context: ActionContext) -> bool:
+    """任务发起方是否为人类。
+
+    旧组织的人类发起方是字面量 ``"human"``；多成员组织里发起方是成员名（如
+    ``alice``），不会出现在 agent 角色集合中。两类都按“人类发起”处理：成功交付
+    直接完成，不进入 ``delivered`` 等待一个不存在的人类 agent 验收。
+    """
+    return task.issuer == HUMAN or (bool(context.agents) and task.issuer not in context.agents)
 
 
 def _result(action: str, *, ok: bool = True, result: Any = None, error: str | None = None) -> ActionResult:

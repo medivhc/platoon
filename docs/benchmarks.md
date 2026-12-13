@@ -723,3 +723,86 @@ done
   0.144ms、冷缓存约 5.02ms，`scheduler-call` 约 15.3µs，未出现退化。
 - 后续回归仍按第 9 节的同机交替基线与阈值门禁执行；本轮 3×5 结果可作为 v1.2.0 发布后的
   观察基线，不应直接与跨机器/跨时段的历史绝对值逐格比较。
+
+## 11. P64 基准刷新：监控工作包后（3×5）
+
+P64 在 P62 / P63 合入后的 `origin/main`（`d9e126d`）上刷新 3×5 基准。本轮改动集中在审批
+HTTP 错误语义与测试、`docs/OPS.md` 与文档，没有触碰调度、任务、快照或 CLI 热路径；刷新目的
+是把 P61 之后的合并结果固化为同机观察线，并确认没有因合并产生性能回归。
+
+**结论：未发现可复现回归。** 任务链路、CLI 与微基准均与 P61 同一量级；`task-throughput`
+约 3626 tasks/s（较 P61 的 3667 tasks/s 低约 1%），属于共享容器轮间抖动范围。
+
+### 11.1 环境与方法
+
+| 项 | 值 |
+| --- | --- |
+| 机器 | Linux 5.15 x86_64，12th Gen Intel i7-12700，20 逻辑核（共享容器） |
+| Python | 3.13.5（CPython，`/home/appen/repos/platoon/.venv`） |
+| P61 对照 | `4911658`（第 10 节，v1.2.0 正式发布后） |
+| P64 当前 | `d9e126d`（P62 / P63 已合入，工作树含 P64 HTTP 回归用例与文档） |
+| 测量时间 | 2026-12-13T23:45–23:49 +0800 |
+| 采样 | 3 轮 × 每场景 5 个样本 |
+| 汇总 | 每场景先取单轮中位数 / p95，再取 3 轮的中位数 / p95 |
+| 进程隔离 | spec / decision / pipeline / e2e / CLI 各自独立进程 |
+
+复现命令：
+
+```bash
+for round in 1 2 3; do
+  for suite in spec decision pipeline e2e; do
+    python -m tests.bench --suite "$suite" --repeat 5 \
+      --throughput-tasks 500 --throughput-rounds 5 \
+      --json --output "/tmp/p64-$suite-r$round.json"
+  done
+  python tools/bench.py --cli --repeat 10 --json > "/tmp/p64-cli-r$round.json"
+done
+```
+
+`tools/bench.py --cli --repeat 10` 取 `max(3, 10 // 2) = 5` 个冷启动样本，与其它场景一致。
+
+### 11.2 端到端与 CLI
+
+| 场景 | 指标 | P61（`4911658`） | P64（`d9e126d`） | 变化 |
+| --- | --- | ---: | ---: | ---: |
+| launch roles=1 | 中位 / p95 | 2.203 / 2.979 | 1.899 / 2.403 | -13.8% / -19.3% |
+| launch roles=8 | 中位 / p95 | 3.923 / 4.264 | 3.441 / 3.663 | -12.3% / -14.1% |
+| task-direct | 中位 / p95 | 0.227 / 0.347 | 0.190 / 0.300 | -16.3% / -13.5% |
+| task-pm | 中位 / p95 | 0.383 / 0.487 | 0.364 / 0.447 | -4.9% / -8.2% |
+| task-throughput | 单任务中位 | 0.273ms（约 3667/s） | 0.276ms（约 3626/s） | +1.0%（-1.1%） |
+| cli-cold-start | 中位 / p95 | 31.435 / 33.092 | 30.585 / 31.316 | -2.7% / -5.4% |
+
+阶段拆解（P64 中位数，毫秒）：
+
+| 阶段 | 直接交付 | PM 委派链 |
+| --- | ---: | ---: |
+| submit → 第一次派发 | 0.122 | 0.217 |
+| 委派 → 下级开始处理 | — | 0.080 |
+| 下级交付 → PM 开始验收 | — | 0.057 |
+| 验收 → PM 回交人类 | — | 0.017 |
+| 最后一次动作 → 人类观察到终态 | 0.071 | 0.074 |
+| 合计 | 0.193 | 0.445 |
+
+### 11.3 分层微基准
+
+| 场景 | 参数 | P61 | P64 | 变化 |
+| --- | --- | ---: | ---: | ---: |
+| spec/load | roles=50 | 7.574 | 7.610 | +0.5% |
+| decision/build-messages | 大上下文 4296 字符 | 0.0181 | 0.0188 | +3.9% |
+| decision/decide | valid 79 字符 | 0.0016 | 0.0016 | 0.0% |
+| pipeline/action-delegate | delegate | 0.0093 | 0.0097 | +4.3% |
+| pipeline/action-deliver | deliver | 0.0060 | 0.0061 | +1.7% |
+| pipeline/scheduler-call | call | 0.0153 | 0.0145 | -5.2% |
+| pipeline/snapshot-publish | warm, 1000 任务 | 0.1437 | 0.1469 | +2.2% |
+| pipeline/snapshot-publish | cold, 1000 任务 | 5.019 | 5.286 | +5.3% |
+| pipeline/recorder-export | 200 条消息 | — | 1.770 | 新增观察 |
+
+### 11.4 结论与建议
+
+- 启动与任务链路较 P61 快 5%～16%，绝对值仍远低于阈值；这不是 P64 的代码收益，主要反映
+  共享容器在本次时段的负载漂移，因此不更新绝对性能承诺。
+- `task-throughput` 约 3626 tasks/s，与 P61 的 3667 tasks/s 基本持平；3 轮单任务中位数
+  0.276ms，未出现数量级变化。
+- 微基准全部落在 P61 的 ±6% 内，`scheduler-call` 与快照冷缓存的小幅变化属于噪声。
+- 后续仍按第 9 节的同机比例门禁与 `tests/bench/test_bench_thresholds.py` 的数量级阈值执行。
+  本轮数字作为 P64 的观察基线，跨机器/跨时段只比较数量级。

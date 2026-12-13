@@ -5,7 +5,8 @@
 
 当前基线：`main` 已正式发布 v1.2.0，并完成 P58 验收边界、P59 发布定稿与 P60 新用户走查；
 P61 完成发布后验收与基准刷新，P62 把热路径阈值断言接入默认测试，P63 完成发布清单与
-安装/升级/回滚脚本一致性核验，全量测试 `632 passed, 4 skipped`，MVP 功能点覆盖 `50/50`。
+安装/升级/回滚脚本一致性核验，P64 补齐审批 HTTP 回归与发布后监控指标，全量测试
+`674 passed, 4 skipped`，MVP 功能点覆盖 `50/50`。
 
 ## P46 · GA 打磨（`p46-ga-polish`）
 
@@ -458,7 +459,41 @@ CHANGELOG 记录。
 
 ### 执行结果（2026-12-13）
 
-- 契约套件：`tests/contract` 34 passed；覆盖 11 个端点 / 13 条成功路径 / 13 条错误路径。
-- 全量 pytest：`655 passed, 4 skipped`；ruff、format、mypy、可追溯性、文档计数与 CLI
-  示例全绿。
-- 验收记录：[`docs/acceptance/p63-contract-audit.md`](acceptance/p63-contract-audit.md)。
+- 守卫边界：`tests/bench/test_bench_thresholds.py` 由 `21 passed` 增至 `26 passed`；
+      P61 的 9 条关键路径全部有阈值且余量 ≥2×。
+- 发布一致性：新增 `tests/release/test_release_checklist_scripts.py`，`6 passed`。
+- 全量 pytest：`632 passed, 4 skipped`；ruff、format、mypy、可追溯性、文档计数与 CLI 示例全绿。
+- 验收记录：[`docs/acceptance/p63-release-hardening.md`](acceptance/p63-release-hardening.md)。
+
+## P64 · 审批 HTTP 回归与发布后监控（`p64-monitor-metrics`）
+
+**主题**：P60 已补齐审批 UX 与 HTTP 错误信封，但回归用例没有覆盖接管路径的边界语义；
+同时 v1.2.0 发布后缺少一份可执行的监控指标说明。本轮把审批 HTTP 闭环补成可回归的契约，
+并把发布后应看的指标、基线、告警线与排查入口写入 `docs/OPS.md`。
+
+### 目标清单
+
+- [x] 审批 HTTP 闭环回归：空列表、鉴权、非法 JSON / 非对象 / 缺失或非法 `decision`、
+      非字符串 `continue` payload、未知任务、非待审批任务、终态重复接管、取消后的审批清空、
+      deliver 标量 payload 包装。
+- [x] 未实现方法（PUT / PATCH / DELETE / OPTIONS）返回稳定 JSON 错误与正确 `Allow`，
+      不再落到 `BaseHTTPRequestHandler` 的 501 HTML。
+- [x] 新增 `docs/OPS.md`：数据源、指标定义、采集示例、告警分级、仪表盘布局、日志与追踪、
+      发布后检查清单与已知边界。
+- [x] 按 P61 相同的 3 轮 × 5 样本刷新基准，记录到 `docs/benchmarks.md` 第 11 节并与 P61 对比。
+- [x] 同步 README、用户指南、CHANGELOG、ROADMAP 与验收记录的测试计数和文档入口。
+
+### 非目标
+
+- 不新增 `/metrics` 端点、时序数据库或告警引擎；监控指标由外部采集器从现有端点换算。
+- 不改变任务状态机、录制格式或错误码语义；仅补齐 HTTP 方法分派与错误信封的一致性。
+- 不创建 tag、不直接修改 `main`。
+
+### 执行结果（2026-12-13）
+
+- HTTP 回归：`tests/cli/test_http_api.py` 由 `10 passed` 增至 `17 passed`；全量
+      `674 passed, 4 skipped`。
+- 前置修复：`tests/bench/test_bench_thresholds.py` 恢复 `import os`，阈值套件 `27 passed`。
+- 基准：3×5 刷新未发现可复现回归；`task-throughput` 约 3626 tasks/s，CLI 冷启动约 30.6ms。
+- 运维文档：新增 [`docs/OPS.md`](OPS.md)，基准对比见 [`docs/benchmarks.md`](benchmarks.md) 第 11 节。
+- 验收记录：[`docs/acceptance/p64-monitor-metrics.md`](acceptance/p64-monitor-metrics.md)。

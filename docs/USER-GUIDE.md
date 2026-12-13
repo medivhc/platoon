@@ -79,8 +79,8 @@ python tools/check_trace.py              # 可追溯性：每个 [MVP] 功能点
 在当前分支上的预期结果（与本指南编写时一致）：
 
 ```text
-655 passed, 4 skipped                   # 不设置 PLATOON_PENDING
-655 passed, 4 skipped                   # PLATOON_PENDING=xfail
+674 passed, 4 skipped                   # 不设置 PLATOON_PENDING
+674 passed, 4 skipped                   # PLATOON_PENDING=xfail
 功能点 84 个，其中 MVP 50 个；已有测试覆盖的 MVP：50/50
 ```
 
@@ -1038,7 +1038,7 @@ python tools/check_trace.py      # 确认你引用的功能点 ID 真实存在
 ## 10. 当前能力边界
 
 下表是当前代码的真实状态（1.2.0 正式发布）。完整测试全绿：
-**655 passed / 4 skipped**（不设置 `PLATOON_PENDING` 也全绿，没有 xfailed；跳过项为 Windows 专用脚本用例与 API 已存在的自检）。
+**674 passed / 4 skipped**（不设置 `PLATOON_PENDING` 也全绿，没有 xfailed；跳过项为 Windows 专用脚本用例与 API 已存在的自检）。
 
 ### 已实现
 
@@ -1070,7 +1070,8 @@ python tools/check_trace.py      # 确认你引用的功能点 ID 真实存在
   一条命令完成 vet → test → build/打包 → 安装/冒烟并输出带产物 SHA-256 的发布检查单；
   两者都支持 quick / standard / full、`--only` / `--skip` / `--report` / `--json`；失败与超时
   保留输出尾部，POSIX 超时会终止整个子进程组，`scripts/rolling_upgrade.py` 逐节点升级、
-  健康检查、失败自动回滚与手动回滚
+  健康检查、失败自动回滚与手动回滚；发布后的健康、审批积压、预算、任务失败与性能指标见
+  [发布后监控指标](OPS.md)
 - agent 生命周期：`standby` ↔ `active`，暂停 `suspended`，停止后 `exited`
 - 多成员组织：`members` 声明、owner/admin/member 权限矩阵、`inv_...` token 邀请/接受/撤销、
   浏览器邀请接受页、成员列表分页与筛选、成员移除与角色变更、最后 owner 保护、按成员记录任务

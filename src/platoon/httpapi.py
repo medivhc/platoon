@@ -131,6 +131,18 @@ class _ApiHandler(BaseHTTPRequestHandler):
     def do_POST(self) -> None:
         self._handle("POST", self._post)
 
+    def do_PUT(self) -> None:
+        self._handle("PUT", self._unsupported_method)
+
+    def do_PATCH(self) -> None:
+        self._handle("PATCH", self._unsupported_method)
+
+    def do_DELETE(self) -> None:
+        self._handle("DELETE", self._unsupported_method)
+
+    def do_OPTIONS(self) -> None:
+        self._handle("OPTIONS", self._unsupported_method)
+
     def _handle(self, method: str, handler: Callable[[], None]) -> None:
         try:
             handler()
@@ -216,6 +228,26 @@ class _ApiHandler(BaseHTTPRequestHandler):
         if payload is None:
             return
         self._submit(payload)
+
+    def _unsupported_method(self) -> None:
+        """未实现的方法也返回稳定 JSON 错误，而不是 BaseHTTPRequestHandler 的 501 HTML。"""
+        path = _normalize_path(urlsplit(self.path).path)
+        if path.startswith("/invitations/") and path.endswith("/accept"):
+            self._method_not_allowed("POST")
+            return
+        if not self._authorized():
+            self._error(HTTPStatus.UNAUTHORIZED, ERR_UNAUTHORIZED, "缺少或无效的访问令牌")
+            return
+        if _is_approval_takeover(path):
+            self._method_not_allowed("POST")
+            return
+        if path in _GET_ROUTES or path.startswith(("/tasks/", "/invitations/")):
+            self._method_not_allowed("GET")
+            return
+        if path in _POST_ROUTES:
+            self._method_not_allowed("POST")
+            return
+        self._error(HTTPStatus.NOT_FOUND, ERR_NOT_FOUND, f"未知路由：{path}")
 
     def _method_not_allowed(self, allow: str) -> None:
         self._error(

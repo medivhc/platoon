@@ -430,6 +430,150 @@ def test_F_COMM_004_takeover_endpoint_validates_and_completes(approval_server: s
 
 
 @pytest.mark.feature("F-COMM-004")
+def test_F_COMM_004_empty_approvals_page_is_explicit(server: str):
+    status, page = _request(f"{server}/approvals")
+    assert status == 200
+    assert page == {"org": "http-demo", "total": 0, "approvals": []}
+
+
+@pytest.mark.feature("F-COMM-004")
+def test_F_COMM_004_approval_routes_require_token(approval_server: str):
+    status, error, headers = _request(f"{approval_server}/approvals", token=None, include_headers=True)
+    assert status == 401
+    assert error["error"] == "unauthorized"
+    assert headers["WWW-Authenticate"] == "Bearer"
+
+    status, error = _request(
+        f"{approval_server}/approvals/t2/takeover",
+        method="POST",
+        payload={"decision": "cancel"},
+        token="wrong-token",
+    )
+    assert status == 401
+    assert error["error"] == "unauthorized"
+
+
+@pytest.mark.feature("F-COMM-004")
+def test_F_COMM_004_takeover_rejects_malformed_bodies(approval_server: str):
+    takeover = f"{approval_server}/approvals/t2/takeover"
+    cases = (
+        (b"", "请求体不能为空"),
+        (b"{", "不是合法 JSON"),
+        (b"[]", "必须是 JSON 对象"),
+        (b'{"payload": "continue"}', "decision"),
+        (b'{"decision": 1}', "decision"),
+        (b'{"decision": "Cancel"}', "decision"),
+    )
+    for raw, fragment in cases:
+        status, error = _request(takeover, method="POST", raw=raw)
+        assert status == 400, (raw, status, error)
+        assert error["error"] == "invalid_request"
+        assert fragment in error["reason"]
+
+
+@pytest.mark.feature("F-COMM-004")
+def test_F_COMM_004_takeover_rejects_unsupported_methods_with_json_envelope(approval_server: str):
+    status, error, headers = _request(f"{approval_server}/approvals", method="PUT", include_headers=True)
+    assert status == 405
+    assert error["error"] == "method_not_allowed"
+    assert headers["Allow"] == "GET"
+
+    status, error, headers = _request(
+        f"{approval_server}/approvals/t2/takeover", method="PATCH", include_headers=True
+    )
+    assert status == 405
+    assert error["error"] == "method_not_allowed"
+    assert headers["Allow"] == "POST"
+
+    status, error = _request(f"{approval_server}/approvals", method="DELETE", token=None)
+    assert status == 401
+    assert error["error"] == "unauthorized"
+
+    status, error = _request(f"{approval_server}/unknown", method="DELETE")
+    assert status == 404
+    assert error["error"] == "not_found"
+
+
+@pytest.mark.feature("F-COMM-004")
+def test_F_COMM_004_takeover_deliver_wraps_scalar_payload(approval_server: str):
+    status, created = _request(
+        f"{approval_server}/tasks",
+        method="POST",
+        payload={"goal": "交付登录功能", "acceptance": "可以登录", "to": "pm"},
+    )
+    assert status == 202
+    assert created["task"] == "t1"
+    task_id = _wait_for_approval(approval_server)["id"]
+
+    status, task = _request(
+        f"{approval_server}/approvals/{task_id}/takeover",
+        method="POST",
+        payload={"decision": "deliver", "payload": 42},
+    )
+    assert status == 200
+    assert task["task"] == task_id
+    assert task["state"] == "succeeded"
+    assert task["result"] == {"value": 42}
+
+    status, refreshed = _request(f"{approval_server}/tasks/{task_id}")
+    assert status == 200
+    assert refreshed["state"] == "succeeded"
+    assert "approval" not in refreshed
+
+
+@pytest.mark.feature("F-COMM-004")
+def test_F_COMM_004_takeover_cancel_closes_approval(approval_server: str):
+    status, created = _request(
+        f"{approval_server}/tasks",
+        method="POST",
+        payload={"goal": "交付登录功能", "acceptance": "可以登录", "to": "pm"},
+    )
+    assert status == 202
+    assert created["task"] == "t1"
+    task_id = _wait_for_approval(approval_server)["id"]
+
+    status, task = _request(
+        f"{approval_server}/approvals/{task_id}/takeover",
+        method="POST",
+        payload={"decision": "cancel"},
+    )
+    assert status == 200
+    assert task["task"] == task_id
+    assert task["state"] == "cancelled"
+
+    status, page = _request(f"{approval_server}/approvals")
+    assert status == 200
+    assert page["total"] == 0
+    assert page["approvals"] == []
+
+
+@pytest.mark.feature("F-COMM-004")
+def test_F_COMM_004_takeover_on_terminal_task_reports_already_ended(approval_server: str):
+    status, created = _request(
+        f"{approval_server}/tasks",
+        method="POST",
+        payload={"goal": "交付登录功能", "acceptance": "可以登录", "to": "pm"},
+    )
+    assert status == 202
+    assert created["task"] == "t1"
+    task_id = _wait_for_approval(approval_server)["id"]
+    takeover = f"{approval_server}/approvals/{task_id}/takeover"
+
+    status, task = _request(
+        takeover,
+        method="POST",
+        payload={"decision": "deliver", "payload": {"artifact": "human.py"}},
+    )
+    assert status == 200
+    assert task["state"] == "succeeded"
+
+    status, error = _request(takeover, method="POST", payload={"decision": "cancel"})
+    assert status == 400
+    assert error["error"] == "task_already_ended"
+    assert "已结束" in error["reason"]
+
+
+@pytest.mark.feature("F-COMM-004")
 def test_F_COMM_004_unhandled_exception_becomes_internal_error_without_traceback():
     from platoon.httpapi import ApiServer
 

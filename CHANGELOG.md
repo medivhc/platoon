@@ -5,15 +5,29 @@
 
 ## [Unreleased]
 
+### 新增
+
+- 发布后监控指标（P64）：新增 [`docs/OPS.md`](docs/OPS.md)，把 `/health`、`/approvals`、
+  `/usage`、`/tasks/<id>`、成员审计、录制与 tracekit 事件整理成可采集的指标清单，给出
+  审批积压、预算利用率、任务失败率、回放分叉与性能基线的初始告警线、采集脚本、仪表盘布局
+  和发布后 0–1h / 1–24h / 7d 检查清单。当前版本没有内置 `/metrics`，指标由外部采集器从现有
+  端点与文件换算，边界在第 8 节明确列出。
+
 ### 测试
 
-- HTTP 渠道契约快照（P63）：新增 [`tests/contract/http_api_snapshot.json`](tests/contract/http_api_snapshot.json)
-  与 [`tests/contract/test_http_api_contract.py`](tests/contract/test_http_api_contract.py)，
-  用请求/响应 schema 快照和字段枚举覆盖任务、审批、用量、成员与邀请共 11 个端点；
-  新增真实组织的“审批 → 接管 → 导出录制 → 回放”交叉验证，回放后的 task 快照仍满足
-  同一份契约。另用坏组织验证 `500 internal_error` 不泄露异常细节。全量测试同步为
-  `655 passed, 4 skipped`。见
-  [`docs/acceptance/p63-contract-audit.md`](docs/acceptance/p63-contract-audit.md)。
+- 审批 HTTP 回归加固（P64）：新增 7 条用例覆盖空审批列表、`/approvals` 与接管路径鉴权、
+  空/非法 JSON、非对象请求体、缺失或非法 `decision`、非字符串 `continue` payload、取消后
+  审批清空、终态重复接管、deliver 标量 payload 包装，以及 PUT / PATCH / DELETE / OPTIONS
+  的稳定 JSON 405 与 `Allow` 头。修复 `tests/bench/test_bench_thresholds.py` 合入后丢失
+  `import os` 导致的 20 个 fixture setup error。全量测试同步为 `674 passed, 4 skipped`。
+  见 [`docs/acceptance/p64-monitor-metrics.md`](docs/acceptance/p64-monitor-metrics.md)。
+- 发布加固与守卫整合（P63）：把 P61 发布后基准的 9 条关键路径中位数纳入 P62 阈值校验，
+  要求阈值不低于已发布观察线且至少保留 2× 余量；新增阈值闭区间、冷启动 3× 严格边界、
+  参数缺失/错误、重复与非有限阈值 5 条守卫边界用例。新增
+  `tests/release/test_release_checklist_scripts.py`，从 `install.sh` / `install.ps1` /
+  `rolling_upgrade.py --help` 读取真实选项，对照 RELEASE、ROLLING-UPGRADE 与发布检查单，
+  并修正安装/升级示例仍引用 `1.0.0` 的版本漂移。全量测试同步为
+  `632 passed, 4 skipped`。见 [`docs/acceptance/p63-release-hardening.md`](docs/acceptance/p63-release-hardening.md)。
 - 热路径性能阈值断言（P62）：把基准观察线变成默认随 `pytest` 执行的回归保护。新增
   `tests/bench/test_bench_thresholds.py` 与 `tests/bench/thresholds.json`，覆盖 spec /
   decision / pipeline / e2e / CLI 共 19 个场景；阈值相对当前中位数保留约 8–120 倍余量，专门拦截
@@ -23,6 +37,10 @@
 
 ### 文档
 
+- 发布后基准刷新（P64）：按 P61 相同的 3 轮 × 每场景 5 样本，在 `d9e126d` 上刷新
+  spec / decision / pipeline / e2e / CLI 基准；任务链路、CLI 与微基准均在 P61 的同一量级，
+  `task-throughput` 约 3626 tasks/s、CLI 冷启动约 30.6ms，未发现可复现回归。见
+  [`docs/benchmarks.md`](docs/benchmarks.md) 第 11 节。
 - 新用户走查与核心场景图文（P60）：按 README 快速开始实测安装、demo、run、replay、compare、
   shell、HTTP 与成员流，修正成员/审计命令的 `--record-dir` 一致性偏差；新增
   [`docs/tutorial/04-members-and-approval.md`](docs/tutorial/04-members-and-approval.md)

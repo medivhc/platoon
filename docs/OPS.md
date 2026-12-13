@@ -1,0 +1,269 @@
+# 发布后监控指标（OPS）
+
+本文面向 Platoon v1.2.0 及之后的运维与值班同学，说明**发布后应该看什么、从哪里取数、
+什么情况需要告警、出了问题先查哪里**。目标是用现有 HTTP API、录制、审计日志、tracekit
+事件与性能基准搭出最小可观测面，不要求额外部署时序数据库。
+
+> 当前版本没有内置 Prometheus `/metrics` 端点，也没有聚合任务列表接口。本文的指标名是
+> 约定的导出名，需要用脚本从现有端点与文件换算；已知边界见第 8 节。
+
+## 1. 数据源
+
+| 数据源 | 获取方式 | 建议频率 | 主要用途 |
+| --- | --- | --- | --- |
+| 健康检查 | `GET /health` | 15s | 进程存活、版本、组织名与角色列表；无需令牌 |
+| 待审批任务 | `GET /approvals` | 30s | 审批积压、最老等待时长、打回次数与原因 |
+| 预算用量 | `GET /usage`、`GET /budget` | 60s | 预算消耗、模型调用、成本、利用率 |
+| 单任务快照 | `GET /tasks/<id>` | 提交后按需 | 终态、结果、失败原因、`awaiting_human` 时的 `approval` |
+| 成员名册 | `GET /members` | 5m | 成员数、角色分布、邀请状态 |
+| 审计日志 | `<record-dir>/members.audit.jsonl` | 持续 tail | 接管、邀请、角色变更、拒绝与时间线 |
+| 录制文件 | `--export` / `--record-dir` 下的 JSON | 按运行 | 任务事件、模型调用、人类操作；离线统计任务成功率 |
+| tracekit 事件 | `PLATOON_TRACE_DIR` 下的 NDJSON | 持续 | 阶段耗时、派工/交付/验收、生命周期 |
+| 性能基准 | `python -m tests.bench --json`、`tools/bench.py --json` | 每周 / 每次发布 | 中位数与 p95 趋势、回归门禁 |
+
+最小采集只需要 `curl` 或任意 HTTP 客户端；如果使用 Prometheus，建议在 node_exporter 的
+textfile collector 目录写一个 `platoon.prom`，由 30s 一次的 systemd timer 刷新。
+
+## 2. 指标定义
+
+### 2.1 可用性与错误
+
+| 指标 | 定义 | 来源 | 初始告警线 |
+| --- | --- | --- | --- |
+| `platoon_up` | `/health` 返回 200 为 1，否则 0 | `/health` | 连续 3 次为 0（P1） |
+| `platoon_http_errors_total{code}` | 按错误码累计 400/401/404/405/429/500 | 服务响应或访问日志 | 5xx > 0 持续 5m（P1） |
+| `platoon_http_error_ratio` | 非 2xx 请求 / 总请求 | 访问日志 | > 5% 持续 10m（P2） |
+| `platoon_rate_limited_total` | 429 次数 | `/tasks`、`/webhook` 响应 | 占提交量 > 10% 持续 10m（P2） |
+
+`/health` 返回示例：
+
+```json
+{"ok": true, "version": "1.2.0", "org": "demo", "roles": ["pm", "dev"]}
+```
+
+### 2.2 审批积压
+
+| 指标 | 定义 | 来源 |
+| --- | --- | --- |
+| `platoon_approval_backlog` | `GET /approvals` 的 `total` | `/approvals` |
+| `platoon_approval_oldest_age_seconds` | 当前时间 - 该任务首次出现在列表中的时间 | 监控侧维护 `first_seen` |
+| `platoon_approval_rejections` | 待审批任务的 `rejections` 之和 | `/approvals` 每项 |
+| `platoon_approval_decisions_total{decision,outcome}` | continue/deliver/cancel 的次数与结果 | 审计日志 `action=takeover` |
+
+`GET /approvals` 每项带 `id`、`state`、`rejections`、`reason` 与 `actions`：
+
+```json
+{
+  "org": "demo",
+  "total": 1,
+  "approvals": [
+    {
+      "id": "t2",
+      "state": "awaiting_human",
+      "rejections": 3,
+      "reason": "连续打回 3 次（上限 3），最近一次：缺少错误处理",
+      "actions": [
+        {"decision": "continue", "requires_payload": true},
+        {"decision": "deliver", "requires_payload": true},
+        {"decision": "cancel", "requires_payload": false}
+      ]
+    }
+  ]
+}
+```
+
+任务快照没有 `created_at`，因此“最老等待时长”需要监控侧记录首次看到的时间；进程重启后
+从第一次重新看到开始计时，并在仪表盘上标注这是下界。
+
+### 2.3 预算与模型成本
+
+`GET /usage`（或 `/budget`）返回总账；`?agent=pm` 返回单个角色：
+
+```json
+{
+  "org": "demo",
+  "used": 120,
+  "limit": 1000,
+  "remaining": 880,
+  "model_calls": 12,
+  "model_cost": 0.42,
+  "spend": 0.42,
+  "utilization": 0.12
+}
+```
+
+| 指标 | 定义 | 告警线 |
+| --- | --- | --- |
+| `platoon_budget_used` / `limit` | 总已用与总上限 | 利用率 > 0.9（P2），达到 1.0（P1） |
+| `platoon_budget_utilization` | `used / limit` | 连续 3 个采集点上升过快时查模型调用量 |
+| `platoon_model_calls_total` | `model_calls` | 与任务量同比异常升高时查打回/重试 |
+| `platoon_model_cost` / `spend` | 模型成本与总支出 | 超过组织日预算（P2） |
+
+### 2.4 任务成功与回放
+
+HTTP 只有 `GET /tasks/<id>`，没有任务列表；聚合指标从录制或 tracekit 计算：
+
+- `platoon_task_terminal_total{state}`：录制 `task_events` 中 `succeeded` / `failed` / `cancelled`
+  的最终状态计数；
+- `platoon_task_failure_ratio`：`failed` / 全部终态；
+- `platoon_replay_total`：`platoon replay` 次数；
+- `platoon_replay_diverged_total`：退出码 2 且错误码为 `replay_diverged` 的次数；
+- `platoon_invalid_recording_total`：错误码为 `invalid_recording` 的次数。
+
+初始告警线：失败率 > 20% 持续 30m（P2）；出现任意 `replay_diverged`（P1，说明同一录制
+无法确定性复现，必须先保留录制与版本信息）。
+
+### 2.5 性能
+
+性能指标不是在线请求延迟，而是同机基线：
+
+| 指标 | 场景 | P64 参考中位 | 门禁 |
+| --- | --- | ---: | --- |
+| `platoon_benchmark_median_ms{scenario="task-direct"}` | 人类 → worker 直接交付 | 0.190ms | 阈值 3ms |
+| `platoon_benchmark_median_ms{scenario="task-pm"}` | PM 委派 → 验收 → 回交 | 0.364ms | 阈值 4ms |
+| `platoon_benchmark_median_ms{scenario="task-throughput"}` | 500 条 × 5 轮单任务 | 0.276ms（约 3626 tasks/s） | 阈值 3ms |
+| `platoon_benchmark_median_ms{scenario="launch",roles="1"}` | 单角色启动 | 1.90ms | 阈值 30ms |
+| `platoon_benchmark_median_ms{scenario="cli-cold-start"}` | `python -m platoon --version` | 30.6ms | 阈值 300ms |
+
+默认 `pytest` 会执行 `tests/bench/test_bench_thresholds.py`，超过阈值直接失败；精确的
+10%～25% 回归用 `tools/bench_gate.py` 在同机交替采样后判断。完整数字见
+[benchmarks.md](benchmarks.md) 第 11 节。
+
+## 3. 采集示例
+
+### 3.1 curl
+
+```bash
+export PLATOON_BASE=http://127.0.0.1:8080
+export PLATOON_API_TOKEN=change-me
+
+curl -fsS "$PLATOON_BASE/health"
+curl -fsS -H "Authorization: Bearer $PLATOON_API_TOKEN" "$PLATOON_BASE/approvals"
+curl -fsS -H "Authorization: Bearer $PLATOON_API_TOKEN" "$PLATOON_BASE/usage"
+curl -fsS -H "Authorization: Bearer $PLATOON_API_TOKEN" "$PLATOON_BASE/members?limit=1"
+```
+
+`curl -f` 在 4xx/5xx 时返回非零，适合直接作为健康检查；需要区分错误码时读取响应体的
+`error` 字段。
+
+### 3.2 最小 Python 采集器
+
+下面的脚本只依赖标准库，输出一行 JSON，可接到任意日志/指标系统：
+
+```python
+# scrape_platoon.py
+import json
+import os
+import time
+from urllib.request import Request, urlopen
+
+BASE = os.environ["PLATOON_BASE"]
+TOKEN = os.environ["PLATOON_API_TOKEN"]
+HEADERS = {"Authorization": f"Bearer {TOKEN}"}
+
+
+def get(path):
+    with urlopen(Request(BASE + path, headers=HEADERS), timeout=5) as response:
+        return response.status, json.load(response)
+
+
+started = time.time()
+try:
+    status, health = get("/health")
+    usage_status, usage = get("/usage")
+    approvals_status, approvals = get("/approvals")
+    metrics = {
+        "up": int(status == 200),
+        "version": health["version"],
+        "org": health["org"],
+        "approval_backlog": approvals["total"],
+        "approval_rejections": sum(item.get("rejections", 0) for item in approvals["approvals"]),
+        "budget_used": usage["used"],
+        "budget_limit": usage["limit"],
+        "budget_utilization": usage["utilization"],
+        "model_calls": usage["model_calls"],
+        "model_cost": usage["model_cost"],
+        "scrape_duration_ms": round((time.time() - started) * 1000, 2),
+    }
+except Exception as exc:  # 网络/鉴权/解析失败都算不可用
+    metrics = {"up": 0, "error": str(exc)}
+
+print(json.dumps(metrics, ensure_ascii=False))
+```
+
+建议用 systemd timer 或 cron 每 30s 执行一次。需要 Prometheus 文本格式时，把字段映射为
+`platoon_up`、`platoon_approval_backlog`、`platoon_budget_utilization` 等即可。
+
+## 4. 告警建议
+
+| 级别 | 条件 | 首要动作 |
+| --- | --- | --- |
+| P1 | `platoon_up` 连续 3 次为 0 | 检查进程、端口、令牌与 `record-dir` 磁盘；重启后先 `platoon replay` 抽检 |
+| P1 | 出现任意 `internal_error`（500） | 查服务端 traceback 与请求路径；保留录制和审计 |
+| P1 | 出现任意 `replay_diverged` | 保留录制、版本、组织声明；不要覆盖原录制，按 `invalid_recording` / 分叉指引排查 |
+| P1 | 预算利用率达到 1.0 | 暂停新任务，确认是单价、重试还是打回导致 |
+| P2 | 审批积压 > 10 或最老等待 > 30m | 查 `reason` 与 `rejections`，通知 owner/admin 接管 |
+| P2 | 5xx 比例 > 1% / 非 2xx 比例 > 5% | 按错误码分组；401 查令牌轮换，429 查限流配置 |
+| P2 | 任务失败率 > 20% 持续 30m | 查 `failure_reason`、模型调用与工具错误 |
+| P2 | 阈值测试或基准门禁失败 | 先复跑同机基线，确认不是负载；再看中位数倍数 |
+| P3 | CLI 冷启动 > 300ms 或单场景超过阈值 2× | 检查是否新增顶层重依赖，按 benchmarks 第 9 节定位 |
+
+告警线是起点，不是 SLA。请按组织的任务量、审批人工作时间和预算规模调整；调整后把
+阈值与理由写回本文或组织自己的 runbook。
+
+## 5. 仪表盘布局
+
+建议四行：
+
+1. **可用性**：`platoon_up`、5xx/429 比例、最近一次成功采集时间；
+2. **审批**：积压数量、最老等待时长、按 `reason` 的打回次数 Top 5；
+3. **预算**：used/limit、利用率、模型调用与成本趋势；
+4. **性能**：`task-direct`、`task-pm`、`task-throughput`、`launch`、`cli-cold-start` 的
+   中位数与 p95，叠加 P64 观察线和阈值线。
+
+任务成功率与回放指标可以放在第二块或单独一块；它们来自录制/日志，刷新频率可以低于
+HTTP 指标。
+
+## 6. 日志与追踪
+
+- `platoon serve` 通过 `platoon.httpapi` logger 输出访问日志；邀请 URL 中的 token 会被替换为
+  `<redacted>`，不会写进日志。
+- `--json` 启动时先输出一行 `{"event": "listening", "url": ...}`，可用于进程管理器的就绪探针。
+- 未捕获异常只在服务端记录 traceback，HTTP 响应固定为
+  `{"error": "internal_error", ...}`，不泄露内部细节。
+- 设置 `PLATOON_TRACE_DIR` 后，tracekit 事件包含 `pipeline.stage.start/end`、`task.dispatch`、
+  `task.deliver`、`acceptance.result`、`lifecycle.start/stop`，按 trace id 串联。
+  查询示例：
+
+```bash
+export PLATOON_TRACE_DIR=/var/log/tracekit/platoon
+tracekit stats --dir "$PLATOON_TRACE_DIR" --by event --top 20
+tracekit query --dir "$PLATOON_TRACE_DIR" --event 'acceptance.result' --kv 'result=rejected'
+tracekit tail --dir "$PLATOON_TRACE_DIR" --level warn --json
+```
+
+- 审计日志 `members.audit.jsonl` 每行包含 `seq`、`at`、`actor`、`action`、`target`、`outcome`，
+  需要时带 `detail`；适合做成员变更与接管审计，不建议作为高频指标的唯一来源。
+
+## 7. 发布后检查清单
+
+| 时间窗 | 检查 |
+| --- | --- |
+| 发布后 0–1h | `/health`、错误码分布、审批积压、预算利用率；跑一次 `run → replay` smoke |
+| 1–24h | 任务失败率、429、审计写入、磁盘余量；抽查 1 份录制能否回放 |
+| 7d | 3×5 基准刷新、阈值测试、令牌轮换、审计/录制保留策略 |
+
+发布回放与验收流程见 [RELEASE.md](RELEASE.md)，滚动升级见
+[ROLLING-UPGRADE.md](ROLLING-UPGRADE.md)，HTTP 端点与错误语义见
+[USER-GUIDE.md](USER-GUIDE.md) 8.2。
+
+## 8. 已知边界
+
+- v1.2.0 没有内置 `/metrics`、时序数据库或告警引擎；本文的指标需要外部采集器换算。
+- HTTP 没有任务列表接口，只有 `GET /tasks/<id>` 与 `GET /approvals`；全量任务统计请从录制、
+  审计或 tracekit 计算。
+- 任务快照没有创建时间，审批等待时长是监控侧首次观察到的时间下界。
+- 服务默认只监听 `127.0.0.1`，不内置 TLS；对外暴露时请放在反向代理后并启用令牌。
+- 组织状态与任务表在进程内，崩溃后从 `record-dir` 恢复；重启窗口内的指标需要按不可用处理。
+- 阈值与基线来自同一台共享开发机，跨机器只用于拦截数量级异常；更严格的 SLA 需要固定
+  runner 与更长采样。

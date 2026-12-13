@@ -5,6 +5,14 @@
 
 ## [Unreleased]
 
+### 变更
+
+- 最大模块拆分（P54）：`src/platoon/cli.py` 从 1277 行拆为入口/`run` 命令与
+  `cli_parser`（参数解析）、`cli_common`（退出码、错误提示、渲染与共享工具）、
+  `cli_commands`（其余子命令）、`cli_shell`（交互 shell）四个职责模块。`platoon.cli`
+  继续 re-export 原有符号，CLI 参数、输出、退出码与测试导入方式均不变。见
+  [`docs/acceptance/p54-refactor-iter.md`](docs/acceptance/p54-refactor-iter.md)。
+
 ### 修复
 
 - 回放稳定性扩展（P52）：识别系统时钟向前/向后跳变，不再把仍在推进的回放误判为

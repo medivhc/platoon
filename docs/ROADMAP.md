@@ -190,3 +190,25 @@ CLI、HTTP、持久化与文档之间的缝隙。
 - 全量测试：`541 passed, 4 skipped`（跳过项为 3 条 Windows/PowerShell 用例 +
   1 条 `platoon.api` 自检）。
 - 验收记录：[`docs/acceptance/p52-stability-iter.md`](acceptance/p52-stability-iter.md)。
+
+## P54 · 最大模块拆分（`p54-refactor-iter`）
+
+**目标**：对仓库最大的源文件做职责拆分，降低单文件复杂度与并行改动冲突面，
+同时保持公开 CLI/API 契约与测试导入方式不变。
+
+### 目标清单
+
+- [x] 统计并记录 Top3 大文件：`cli.py` 1277 行、`membership.py` 1220 行、`org.py` 761 行。
+- [x] 将最大的 `cli.py` 拆为 `cli_parser` / `cli_common` / `cli_commands` / `cli_shell`，
+      `cli.py` 保留入口、`run` 命令与向后兼容 re-export。
+- [x] 保持 `import platoon.cli as cli`、`from platoon.cli import _build_parser` 等既有
+      导入与 `monkeypatch.setattr(cli, "_repl", ...)` 的打桩语义不变。
+- [x] 同步 README、CHANGELOG 与验收记录。
+
+### 执行结果（2026-12-13）
+
+- `cli.py` 由 1277 行降至 235 行（约 -82%），四个新模块分别承担参数解析、共享工具、
+  子命令实现与交互 shell。
+- 全量测试：`541 passed, 4 skipped`；`ruff`、`ruff format --check`、`mypy`、构建、
+  trace、文档/CLI 示例/版本检查全绿。
+- 验收记录：[`docs/acceptance/p54-refactor-iter.md`](acceptance/p54-refactor-iter.md)。

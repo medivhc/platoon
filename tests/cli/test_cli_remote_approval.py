@@ -7,21 +7,17 @@
 from __future__ import annotations
 
 import json
-import os
-import signal
-import socket
-import subprocess
-import sys
 import time
 from pathlib import Path
 from typing import Any
+from urllib.error import HTTPError
+from urllib.request import Request, urlopen
 
 import pytest
 
-from tests.support import cli_env
-from tests.support import readline as _readline
+from tests.support import free_port
 from tests.support import run_cli as _run
-from tests.support import stderr_when_stopped as _stderr_when_stopped
+from tests.support.http import serve_org
 
 TOKEN = "p67-secret"
 
@@ -36,6 +32,13 @@ roles:
     reports_to: pm
     budget: 10000
     model: scripted
+members:
+  alice:
+    role: owner
+  bob:
+    role: admin
+  carol:
+    role: member
 supervision:
   max_rejections: 1
 """
@@ -85,55 +88,13 @@ def _serve(tmp_path: Path):
     spec.write_text(SPEC, encoding="utf-8")
     script.write_text(SCRIPT, encoding="utf-8")
 
-    env = cli_env()
-    proc = subprocess.Popen(
-        [
-            sys.executable,
-            "-m",
-            "platoon",
-            "serve",
-            str(spec),
-            "--script",
-            str(script),
-            "--record-dir",
-            str(tmp_path / "recordings"),
-            "--port",
-            "0",
-            "--token",
-            TOKEN,
-            "--json",
-        ],
+    yield from serve_org(
         cwd=tmp_path,
         spec_path=spec,
         script_path=script,
         record_dir=tmp_path / "recordings",
         token=TOKEN,
     )
-    try:
-        assert proc.stdout is not None
-        line = _readline(proc.stdout, timeout=20)
-        if not line:
-            detail = _stderr_when_stopped(proc)
-            raise AssertionError(f"HTTP 服务启动失败：{detail}")
-        info = json.loads(line)
-        assert info["event"] == "listening"
-        yield info["url"]
-    finally:
-        try:
-            if proc.poll() is None:
-                if os.name == "nt":
-                    proc.terminate()
-                else:
-                    proc.send_signal(signal.SIGINT)
-                try:
-                    proc.wait(timeout=10)
-                except subprocess.TimeoutExpired:
-                    proc.kill()
-                    proc.wait(timeout=10)
-        finally:
-            for stream in (proc.stdout, proc.stderr):
-                if stream is not None:
-                    stream.close()
 
 
 @pytest.fixture
@@ -392,6 +353,43 @@ def test_F_CLI_011_takeover_on_terminal_task_reports_already_ended(approval_serv
     assert repeated.returncode == 2
     assert "task_already_ended" in repeated.stderr
     assert "已结束" in repeated.stderr
+
+
+@pytest.mark.feature("F-CLI-011")
+def test_F_CLI_011_takeover_can_act_as_a_named_member(approval_server: str, tmp_path: Path):
+    _submit_and_wait_for_approval(approval_server)
+
+    result = _run(
+        ["takeover", "t2", "cancel", "--as", "bob", "--url", approval_server, "--token", TOKEN],
+        cwd=tmp_path,
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert "已接管 t2（cancel）：cancelled" in result.stdout
+
+
+@pytest.mark.feature("F-CLI-011")
+def test_F_CLI_011_takeover_reports_invalid_member_identity(approval_server: str, tmp_path: Path):
+    _submit_and_wait_for_approval(approval_server)
+
+    unknown = _run(
+        ["takeover", "t2", "cancel", "--as", "nobody", "--url", approval_server, "--token", TOKEN],
+        cwd=tmp_path,
+    )
+    assert unknown.returncode == 2
+    assert "member_not_found" in unknown.stderr
+    assert "Traceback" not in unknown.stderr
+
+    denied = _run(
+        ["takeover", "t2", "cancel", "--as", "carol", "--url", approval_server, "--token", TOKEN],
+        cwd=tmp_path,
+    )
+    assert denied.returncode == 2
+    assert "permission_denied" in denied.stderr
+
+    status, page = _request(f"{approval_server}/approvals")
+    assert status == 200
+    assert page["total"] == 1
 
 
 @pytest.mark.feature("F-CLI-011")

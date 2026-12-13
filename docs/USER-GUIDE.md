@@ -61,7 +61,7 @@ pre-commit install        # 可选：提交前自动跑 lint、类型检查、�
 
 ```bash
 python -c "import platoon; print(platoon.__version__)"
-# 1.2.0
+# 1.2.1
 ```
 
 ---
@@ -79,9 +79,9 @@ python tools/check_trace.py              # 可追溯性：每个 [MVP] 功能点
 在当前分支上的预期结果（与本指南编写时一致）：
 
 ```text
-726 passed, 4 skipped                   # 不设置 PLATOON_PENDING
-726 passed, 4 skipped                   # PLATOON_PENDING=xfail
-功能点 85 个，其中 MVP 51 个；已有测试覆盖的 MVP：51/51
+757 passed, 4 skipped                   # 不设置 PLATOON_PENDING
+757 passed, 4 skipped                   # PLATOON_PENDING=xfail
+功能点 87 个，其中 MVP 51 个；已有测试覆盖的 MVP：51/51
 ```
 
 > 所有 MVP 功能点均已实现，当前没有 xfailed 用例。`PLATOON_PENDING=xfail` 仍保留：将来新增功能、先写失败用例时，它会把 `NotImplementedError` 记为 xfail，其它失败照常让流水线变红。
@@ -295,6 +295,7 @@ platoon serve org.yaml --script demo-turns.yaml --port 8080 --token "$PLATOON_AP
 # 远程审批：查询运行中服务的待审批任务并执行接管
 platoon approvals --url http://127.0.0.1:8080 --token "$PLATOON_API_TOKEN"
 platoon takeover t2 continue "补上错误处理" --url http://127.0.0.1:8080 --token "$PLATOON_API_TOKEN"
+platoon takeover t2 cancel --as bob --url http://127.0.0.1:8080 --token "$PLATOON_API_TOKEN"
 
 # 交互式 shell 内查询用量明细
 usage pm
@@ -358,8 +359,9 @@ platoon errors --category member --json
   后除 `/health` 外都要求 Bearer 令牌。详见 8.2。
 - `approvals` / `takeover` 是远程审批命令，直接连接运行中的 `platoon serve`，不需要进入交互式
   shell。`approvals [--url URL] [--token TOKEN] [--timeout SECONDS] [--json]` 列出等待人工接管的
-  任务；`takeover <id> <continue|deliver|cancel> [payload]` 执行接管，`continue` / `deliver`
-  必须带 payload，`deliver` 的 payload 按 JSON 解析。服务地址默认取 `PLATOON_API_URL` 或
+  任务；`takeover <id> <continue|deliver|cancel> [payload] [--as MEMBER]` 执行接管，`continue` /
+  `deliver` 必须带 payload，`deliver` 的 payload 按 JSON 解析。`--as` 声明以哪个组织成员身份执行，
+  服务端按该成员校验权限并写入审计；省略时使用默认 owner。服务地址默认取 `PLATOON_API_URL` 或
   `http://127.0.0.1:8080`，令牌默认取 `PLATOON_API_TOKEN`。服务端错误码原样输出并按目录映射
   退出码；连接失败为 `cli_error`（退出码 1）。
 
@@ -944,9 +946,9 @@ PLATOON_API_TOKEN=secret platoon serve org.yaml --script turns.yaml --port 8080
 | `POST /webhook` | 与 `POST /tasks` 等价的 webhook 风格入口 |
 | `GET /tasks/<id>` | 查询任务；未知任务返回 `404 unknown_task`。任务处于 `awaiting_human` 时额外返回 `approval`（`reason` 与 `actions`） |
 | `GET /approvals` | 列出等待人工接管的任务：`{"org", "total", "approvals": [...]}`，每项带 `reason` 与 `actions` |
-| `POST /approvals/<id>/takeover` | 提交 `{"decision": "continue|deliver|cancel", "payload": ...}` 执行人工接管；`continue` / `deliver` 必须带 payload，`continue` 的 payload 必须是字符串，返回 `200` 与任务快照 |
-| `GET /metrics` | 监控指标：版本、运行时长、任务状态计数、审批积压、角色状态、预算与监督状态；`?format=prometheus` 返回 Prometheus 文本，非法 `format` 返回 `400 invalid_request` |
-| `GET /dashboard` | 浏览器监控页：任务状态、待审批、预算与角色概览，每 30 秒自动刷新；动态内容经过 HTML 转义 |
+| `POST /approvals/<id>/takeover` | 提交 `{"decision": "continue|deliver|cancel", "payload": ..., "actor": "member"}` 执行人工接管；`actor` 可选，省略时使用默认 owner，非法身份返回稳定错误码；`continue` / `deliver` 必须带 payload，`continue` 的 payload 必须是字符串，返回 `200` 与任务快照 |
+| `GET /metrics` | 监控指标：版本、运行时长、任务状态计数、审批积压、角色状态、预算、监督状态与内置告警；`?format=prometheus` 返回 Prometheus 文本，非法 `format` 返回 `400 invalid_request` |
+| `GET /dashboard` | 浏览器监控页：任务状态、待审批、预算、告警与角色概览，每 30 秒自动刷新；动态内容经过 HTML 转义 |
 | `GET /usage[?agent=pm]` | 预算与用量明细；未知角色返回 `400 unknown_agent` |
 | `GET /budget[?agent=pm]` | `/usage` 的兼容别名 |
 | `GET /members[?role=&query=&limit=&offset=]` | 成员名册分页与筛选；返回 `items` / `total` / `limit` / `offset` / `next_offset` |
@@ -998,7 +1000,7 @@ platoon approvals --url http://127.0.0.1:8080 --token "$PLATOON_API_TOKEN"
 # 继续、人工交付或取消
 platoon takeover t2 continue "补上错误处理" --url http://127.0.0.1:8080 --token "$PLATOON_API_TOKEN"
 platoon takeover t2 deliver '{"artifact": "human.py"}' --url http://127.0.0.1:8080 --token "$PLATOON_API_TOKEN"
-platoon takeover t2 cancel --url http://127.0.0.1:8080 --token "$PLATOON_API_TOKEN"
+platoon takeover t2 cancel --as bob --url http://127.0.0.1:8080 --token "$PLATOON_API_TOKEN"
 ```
 
 服务默认只监听 `127.0.0.1`；要暴露到网络时请显式设置 `--host` 并配置令牌。
@@ -1072,8 +1074,8 @@ python tools/check_trace.py      # 确认你引用的功能点 ID 真实存在
 
 ## 10. 当前能力边界
 
-下表是当前代码的真实状态（1.2.0 正式发布）。完整测试全绿：
-**726 passed / 4 skipped**（不设置 `PLATOON_PENDING` 也全绿，没有 xfailed；跳过项为 Windows 专用脚本用例与 API 已存在的自检）。
+下表是当前代码的真实状态（1.2.1 正式发布）。完整测试全绿：
+**757 passed / 4 skipped**（不设置 `PLATOON_PENDING` 也全绿，没有 xfailed；跳过项为 Windows 专用脚本用例与 API 已存在的自检）。
 
 ### 已实现
 

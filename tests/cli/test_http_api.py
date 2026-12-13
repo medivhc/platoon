@@ -6,19 +6,13 @@
 from __future__ import annotations
 
 import json
-import os
-import signal
-import subprocess
-import sys
 import time
 from pathlib import Path
 from typing import Any
 
 import pytest
 
-from tests.support import cli_env
-from tests.support import readline as _readline
-from tests.support import stderr_when_stopped as _stderr_when_stopped
+from tests.support.http import request_json, request_text, serve_org
 
 TOKEN = "w18-secret"
 
@@ -90,6 +84,31 @@ dev:
   - {action: deliver, status: success, artifact: login_v3.py}
 """
 
+MEMBER_APPROVAL_SPEC = """\
+org: member-approval-demo
+roles:
+  pm:
+    reports_to: null
+    budget: 10000
+    model: scripted
+  dev:
+    reports_to: pm
+    budget: 10000
+    model: scripted
+members:
+  alice:
+    role: owner
+  bob:
+    role: admin
+  carol:
+    role: member
+supervision:
+  heartbeat_timeout_s: 1.0
+  max_rejections: 2
+  max_violations: 2
+  max_invalid_outputs: 2
+"""
+
 pytestmark = pytest.mark.v2
 
 
@@ -123,28 +142,11 @@ def _serve(tmp_path: Path, spec_text: str, script_text: str):
     spec.write_text(spec_text, encoding="utf-8")
     script.write_text(script_text, encoding="utf-8")
 
-    env = cli_env()
-    proc = subprocess.Popen(
-        [
-            sys.executable,
-            "-m",
-            "platoon",
-            "serve",
-            str(spec),
-            "--script",
-            str(script),
-            "--record-dir",
-            str(record_dir),
-            "--port",
-            "0",
-            "--token",
-            TOKEN,
-            "--json",
-        ],
+    yield from serve_org(
         cwd=tmp_path,
         spec_path=spec,
         script_path=script,
-        record_dir=tmp_path / "recordings",
+        record_dir=record_dir,
         token=TOKEN,
     )
 
@@ -162,6 +164,27 @@ def approval_server(tmp_path: Path):
 @pytest.fixture
 def cancel_server(tmp_path: Path):
     yield from _serve(tmp_path, APPROVAL_SPEC, CANCEL_UNBLOCK_SCRIPT)
+
+
+@pytest.fixture
+def member_server(tmp_path: Path):
+    spec = tmp_path / "org.yaml"
+    script = tmp_path / "script.yaml"
+    record_dir = tmp_path / "recordings"
+    spec.write_text(MEMBER_APPROVAL_SPEC, encoding="utf-8")
+    script.write_text(APPROVAL_SCRIPT, encoding="utf-8")
+    server = serve_org(
+        cwd=tmp_path,
+        spec_path=spec,
+        script_path=script,
+        record_dir=record_dir,
+        token=TOKEN,
+    )
+    url = next(server)
+    try:
+        yield url, record_dir
+    finally:
+        server.close()
 
 
 def _wait_for_approval(url: str, *, timeout: float = 10.0) -> dict[str, Any]:
@@ -425,6 +448,13 @@ def test_F_COMM_005_metrics_and_dashboard_are_user_visible(server: str):
     assert metrics["agents"] == {"total": 1, "by_state": {"standby": 1}}
     assert metrics["budget"]["limit"] == 1000
     assert metrics["supervisor"] == {"state": "normal", "task": None}
+    assert metrics["alerts"]["status"] == "ok"
+    assert metrics["alerts"]["firing"] == 0
+    assert [item["name"] for item in metrics["alerts"]["items"]] == [
+        "approval_backlog",
+        "budget_utilization",
+        "task_failure_ratio",
+    ]
 
     status, text, headers = _request_text(f"{server}/metrics?format=prometheus")
     assert status == 200
@@ -434,6 +464,9 @@ def test_F_COMM_005_metrics_and_dashboard_are_user_visible(server: str):
     assert "platoon_agents_total 1" in text
     assert 'platoon_agents_state{state="standby"} 1' in text
     assert "platoon_supervisor_awaiting_human 0" in text
+    assert "platoon_alerts_firing 0" in text
+    assert 'platoon_alert_firing{alert="approval_backlog"} 0' in text
+    assert 'platoon_alert_threshold{alert="budget_utilization"} 0.9' in text
 
     status, page, headers = _request_text(f"{server}/dashboard")
     assert status == 200
@@ -473,17 +506,26 @@ def test_F_COMM_005_approval_backlog_flows_into_metrics_and_dashboard(approval_s
     assert metrics["tasks"]["by_state"]["awaiting_human"] == 1
     assert metrics["approvals"] == {"pending": 1, "rejections": 3, "task_ids": ["t2"]}
     assert metrics["supervisor"] == {"state": "awaiting_human", "task": "t2"}
+    backlog = next(item for item in metrics["alerts"]["items"] if item["name"] == "approval_backlog")
+    assert metrics["alerts"]["status"] == "warning"
+    assert metrics["alerts"]["firing"] == 1
+    assert backlog["status"] == "firing"
+    assert backlog["severity"] == "warning"
+    assert backlog["value"] == 1
 
     status, text, _headers = _request_text(f"{approval_server}/metrics?format=prometheus")
     assert status == 200
     assert "platoon_approval_backlog 1" in text
     assert "platoon_approval_rejections 3" in text
     assert "platoon_supervisor_awaiting_human 1" in text
+    assert "platoon_alerts_firing 1" in text
+    assert 'platoon_alert_firing{alert="approval_backlog"} 1' in text
 
     status, page, _headers = _request_text(f"{approval_server}/dashboard")
     assert status == 200
-    for needle in ("approval-demo", "t2", "awaiting_human", "第三次仍不行"):
+    for needle in ("approval-demo", "t2", "awaiting_human", "第三次仍不行", "approval_backlog"):
         assert needle in page, needle
+    assert backlog["summary"] in page
 
     status, cancelled = _request(
         f"{approval_server}/approvals/t2/takeover",
@@ -498,6 +540,8 @@ def test_F_COMM_005_approval_backlog_flows_into_metrics_and_dashboard(approval_s
     assert metrics["approvals"] == {"pending": 0, "rejections": 0, "task_ids": []}
     assert metrics["tasks"]["by_state"]["cancelled"] == 1
     assert metrics["tasks"]["terminal"]["cancelled"] == 1
+    assert metrics["alerts"]["status"] == "ok"
+    assert metrics["alerts"]["firing"] == 0
 
     status, page = _request(f"{approval_server}/approvals")
     assert status == 200
@@ -506,6 +550,104 @@ def test_F_COMM_005_approval_backlog_flows_into_metrics_and_dashboard(approval_s
     status, page, _headers = _request_text(f"{approval_server}/dashboard")
     assert status == 200
     assert "当前没有等待人工审批的任务" in page
+    assert "当前没有触发告警" in page
+
+
+@pytest.mark.feature("F-COMM-004")
+def test_F_COMM_004_takeover_can_act_as_a_named_member(member_server: tuple[str, Path]):
+    url, record_dir = member_server
+    status, created = _request(
+        f"{url}/tasks",
+        method="POST",
+        payload={"goal": "交付登录功能", "acceptance": "可以登录", "to": "pm"},
+    )
+    assert status == 202
+    assert created["task"] == "t1"
+    task_id = _wait_for_approval(url)["id"]
+
+    status, task = _request(
+        f"{url}/approvals/{task_id}/takeover",
+        method="POST",
+        payload={"decision": "cancel", "actor": "bob"},
+    )
+    assert status == 200
+    assert task["task"] == task_id
+    assert task["state"] == "cancelled"
+
+    audit = [
+        json.loads(line)
+        for line in (record_dir / "members.audit.jsonl").read_text(encoding="utf-8").splitlines()
+        if line.strip()
+    ]
+    takeovers = [entry for entry in audit if entry["action"] == "task.takeover"]
+    assert takeovers[-1]["actor"] == "bob"
+    assert takeovers[-1]["target"] == task_id
+    assert takeovers[-1]["outcome"] == "ok"
+
+
+@pytest.mark.feature("F-COMM-004")
+def test_F_COMM_004_takeover_actor_is_validated_without_changing_task(member_server: tuple[str, Path]):
+    url, record_dir = member_server
+    status, _created = _request(
+        f"{url}/tasks",
+        method="POST",
+        payload={"goal": "交付登录功能", "acceptance": "可以登录", "to": "pm"},
+    )
+    assert status == 202
+    task_id = _wait_for_approval(url)["id"]
+    takeover = f"{url}/approvals/{task_id}/takeover"
+
+    status, error = _request(takeover, method="POST", payload={"decision": "cancel", "actor": 123})
+    assert status == 400
+    assert error["error"] == "invalid_request"
+
+    status, error = _request(takeover, method="POST", payload={"decision": "cancel", "actor": "nobody"})
+    assert status == 404
+    assert error["error"] == "member_not_found"
+
+    status, error = _request(takeover, method="POST", payload={"decision": "cancel", "actor": "carol"})
+    assert status == 403
+    assert error["error"] == "permission_denied"
+
+    status, task = _request(f"{url}/tasks/{task_id}")
+    assert status == 200
+    assert task["state"] == "awaiting_human"
+
+    audit = [
+        json.loads(line)
+        for line in (record_dir / "members.audit.jsonl").read_text(encoding="utf-8").splitlines()
+        if line.strip()
+    ]
+    denied = [entry for entry in audit if entry["action"] == "task.takeover" and entry["actor"] == "carol"]
+    assert denied[-1]["outcome"] == "denied"
+
+
+@pytest.mark.feature("F-COMM-004")
+def test_F_COMM_004_takeover_without_actor_uses_the_default_owner(member_server: tuple[str, Path]):
+    url, record_dir = member_server
+    status, _created = _request(
+        f"{url}/tasks",
+        method="POST",
+        payload={"goal": "交付登录功能", "acceptance": "可以登录", "to": "pm"},
+    )
+    assert status == 202
+    task_id = _wait_for_approval(url)["id"]
+
+    status, task = _request(
+        f"{url}/approvals/{task_id}/takeover",
+        method="POST",
+        payload={"decision": "cancel"},
+    )
+    assert status == 200
+    assert task["state"] == "cancelled"
+
+    audit = [
+        json.loads(line)
+        for line in (record_dir / "members.audit.jsonl").read_text(encoding="utf-8").splitlines()
+        if line.strip()
+    ]
+    takeovers = [entry for entry in audit if entry["action"] == "task.takeover"]
+    assert takeovers[-1]["actor"] == "alice"
 
 
 @pytest.mark.feature("F-COMM-004")

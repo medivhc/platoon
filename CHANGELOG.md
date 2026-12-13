@@ -3,7 +3,28 @@
 本文件记录 Platoon 对外可见的变更。格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，
 版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
-## [Unreleased]
+## [1.2.1] - 2026-12-14
+
+本版本对外说明见 [v1.2.1 发布说明](docs/release-notes/v1.2.1.md)。全量测试 `757 passed, 4 skipped`。
+
+### 新增
+
+- 指标告警判定（P70）：`GET /metrics` 的 `alerts` 字段、Prometheus 文本与 `/dashboard`
+  告警区块使用同一份固定阈值，对审批积压、预算利用率与终态任务失败率给出正常 / 警告 /
+  严重状态，并附带当前值、阈值与 `docs/OPS.md` 排查入口。失败率在终态样本少于 5 个时
+  只展示比例、不升级为告警；告警摘要只包含计数与比例，不返回任务目标、交付物或模型上下文。
+  对应 F-COMM-006，见 [`docs/acceptance/p70-alerts-ux.md`](docs/acceptance/p70-alerts-ux.md)。
+- HTTP 与 CLI 审批接管支持指定成员身份（P70）：`POST /approvals/<id>/takeover` 可带可选
+  `actor`，`platoon takeover ... --as <member>` 会把成员名放进请求体；服务端按该成员校验
+  `task.takeover` 权限并写入审计。省略 `actor` 时继续使用默认 owner，旧客户端行为不变。
+  对应 F-COMM-004 / F-CLI-011，场景见
+  [`docs/specs/http-approval-scenarios.md`](docs/specs/http-approval-scenarios.md)。
+
+### 修复
+
+- 测试支撑合并回归（P70）：恢复被 P69 去重合并覆盖的 `tests/support` 共享入口与
+  `serve_org` / `request_*` 调用点，修复 `test_http_api` 等模块的导入与 `Popen` 参数错误；
+  对外行为不变。
 
 ### 重构
 
@@ -11,7 +32,7 @@
   构造从 14 个测试模块抽到 `tests/support/`，对外行为与测试语义不变。
   全量测试 `726 passed, 4 skipped`。
 
-### 新增
+### 新增（P64–P69）
 
 - 主线端到端 CLI 回归（P69）：安装后的 CLI 新增 3 条产品旅程，覆盖待审批录制回放、
   人工取消审批后的父子任务回放，以及声明、启动、回放与远程审批错误路径。错误路径统一
@@ -543,5 +564,7 @@
 - 回放承诺纯组织行为；工作区/工具外部副作用的回放仍待设计。
 - PyPI 上传与 GitHub Release 页面由协调者在合入 `main` 后执行。
 
+[1.2.1]: https://github.com/medivhc/platoon/releases/tag/v1.2.1
+[1.2.0]: https://github.com/medivhc/platoon/releases/tag/v1.2.0
 [1.1.0]: https://github.com/medivhc/platoon/releases/tag/v1.1.0
 [1.0.0]: https://github.com/medivhc/platoon/releases/tag/v1.0.0

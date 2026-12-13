@@ -2,7 +2,7 @@
 
 > 本文件记录 F-COMM-005 的外部行为：HTTP 指标快照、机器可读格式与浏览器面板。
 > 场景 ID 与 `tests/cli/test_http_api.py`、`tests/acceptance/test_user_journey_pack.py`
-> 中的用例名对应。
+> 中的用例名对应。按固定阈值判定的告警见 [`alert-scenarios.md`](alert-scenarios.md)。
 
 ## 公共背景
 

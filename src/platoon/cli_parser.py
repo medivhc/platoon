@@ -383,6 +383,12 @@ def _build_parser() -> tuple[argparse.ArgumentParser, argparse._SubParsersAction
         nargs="*",
         help="continue 的指示文本，或 deliver 的 JSON；可写多个词",
     )
+    takeover.add_argument(
+        "--as",
+        dest="actor",
+        metavar="MEMBER",
+        help="以哪个组织成员身份接管；省略时由服务端使用默认 owner",
+    )
     _add_remote_args(takeover)
 
     members = _add_command(

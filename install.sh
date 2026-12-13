@@ -4,7 +4,7 @@
 #   ./install.sh
 #   ./install.sh --venv /opt/platoon-venv
 #   ./install.sh --dev                  # 可编辑安装并带开发依赖
-#   ./install.sh --wheel dist/platoon-1.2.0-py3-none-any.whl
+#   ./install.sh --wheel dist/platoon-1.2.1-py3-none-any.whl
 #   ./install.sh --no-smoke
 #   ./install.sh --report docs/acceptance/w17-install-smoke.md --json
 set -euo pipefail
@@ -55,7 +55,7 @@ usage() {
   ./install.sh --python python3.12
   ./install.sh --dev --report /tmp/platoon-install-smoke.md
   ./install.sh --reuse
-  ./install.sh --wheel dist/platoon-1.2.0-py3-none-any.whl
+  ./install.sh --wheel dist/platoon-1.2.1-py3-none-any.whl
 
 安装完成后：
   source .venv/bin/activate

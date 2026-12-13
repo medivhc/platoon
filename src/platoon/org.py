@@ -7,6 +7,7 @@ from pathlib import Path
 from typing import Any
 
 from .agent import AgentRunner
+from .alerts import evaluate_alerts
 from .budget import BudgetBook
 from .bus import ChannelBus
 from .clock import Clock, LogicalClock, RealClock
@@ -348,7 +349,7 @@ class Org:
             agent_states[state] = agent_states.get(state, 0) + 1
 
         supervisor = self.supervisor()
-        return {
+        metrics: dict[str, Any] = {
             "tasks": {
                 "total": len(tasks),
                 "non_terminal": len(tasks) - terminal_total,
@@ -368,6 +369,8 @@ class Org:
             "budget": self.usage(),
             "supervisor": {"state": supervisor.get("state"), "task": supervisor.get("task")},
         }
+        metrics["alerts"] = evaluate_alerts(metrics)
+        return metrics
 
     # ---- 成员、角色与审计 ----------------------------------------------
     def members(self, *, actor: str | None = None) -> dict[str, dict[str, Any]]:

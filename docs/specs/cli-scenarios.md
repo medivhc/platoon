@@ -248,3 +248,12 @@ stderr 为空。
 **Given** 非 http(s) 的 `--url`、非正的 `--timeout` 或未知 `decision`  
 **When** 执行远程审批命令  
 **Then** 在 argparse 阶段以退出码 `2` 失败，提示指向对应子命令帮助，不发起网络请求。
+
+### F-CLI-011-g 以指定成员身份接管
+
+**Given** 一个包含多个成员、且有任务等待人工接管的运行中服务
+
+**When** 执行 `platoon takeover <id> <decision> ... --as <member>`
+
+**Then** 请求体携带 `actor`，服务端按该成员校验权限并写审计；未定义成员或越权成员返回稳定错误码，
+退出码按错误码目录映射，CLI 不打印 traceback。

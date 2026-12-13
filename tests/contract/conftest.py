@@ -91,7 +91,15 @@ class FakeOrg:
         )
         return "t-created"
 
-    def takeover(self, task_id: str, decision: str, payload: Any = None) -> None:
+    def takeover(
+        self,
+        task_id: str,
+        decision: str,
+        payload: Any = None,
+        *,
+        actor: str | None = None,
+    ) -> None:
+        del actor  # 契约快照不区分成员身份；真实成员校验由 HTTP 用例覆盖。
         snapshot = self.task(task_id)
         if snapshot["state"] != "awaiting_human":
             raise PlatoonError("invalid_state", reason=f"任务 {task_id} 不在等待人工接管状态")

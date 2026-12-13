@@ -14,7 +14,7 @@ import pytest
 from tests.support import REPO, run_python
 
 SCRIPT = REPO / "scripts" / "verify_artifact.py"
-VERSION = "1.2.0"
+VERSION = "1.2.1"
 
 
 def _run(*args: str, timeout: int = 60) -> subprocess.CompletedProcess[str]:

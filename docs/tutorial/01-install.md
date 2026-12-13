@@ -44,7 +44,7 @@ source .venv/bin/activate          # Windows PowerShell: .venv\Scripts\Activate.
 ./install.sh --dev                 # 可编辑安装 + pytest / ruff / mypy
 ./install.sh --no-smoke            # 只安装
 ./install.sh --python python3.12   # 指定解释器
-./install.sh --wheel dist/platoon-1.2.0-py3-none-any.whl
+./install.sh --wheel dist/platoon-1.2.1-py3-none-any.whl
 ```
 
 Windows 使用参数风格对应的 PowerShell 脚本（覆盖安装、`-Wheel`、`-Dev`、`-NoSmoke`、
@@ -53,7 +53,7 @@ Windows 使用参数风格对应的 PowerShell 脚本（覆盖安装、`-Wheel`�
 ```powershell
 .\install.ps1 -Dev
 .\install.ps1 -NoSmoke
-.\install.ps1 -Wheel dist\platoon-1.2.0-py3-none-any.whl
+.\install.ps1 -Wheel dist\platoon-1.2.1-py3-none-any.whl
 ```
 
 Android/Termux 的安装、临时目录与端口限制见 [跨平台支持](../PLATFORMS.md)。
@@ -81,9 +81,9 @@ python -m pip install -e ".[dev]"
 
 ```bash
 platoon --version
-# platoon 1.2.0
+# platoon 1.2.1
 python -c "import platoon; print(platoon.__version__)"
-# 1.2.0
+# 1.2.1
 ```
 
 看到版本号即安装成功。`platoon` 入口由 `pyproject.toml` 的 `[project.scripts]` 提供。

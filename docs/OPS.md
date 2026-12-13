@@ -1,6 +1,6 @@
 # 发布后监控指标（OPS）
 
-本文面向 Platoon v1.2.0 及之后的运维与值班同学，说明**发布后应该看什么、从哪里取数、
+本文面向 Platoon v1.2.1 及之后的运维与值班同学，说明**发布后应该看什么、从哪里取数、
 什么情况需要告警、出了问题先查哪里**。目标是用 HTTP 指标 API、内置监控面板、录制、审计
 日志、tracekit 事件与性能基准搭出最小可观测面，不要求额外部署时序数据库。
 
@@ -13,9 +13,9 @@
 | 数据源 | 获取方式 | 建议频率 | 主要用途 |
 | --- | --- | --- | --- |
 | 健康检查 | `GET /health` | 15s | 进程存活、版本、组织名与角色列表；无需令牌 |
-| 监控指标 | `GET /metrics` | 30s | 任务状态计数、审批积压、角色状态、预算、监督状态 |
+| 监控指标 | `GET /metrics` | 30s | 任务状态计数、审批积压、角色状态、预算、监督状态与内置告警 |
 | Prometheus 文本 | `GET /metrics?format=prometheus` | 30s | 直接交给 Prometheus 抓取或写入 textfile collector |
-| 监控面板 | `GET /dashboard` | 人工查看 | 浏览器中的任务、审批、预算与角色概览；30s 自动刷新 |
+| 监控面板 | `GET /dashboard` | 人工查看 | 浏览器中的任务、审批、预算、告警与角色概览；30s 自动刷新 |
 | 待审批任务 | `GET /approvals` | 30s | 审批积压明细、打回次数与原因 |
 | 预算用量 | `GET /usage`、`GET /budget` | 60s | 预算消耗、模型调用、成本、利用率 |
 | 单任务快照 | `GET /tasks/<id>` | 提交后按需 | 终态、结果、失败原因、`awaiting_human` 时的 `approval` |
@@ -139,6 +139,40 @@
 10%～25% 回归用 `tools/bench_gate.py` 在同机交替采样后判断。完整数字见
 [benchmarks.md](benchmarks.md) 第 11 节。
 
+### 2.6 内置告警判定
+
+`GET /metrics` 的 `alerts` 字段与 `/dashboard` 的“告警”区块使用同一份固定阈值，给出
+**瞬时判定**；Prometheus 文本输出对应的 `platoon_alerts_firing`、`platoon_alert_firing`、
+`platoon_alert_value` 与 `platoon_alert_threshold`。持续时长、抑制、通知与升级由外部
+Prometheus / Alertmanager 负责，Platoon 不内置告警引擎。
+
+| 告警 | 当前值来源 | 警告 | 严重 | 说明 |
+| --- | --- | ---: | ---: | --- |
+| `approval_backlog` | `approvals.pending` | ≥ 1 | ≥ 5 | 有人等待接管；先看 `GET /approvals` 的 `reason` 与 `rejections` |
+| `budget_utilization` | `budget.utilization` | ≥ 0.9 | ≥ 1.0 | 预算接近或达到上限；确认单价、重试与打回 |
+| `task_failure_ratio` | 终态任务 `failed` / 全部终态 | ≥ 0.2 | ≥ 0.5 | 终态样本少于 5 个时只展示比例，不升级为告警 |
+
+<a id="approval-backlog"></a>
+**审批积压（`approval_backlog`）**：`value` 是待审批任务数，与 `/approvals` 的 `total`
+一致。触发后先按 `reason`、`rejections` 与 `actions` 分派 owner/admin 接管；接管完成或
+任务取消后，下一次抓取自动恢复为正常。积压为 0 时 `threshold` 仍返回警告阈值 1，便于
+面板展示固定阈值。
+
+<a id="budget-utilization"></a>
+**预算利用率（`budget_utilization`）**：`value` 是 `used / limit`，不是 `spend` 单项。
+警告与严重阈值分别是 90% 和 100%；达到 100% 后新任务可能以 `budget_exhausted` 失败。
+处理顺序是暂停新任务、核对模型单价与重试、再决定提高预算或收敛任务范围。
+
+<a id="task-failure-ratio"></a>
+**任务失败率（`task_failure_ratio`）**：只看已进入 `failed` / `succeeded` / `cancelled`
+的终态任务，`cancelled` 计入分母但不计入失败。为避免 1 个失败任务就把比例放大到 100%，
+终态样本少于 5 个时保持 `ok`，摘要会说明样本不足；样本足够后按 20% / 50% 分级。人工取消
+的失败（父任务因取消而失败）仍需结合审计与录制判断，不能只凭该比例归因。
+
+告警摘要只包含计数、比例、阈值与排查入口，不包含任务目标、交付物、审批详细原因或模型
+上下文。若组织需要更保守或更宽松的阈值，请在 Prometheus / 采集侧覆盖对应表达式，并把
+调整理由写进自己的 runbook；`/metrics` 不接受查询参数调整阈值。
+
 ## 3. 采集示例
 
 ### 3.1 curl
@@ -196,12 +230,14 @@ print(json.dumps(metrics, ensure_ascii=False))
 | 级别 | 条件 | 首要动作 |
 | --- | --- | --- |
 | P1 | `platoon_up` 连续 3 次为 0 | 检查进程、端口、令牌与 `record-dir` 磁盘；重启后先 `platoon replay` 抽检 |
+| P1 | `platoon_alerts_firing` 中存在严重告警（审批积压 ≥ 5、预算利用率 ≥ 1.0、失败率 ≥ 50%） | 按 `runbook` 进入对应小节；先保留录制与审计，再处理 |
 | P1 | 出现任意 `internal_error`（500） | 查服务端 traceback 与请求路径；保留录制和审计 |
 | P1 | 出现任意 `replay_diverged` | 保留录制、版本、组织声明；不要覆盖原录制，按 `invalid_recording` / 分叉指引排查 |
 | P1 | 预算利用率达到 1.0 | 暂停新任务，确认是单价、重试还是打回导致 |
-| P2 | 审批积压 > 10 或最老等待 > 30m | 查 `reason` 与 `rejections`，通知 owner/admin 接管 |
+| P2 | 审批积压达到警告线，或最老等待 > 30m | 查 `reason` 与 `rejections`，通知 owner/admin 接管 |
 | P2 | 5xx 比例 > 1% / 非 2xx 比例 > 5% | 按错误码分组；401 查令牌轮换，429 查限流配置 |
-| P2 | 任务失败率 > 20% 持续 30m | 查 `failure_reason`、模型调用与工具错误 |
+| P2 | 任务失败率达到警告线并持续 30m | 查 `failure_reason`、模型调用与工具错误 |
+| P2 | 内置告警状态从 warning 升级为 critical | 复核样本量、预算与审批，必要时暂停新任务 |
 | P2 | 阈值测试或基准门禁失败 | 先复跑同机基线，确认不是负载；再看中位数倍数 |
 | P3 | CLI 冷启动 > 300ms 或单场景超过阈值 2× | 检查是否新增顶层重依赖，按 benchmarks 第 9 节定位 |
 
@@ -212,14 +248,14 @@ print(json.dumps(metrics, ensure_ascii=False))
 
 建议四行：
 
-内置 `GET /dashboard` 已提供下面四块的最小版本：可用性、审批、预算与任务/角色概览，
+内置 `GET /dashboard` 已提供下面四块的最小版本：可用性、审批、预算、告警与任务/角色概览，
 并每 30 秒自动刷新。外部 Prometheus/Grafana 可以在此基础上做趋势与历史对比：
 
 1. **可用性**：`platoon_up`、5xx/429 比例、最近一次成功采集时间；
 2. **审批**：积压数量、最老等待时长、按 `reason` 的打回次数 Top 5；
 3. **预算**：used/limit、利用率、模型调用与成本趋势；
-4. **性能**：`task-direct`、`task-pm`、`task-throughput`、`launch`、`cli-cold-start` 的
-   中位数与 p95，叠加 P64 观察线和阈值线。
+4. **告警与性能**：当前触发的内置告警、`task-direct`、`task-pm`、`task-throughput`、
+   `launch`、`cli-cold-start` 的中位数与 p95，叠加 P64 观察线和阈值线。
 
 任务成功率与回放指标可以放在第二块或单独一块；它们来自录制/日志，刷新频率可以低于
 HTTP 指标。
@@ -259,8 +295,8 @@ tracekit tail --dir "$PLATOON_TRACE_DIR" --level warn --json
 
 ## 8. 已知边界
 
-- 内置指标是**进程内快照**，不持久化历史，也没有时序数据库或告警引擎；趋势、告警与
-  历史对比仍需外部采集器或 Prometheus。
+- 内置指标是**进程内快照**，不持久化历史；内置告警只是固定阈值的瞬时判定，没有告警引擎、
+  持续时长、抑制或通知。趋势与历史对比仍需外部采集器或 Prometheus。
 - `/metrics` 提供任务状态计数与审批积压，但 HTTP 仍没有任务列表接口；逐任务详情请用
   `GET /tasks/<id>` 与 `GET /approvals`，离线统计可继续使用录制、审计或 tracekit。
 - 任务快照没有创建时间，审批等待时长是监控侧首次观察到的时间下界。

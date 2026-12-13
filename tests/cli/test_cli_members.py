@@ -2,11 +2,11 @@
 
 from __future__ import annotations
 
-import json
-import subprocess
 from pathlib import Path
 
+from tests.support import json_stdout
 from tests.support import run_cli as _run
+from tests.support.cli import write_spec
 
 SPEC = """\
 org: cli-members

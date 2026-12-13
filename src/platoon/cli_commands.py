@@ -142,6 +142,7 @@ def _cmd_takeover(args: argparse.Namespace) -> int:
         args.task_id,
         args.decision,
         payload,
+        actor=args.actor,
         token=args.token,
         timeout=args.timeout,
     )

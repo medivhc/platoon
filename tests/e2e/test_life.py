@@ -5,7 +5,7 @@ from __future__ import annotations
 import pytest
 
 from tests.e2e.flows import delegate_to_dev, deliver_ok
-from tests.e2e.harness import REASON_ORG_STOPPED, turn
+from tests.e2e.harness import REASON_ORG_STOPPED, expect_error, turn
 
 pytestmark = pytest.mark.mvp
 
@@ -46,3 +46,18 @@ def test_F_LIFE_003_b_stopping_an_idle_org_exits_cleanly(launch, model):
     for a in org.agents().values():
         assert a["state"] == "exited"
     assert model.calls == []  # 没有产生任何任务或模型调用
+
+
+@pytest.mark.feature("F-LIFE-003")
+def test_F_LIFE_003_c_human_actions_after_stop_return_a_stable_error(launch):
+    """P65-06：组织停止后，人类写操作返回稳定的 invalid_state，而不是调度器内部错误。"""
+    org = launch()
+    root = org.submit("停止前的任务", "-", to="pm")
+    org.wait_task(root, "running")
+    org.stop()
+
+    error = expect_error(lambda: org.submit("停止后的任务", "-", to="pm"), "invalid_state")
+    assert "停止" in (error.reason or "")
+    expect_error(lambda: org.cancel(root), "invalid_state")
+    expect_error(lambda: org.takeover(root, "continue", "继续"), "invalid_state")
+    expect_error(lambda: org.publish("org/eng", "hello"), "invalid_state")

@@ -8,7 +8,8 @@
 > - 第 1–5 节是 P4 启动/任务优化基准，入口为 `tools/bench.py`，重点对比优化前后；
 > - 第 6 节是 p4-bench 并行线新增的 spec 加载、决策链路与 pipeline 阶段基准，入口为
 >   `python -m tests.bench`，重点是分层定位与回归观察；
-> - 第 7 节是 P41 在 P39 合入后的任务吞吐、CLI 响应与安装耗时回归复跑。
+> - 第 7 节是 P41 在 P39 合入后的任务吞吐、CLI 响应与安装耗时回归复跑；
+> - 第 8 节是 P55 在 P52 稳定性扩展合入后的 3×5 基准复跑，与 P52 前的同机基线交替对比。
 
 ## 1. 如何复现
 
@@ -454,3 +455,89 @@ python scripts/journey_e2e.py --python <python>
 进程、让基线与分支交替执行后，差异回落到噪声范围。后续回归判断应继续使用交替采样，并优先看
 中位数与 p95，不要用单次全量套件结果直接下结论。完整验收证据见
 [`docs/acceptance/p41-perf-bench.md`](acceptance/p41-perf-bench.md)。
+
+## 8. P55 基准复跑：P52 稳定性扩展之后（3×5）
+
+P55 在 P52 稳定性扩展合入后的 `origin/main`（`4520b65`，含 P54 CLI 拆分）上复跑性能基准，
+并在同一台机器、同一时段用 P52 合入前的 `a2cc8df` 独立 worktree 交替对照。
+
+**结论：未发现 P52 引入的可复现性能回归。** 启动、任务延迟、顺序吞吐、快照发布与
+spec/decision/pipeline 微基准都在同机基线噪声范围内；`task-throughput`、快照热缓存与
+`scheduler-call` 还略快于基线。与第 6–7 节记录的历史绝对值相比，本轮启动与 CLI 数字偏高，
+但同机基线同样偏高，属于共享容器当前负载，不是 P52 的代码变化。
+
+### 8.1 环境与方法
+
+| 项 | 值 |
+| --- | --- |
+| 机器 | Linux 5.15 x86_64，12th Gen Intel i7-12700，20 逻辑核（共享容器） |
+| Python | 3.12.16（`/tmp/p50-venv`，CPython） |
+| P52 前基线 | `a2cc8df`（`origin/main`，P52 合入前，独立 worktree） |
+| 当前候选 | `4520b65`（`origin/main`，含 P52 + P54） |
+| 测量时间 | 2026-12-13T17:45+0800 |
+| 采样 | 3 轮 × 每场景 5 个样本；基线与候选逐轮交替 |
+| 汇总 | 每场景先取单轮中位数，再取 3 轮中位数的中位数；p95 同理 |
+| 进程隔离 | spec / decision / pipeline / e2e 各自独立进程，避免 7.4 记录的全量套件串扰 |
+
+复现命令（候选与基线各执行 3 次，交替进行）：
+
+```bash
+for suite in spec decision pipeline e2e; do
+  python -m tests.bench --suite "$suite" --repeat 5 \
+    --throughput-tasks 500 --throughput-rounds 5
+done
+python tools/bench.py --cli --repeat 10   # 取 5 个冷启动样本
+```
+
+`tools/bench.py` 的 CLI 场景使用 `max(3, repeat // 2)` 个样本，因此 `--repeat 10` 得到与
+其它场景一致的 5 个样本。
+
+### 8.2 结果
+
+端到端与 CLI（中位数 / p95，毫秒）：
+
+| 场景 | 指标 | P52 前基线 | P55 当前 | 变化 |
+| --- | --- | ---: | ---: | ---: |
+| launch roles=1 | 中位 / p95 | 2.008 / 2.390 | 1.994 / 2.445 | -0.7% / +2.3% |
+| launch roles=8 | 中位 / p95 | 3.571 / 4.092 | 3.591 / 3.705 | +0.6% / -9.5% |
+| task-direct | 中位 / p95 | 0.239 / 0.380 | 0.245 / 0.411 | +2.3% / +8.1% |
+| task-pm | 中位 / p95 | 0.403 / 0.485 | 0.417 / 0.501 | +3.5% / +3.3% |
+| task-throughput | 单任务中位 | 0.389ms（2571/s） | 0.324ms（3086/s） | -16.7%（+20.0%） |
+| cli-cold-start | 中位 / p95 | 33.492 / 109.698 | 32.248 / 47.475 | -3.7% / 噪声 |
+
+分层微基准（中位数，毫秒）：
+
+| 场景 | 参数 | P52 前基线 | P55 当前 | 变化 |
+| --- | --- | ---: | ---: | ---: |
+| spec/load | roles=50 | 7.683 | 8.071 | +5.1% |
+| decision/build-messages | 大上下文 4296 字符 | 0.0185 | 0.0187 | +1.1% |
+| decision/decide | valid 79 字符 | 0.0017 | 0.0017 | 0.0% |
+| pipeline/action-delegate | delegate | 0.0099 | 0.0096 | -3.0% |
+| pipeline/action-deliver | deliver | 0.0062 | 0.0060 | -3.2% |
+| pipeline/scheduler-call | call | 0.0179 | 0.0155 | -13.4% |
+| pipeline/snapshot-publish | warm, 1000 任务 | 0.1471 | 0.1441 | -2.0% |
+| pipeline/snapshot-publish | cold, 1000 任务 | 5.180 | 5.024 | -3.0% |
+
+说明：
+
+- 共享容器当前负载明显高于第 6–7 节采集时：同一时段 P52 前基线的 `launch`、CLI 冷启动也
+  比历史记录高（例如 CLI 基线中位数 33.5ms，而第 7 节记录为 21.6ms）。因此本轮以**同机
+  交替基线**为准，不把历史绝对值当作回归判据。
+- e2e 的 stage 拆分在 3×5 下抖动较大，单轮中位数可相差 ±50%，且与 `task-direct` 的
+  +2.3% 不一致；本轮不单独用 stage 数字下结论。端到端总耗时与微基准均未显示回归。
+- `task-throughput` 的 3 轮单任务中位数分别为 0.285 / 0.324 / 0.425ms，基线为
+  0.301 / 0.460 / 0.389ms，区间重叠但本轮候选整体更快；结论只取“没有变慢”。
+- P52 的改动集中在回放超时守卫与临时目录清理，不在上述启动/任务/快照热路径上；测量结果与
+  这一预期一致。P54 只拆分了 CLI 模块并保留原有导入，CLI 冷启动变化在噪声内。
+
+### 8.3 结论与建议
+
+- 启动：1 / 8 角色分别约 1.99 / 3.59ms，与 P52 前基线差异在 1% 内。
+- 任务链路：`task-direct` 约 0.245ms、`task-pm` 约 0.417ms，较基线 +2%～+4%，属于采样抖动；
+  `task-throughput` 约 3086 tasks/s，高于基线 2571 tasks/s，仍高于 6.4 的 3000 tasks/s 观察线。
+- 微基准：spec/decision/pipeline 与基线同一量级；快照热缓存 1000 任务约 0.144ms，
+  `scheduler-call` 约 15.5µs，均未退化。
+- 后续回归仍建议按 7.4 / 6.4 的方法：同一时段交替运行 P52 前基线与候选，优先看中位数与
+  p95；当前共享容器的绝对数字不适合直接与第 6–7 节的历史表格逐格比较。
+
+完整验收记录见 [`docs/acceptance/p55-bench-refresh.md`](acceptance/p55-bench-refresh.md)。

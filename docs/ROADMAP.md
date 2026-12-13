@@ -212,3 +212,24 @@ CLI、HTTP、持久化与文档之间的缝隙。
 - 全量测试：`541 passed, 4 skipped`；`ruff`、`ruff format --check`、`mypy`、构建、
   trace、文档/CLI 示例/版本检查全绿。
 - 验收记录：[`docs/acceptance/p54-refactor-iter.md`](acceptance/p54-refactor-iter.md)。
+
+## P55 · 性能基准 3×5 复跑（`p55-bench-refresh`）
+
+**目标**：在 P52 稳定性扩展合入后复跑性能基准，与 P52 前数据对比，确认没有把回放稳定性
+修复变成性能回归。
+
+### 目标清单
+
+- [x] 基于 `origin/main@4520b65` 新建 `p55-bench-refresh`，不改 `main`。
+- [x] 按 3 轮 × 每场景 5 样本复跑 spec / decision / pipeline / e2e 与 CLI 冷启动。
+- [x] 用 P52 前 `a2cc8df` 独立 worktree 在同一时段逐轮交替对照。
+- [x] 刷新 `docs/benchmarks.md`（第 8 节）并新增验收记录。
+
+### 执行结果（2026-12-13）
+
+- 未发现超过 10% 的可复现回归：`task-direct` 约 0.245ms（+2.3%）、`task-pm` 约 0.417ms
+  （+3.5%）、`task-throughput` 约 3086 tasks/s（基线 2571 tasks/s）、CLI 冷启动约 32.2ms
+  （基线 33.5ms）。
+- 快照热缓存 1000 任务约 0.144ms、`scheduler-call` 约 15.5µs，均未退化。
+- 本轮只改文档，不改 `src/`；共享容器当前负载与历史记录不同，结论以同机交替基线为准。
+- 验收记录：[`docs/acceptance/p55-bench-refresh.md`](acceptance/p55-bench-refresh.md)。

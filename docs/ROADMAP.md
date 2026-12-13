@@ -8,7 +8,7 @@ P61 完成发布后验收与基准刷新，P62 把热路径阈值断言接入默
 安装/升级/回滚脚本一致性核验，P64 补齐审批 HTTP 回归与发布后监控指标，P65 完成 API
 全流程产品视角验收，P66 完成 CLI+API 成员到审批、回放的全链路走查并修复审批取消死锁，
 P64-par-docs 完成新用户上手路径与文档一致性复走，
-全量测试 `726 passed, 4 skipped`，MVP 功能点覆盖 `51/51`。
+全量测试 `739 passed, 4 skipped`，MVP 功能点覆盖 `51/51`。
 
 ## P46 · GA 打磨（`p46-ga-polish`）
 
@@ -672,3 +672,38 @@ README、QUICKSTART 与五篇新手教程，修正合并后重新出现的帮助
 - P65-06：`stop()` 后的 `submit` / `cancel` / `takeover` / `publish` 返回
   `invalid_state`（“组织已停止”），查询与 `export_recording` 保持可用。
 - 验收记录：[`docs/acceptance/p69-mainline-iter.md`](acceptance/p69-mainline-iter.md)。
+
+## P70 · Windows/Android 安装到首次抓包产品验收（`p70-docs`）
+
+**主题**：从产品使用者视角，把 Windows 与 Android/Termux 的「安装 → 版本确认 → 首次运行 →
+首次抓包 → 确定性回放」走通，输出验收报告与可执行的截图清单；不把脚本解析或容器结果升级为
+真机结论。
+
+### 目标清单
+
+- [x] 在 Termux aarch64 容器中真实执行 `install.sh` 安装 smoke、首次 run、录制/trace 抓取与 replay。
+- [x] 核对 Windows 6 个 PowerShell 入口、`install.ps1` / `demo.ps1` 流程与 CI 覆盖边界。
+- [x] 输出 [`docs/acceptance/p70-docs.md`](acceptance/p70-docs.md) 产品验收报告。
+- [x] 输出 [`docs/acceptance/p70-docs-screenshots.md`](acceptance/p70-docs-screenshots.md)
+      Windows W-01 ～ W-08、Android A-01 ～ A-08 截图清单。
+- [x] 修复 README 首次运行缺少 Windows 等价命令、PLATFORMS Termux 一键安装未文档化。
+- [x] 同步 README、PLATFORMS、USER-GUIDE、CHANGELOG 与当前测试计数。
+- [x] 分支基于最近可全绿基线 `d51c99c`，推送时 behind = 4（满足 `behind <= 5`）。
+
+### 非目标
+
+- 不新增平台实现，不修改任务状态机、HTTP 路由、录制格式或成员权限矩阵。
+- 不把 Termux 容器结果写成 Android 真机通过；不把 PowerShell 解析写成 Windows 整机通过。
+- 不实现网络层 pcap 抓包；本报告的“首次抓包”指录制 + trace NDJSON。
+- 不创建 tag、不直接修改 `main`。
+
+### 执行结果（2026-12-14）
+
+- Android/Termux：Python 3.14.10，安装 smoke 4/4，`platoon 1.2.0`，`t1/t2/t3=succeeded`，
+  trace 33 条事件，`replay verified: true`。
+- Windows：6/6 `.ps1` 语法解析通过；`tests/platform` 20 passed；真实整机安装为 `NOT RUN`。
+- Linux：全量 `739 passed, 4 skipped`；`tests/platform` 20 passed；compileall 通过。
+- 发现最新 `origin/main` 的 `tests/support` 收集回归（12 个 collection error），本轮未越界修复，
+  按 `behind <= 5` 选择最近全绿基线并在报告中记录。
+- 验收记录：[`docs/acceptance/p70-docs.md`](acceptance/p70-docs.md)；
+  截图清单：[`docs/acceptance/p70-docs-screenshots.md`](acceptance/p70-docs-screenshots.md)。

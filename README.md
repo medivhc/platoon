@@ -8,7 +8,7 @@
 > token 邀请与浏览器接受页、成员分页筛选、移除/角色变更与可查询审计日志；
 > HTTP 渠道提供 `/metrics`（JSON/Prometheus）与 `/dashboard` 发布后监控视图。
 
-> 仓库按 spec-driven TDD 推进，当前 `726 passed, 4 skipped`，MVP 功能点覆盖 `51/51`。
+> 仓库按 spec-driven TDD 推进，当前 `739 passed, 4 skipped`，MVP 功能点覆盖 `51/51`。
 
 **第一次使用按这个顺序走：**
 
@@ -82,10 +82,12 @@ python -m pip install -e ".[dev]"
 
 ```bash
 ./scripts/demo.sh
+# Windows PowerShell: .\scripts\demo.ps1
 ```
 
 demo 会用一个 PM + dev + qa 的示例组织跑完「人类下发目标 → 委派 → 交付 → 验收 → 交回人类」，
 导出录制后立即做确定性回放。预期根任务 `t1` 为 `succeeded`，回放输出 `verified: true`。
+Windows 与 Termux 的等价命令、临时目录和端口差异见[跨平台支持](docs/PLATFORMS.md)。
 
 想直接看最小闭环，可以手动执行：
 
@@ -484,6 +486,8 @@ python scripts/rolling_upgrade.py status --root /srv/platoon --json  # 升级/�
 - [P69 发布闭环后的 CLI 端到端回归](docs/acceptance/p69-mainline-iter.md)：安装后的待审批/取消审批回放与声明、启动、回放、远程审批错误路径，并收敛 P65-05 / P65-06
 - [P64-par-docs 新用户上手与文档一致性](docs/acceptance/p64-par-docs.md)：按 README / QUICKSTART / 教程复走安装、首跑、审批、成员、回放与 HTTP，修正文档与帮助偏差
 - [P65-par-ux 新用户图文教程与文档检查](docs/acceptance/p65-par-ux.md)：对照最新 main 复核顶层远程审批的可执行示例，修正帮助分组与教程漂移，并加强 `check_docs.py`
+- [P70 Win/Android 安装到首次抓包](docs/acceptance/p70-docs.md)：Termux 真实走通安装 → 首次运行 → 录制/trace 抓取 → 回放；Windows 脚本解析与真实整机边界
+- [P70 截图清单](docs/acceptance/p70-docs-screenshots.md)：Windows W-01 ～ W-08、Android A-01 ～ A-08 的逐步截图、期望文本与完成判定
 - [发布后监控指标](docs/OPS.md)：健康、审批积压、预算、任务失败与性能基线的采集方式、告警线与排查入口
 - [性能基准](docs/benchmarks.md)：启动/任务延迟、spec / 决策 / pipeline 分层基准与回归观察
 - [发布工程](docs/RELEASE.md)：版本校验、构建、一键安装、安装后 smoke 与一键验收

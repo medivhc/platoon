@@ -228,7 +228,7 @@ finally:
 | `stop()` | 可用 | 幂等；取消所有未结束任务并把 agent 置为 `exited` |
 | `supervisor()` | 可用 | 返回 `{state, reason, task, events}` |
 | `takeover(task_id, decision, payload, *, actor=None)` | 可用 | 对 `awaiting_human` 任务执行 `continue` / `deliver` / `cancel` |
-| `approvals()` | 可用 | 返回所有等待人工接管的任务快照，按任务创建顺序排列 |
+| `approvals()` | 可用 | 返回所有等待人工接管的任务快照（含 `reason` 审批原因摘要），按任务创建顺序排列 |
 | `violations(agent)` | 可用 | 返回违规次数 |
 | `export_recording(path)` | 可用 | 在调度线程上取一致视图并导出 JSON 录制 |
 | `tasks_snapshot()` | 额外 | 返回全部任务快照，CLI 的 `tasks` 命令使用 |
@@ -333,7 +333,8 @@ platoon permissions org.yaml --json
   `publish`、`received`、`kb`、`budget`、`usage`、`supervisor`、`violations`、`approvals`、
   `export`、`recording`、`stop`；以及成员命令 `whoami`、`members`、`member`、`invite`、`invitations`、
   `accept`、`revoke`、`remove`、`role`、`permissions`、`audit` 和切换身份的 `su <member>`。
-  `approvals` 直接列出等待人工接管的任务，`run --as <member>` 可直接以指定成员进入 shell。
+  `approvals` 直接列出等待人工接管的任务，并在 `reason` 中给出连续打回次数与最近一次打回原因；
+  `run --as <member>` 可直接以指定成员进入 shell。
   输入 `help` 查看完整列表；从管道读取命令时同样可用。
 - `serve` 启动 HTTP 渠道：`POST /tasks`（或 `/webhook`）下发任务、`GET /tasks/<id>` 查询任务、
   `GET /usage[?agent=...]` 查询用量、`GET /health` 健康检查。`--port 0` 由系统分配端口，

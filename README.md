@@ -422,6 +422,7 @@ python scripts/rolling_upgrade.py status --root /srv/platoon --json  # 升级/�
 - [P29 基准与文档一致性](docs/acceptance/p29-bench-docs.md)：分层基准复跑、测试计数对齐与组织角色 CLI 用户旅程
 - [P30 文档站迭代](docs/acceptance/p30-docsite.md)：用户指南「组织角色与权限」章节、CLI 旅程同步与计数对齐
 - [P50 新用户走查与 CLI 示例](docs/acceptance/p50-ux-docs.md)：安装 → 首跑 → 核心场景实测、文档输出偏差修正与 14 个子命令示例执行校验
+- [P51 审批原因摘要](docs/acceptance/p51-approvals-reason.md)：`approvals()` / `approvals` 直接给出连续打回次数、上限与最近一次打回原因
 - [性能基准](docs/benchmarks.md)：启动/任务延迟、spec / 决策 / pipeline 分层基准与回归观察
 - [发布工程](docs/RELEASE.md)：版本校验、构建、一键安装、安装后 smoke 与一键验收
 - [P14 P3 阶段二错误恢复补强](docs/acceptance/p14-p3-loop.md)：录制版本/必需字段校验、错误注入与修复后回放证据

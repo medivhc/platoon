@@ -127,19 +127,14 @@ CLI、HTTP、持久化与文档之间的缝隙。
 - 全量测试：`528 passed, 4 skipped`。
 - 验收记录：[`docs/acceptance/p50-release-finalize.md`](acceptance/p50-release-finalize.md)。
 
-## P51 · 回放对比稳定性（`p51-replay-stability`）
+## P51 · 审批列表原因摘要（`p51-approvals-reason`）
 
-**目标**：修复 W-73 稳定性复测记录的 `compare()` 偶发竞态，把“回放尚未开始”与
-“回放已经完成”区分开，并补一条不依赖真实线程竞争的确定性回归。
-
-### 目标清单
-
-- [x] `_drive_to_rest()` 在调度器空闲之外，额外等待已到期的人类操作注入。
-- [x] 下一条操作 `after_seq` 超出当前录制序号时仍按静止返回，避免候选提前失败后死等。
-- [x] 新增 `tests/unit/test_compare_drive.py` 覆盖两种时序。
+**目标**：让 `Org.approvals()` 与交互式 `approvals` 直接说明任务为什么等待人工接管，
+减少“先查 `task <id>` / `supervisor` 才知道原因”的往返。
 
 ### 执行结果（2026-12-13）
 
-- `_drive_to_rest()` 新增 `_replay_action_due()` 判定；修复前第一条回归稳定失败，
-  修复后 `tests/unit/test_compare_drive.py` 与 `tests/e2e/test_rec_compare.py` 共 7 条通过。
-- 验收记录：[`docs/acceptance/p51-replay-stability.md`](acceptance/p51-replay-stability.md)。
+- `approvals()` 每项新增 `reason`：连续打回次数、打回上限与最近一次打回原因；
+  没有打回记录时回退到失败原因或“等待人工接管”。
+- 更新 FEATURES / 场景 / 用户指南，并补 e2e 与 CLI 断言。
+- 验收记录：[`docs/acceptance/p51-approvals-reason.md`](acceptance/p51-approvals-reason.md)。

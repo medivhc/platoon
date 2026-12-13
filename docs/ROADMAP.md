@@ -7,7 +7,7 @@
 P61 完成发布后验收与基准刷新，P62 把热路径阈值断言接入默认测试，P63 完成发布清单与
 安装/升级/回滚脚本一致性核验，P64 补齐审批 HTTP 回归与发布后监控指标，P65 完成 API
 全流程产品视角验收，P66 完成 CLI+API 成员到审批、回放的全链路走查并修复审批取消死锁，
-全量测试 `680 passed, 4 skipped`，MVP 功能点覆盖 `50/50`。
+P67 补齐顶层远程审批命令；全量测试与 MVP 覆盖以最新验收记录为准。
 
 ## P46 · GA 打磨（`p46-ga-polish`）
 
@@ -561,3 +561,39 @@ CHANGELOG 记录。
 - P2 文档修复：教程中的 `approval_required` 示例、`invitation_exists` 与 `member_exists`
   的差异已与实际行为对齐。
 - 验收记录：[`docs/acceptance/p66-cli-api-acceptance.md`](acceptance/p66-cli-api-acceptance.md)。
+
+## P67 · 顶层远程审批命令（`p67-takeover`）
+
+**主题**：P66 验收把“顶层 CLI 没有 `takeover` 命令”记为 P2：审批接管只能进入 `platoon run`
+的交互式 shell，或手工调用 HTTP 接口。本轮把审批操作补成顶层命令，让长期运行的
+`platoon serve` 也能用 CLI 查询和接管。
+
+### 目标清单
+
+- [x] 新增 `platoon approvals [--url URL] [--token TOKEN] [--timeout SECONDS] [--json]`，
+      通过 `GET /approvals` 列出运行中服务的待审批任务。
+- [x] 新增 `platoon takeover <id> <continue|deliver|cancel> [payload]`，通过
+      `POST /approvals/<id>/takeover` 执行接管；`deliver` payload 按 JSON 解析。
+- [x] 服务地址与令牌支持 `--url` / `--token` 及 `PLATOON_API_URL` / `PLATOON_API_TOKEN`；
+      地址只接受 http(s) 根地址，超时必须是正数。
+- [x] 服务端稳定错误码与 `hint` 原样呈现；连接失败为 `cli_error`（退出码 1），
+      契约错误按错误码目录映射。
+- [x] 新增 12 条真实子进程回归，并在 FEATURES.md、CLI 场景、README、用户指南、教程、
+      CHANGELOG 与验收记录中同步。
+- [x] 全量 pytest、ruff、format、mypy、trace、docs、CLI 示例与构建检查全绿。
+
+### 非目标
+
+- 不改变任务状态机、审批语义、HTTP 路由或错误码集合。
+- 不新增远程任务提交/查询命令；本轮只补审批的查询与接管。
+- 不把 `platoon run` 的进程内任务持久化；`--submit --wait` 退出后仍需用 `serve` 或 shell 继续。
+- 不创建 tag、不直接修改 `main`。
+
+### 执行结果（2026-12-14）
+
+- 新增 `src/platoon/remote.py` 与顶层 `approvals` / `takeover` 命令；HTTP 服务端无需改动。
+- 新增 `tests/cli/test_cli_remote_approval.py` 12 条回归，覆盖列表、空态、三种决策、
+      标量 payload、环境变量默认值、缺少 payload、未知任务、非待审批任务、错误令牌、
+      终态重复接管、连接失败与参数校验。
+- 全量测试 `692 passed, 4 skipped`；MVP 功能点覆盖 `51/51`。
+- 验收记录：[`docs/acceptance/p67-remote-approval-cli.md`](acceptance/p67-remote-approval-cli.md)。

@@ -12,6 +12,7 @@ import sys
 
 from .cli_commands import (
     _cmd_accept,
+    _cmd_approvals,
     _cmd_audit,
     _cmd_compare,
     _cmd_errors,
@@ -24,6 +25,7 @@ from .cli_commands import (
     _cmd_revoke,
     _cmd_role,
     _cmd_serve,
+    _cmd_takeover,
     _cmd_validate,
     _membership_registry,
     _print_comparison,
@@ -55,6 +57,7 @@ from .cli_parser import (
     _MAIN_EPILOG,
     _add_command,
     _add_membership_args,
+    _add_remote_args,
     _ArgumentParser,
     _build_parser,
     _finite_float,
@@ -64,6 +67,7 @@ from .cli_parser import (
     _port_number,
     _positive_int,
     _positive_seconds,
+    _server_url,
     _ttl_seconds,
 )
 from .cli_shell import (
@@ -91,8 +95,10 @@ __all__ = [
     "_ShellState",
     "_add_command",
     "_add_membership_args",
+    "_add_remote_args",
     "_build_parser",
     "_cmd_accept",
+    "_cmd_approvals",
     "_cmd_audit",
     "_cmd_compare",
     "_cmd_errors",
@@ -106,6 +112,7 @@ __all__ = [
     "_cmd_role",
     "_cmd_run",
     "_cmd_serve",
+    "_cmd_takeover",
     "_cmd_validate",
     "_default_actor",
     "_dispatch",
@@ -130,6 +137,7 @@ __all__ = [
     "_print_comparison",
     "_print_error",
     "_repl",
+    "_server_url",
     "_ttl_seconds",
     "_wait_for_state",
     "main",
@@ -165,6 +173,10 @@ def main(argv: list[str] | None = None) -> int:
             return _cmd_errors(args)
         if args.command == "serve":
             return _cmd_serve(args)
+        if args.command == "approvals":
+            return _cmd_approvals(args)
+        if args.command == "takeover":
+            return _cmd_takeover(args)
         if args.command == "members":
             return _cmd_members(args)
         if args.command == "invitations":
@@ -184,7 +196,7 @@ def main(argv: list[str] | None = None) -> int:
         if args.command == "permissions":
             return _cmd_permissions(args)
     except PlatoonError as exc:
-        _print_error(exc.code, exc.reason or str(exc))
+        _print_error(exc.code, exc.reason or str(exc), hint=getattr(exc, "hint", None))
         return exit_code_for(exc.code)
     except KeyboardInterrupt:
         _print_error("interrupted", "已中断")

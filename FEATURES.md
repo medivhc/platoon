@@ -351,6 +351,14 @@ CLI 退出码、HTTP 状态码（只有 HTTP 渠道使用的错误码有值）�
 HTTP 响应体或动作结果中的全部错误码；同一错误码在 CLI 退出码、HTTP 状态码与用户指南表格中的描述必须
 一致，新增或改名错误码时三处同时更新。
 
+### F-CLI-011 远程审批命令 [MVP]
+用户可以用 `platoon approvals [--url <url>] [--token <token>] [--json]` 查询运行中 HTTP 服务里等待人工
+接管的任务，并用 `platoon takeover <id> <continue|deliver|cancel> [payload]` 执行接管，不需要先进入
+`platoon run` 的交互式 shell。服务地址默认取 `PLATOON_API_URL` 或 `http://127.0.0.1:8080`，令牌默认取
+`PLATOON_API_TOKEN`；`continue` 与 `deliver` 必须带 payload，`deliver` 的 payload 按 JSON 解析。成功时输出
+任务快照，`--json` 可直接被脚本消费；服务端返回的稳定错误码与提示原样呈现，连接失败以 `cli_error` 和
+退出码 `1` 结束，契约错误退出码 `2`。
+
 ---
 
 ## 16. 组织成员与权限（MEMBER）

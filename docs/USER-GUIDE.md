@@ -2,7 +2,7 @@
 
 本指南面向第一次使用 Platoon 的开发者，说明如何安装、启动、下发任务、定义组织，以及当前版本实际能做什么、还不能做什么。只想先跑起来，直接看[5 分钟快速上手](QUICKSTART.md)；想按步骤学习，看[新手教程](tutorial/README.md)。
 
-> 重要：本文只描述**当前代码的真实行为**。MVP 的 50 个功能点已全部实现并有测试覆盖，其中 CLI 的 10 个功能点（F-CLI-001 ～ F-CLI-010）把校验、运行、查询、人工操作、录制与回放、错误码目录固定为稳定命令契约；阶段二补齐了 CLI 回放、回放一致性校验和运行期错误恢复；阶段三补上回放对比（`platoon compare`）；阶段四补上发布脚本、示例回放与用户视角验收；1.0 统一版本与发布元数据，提供一键安装、安装后 smoke、CHANGELOG、release notes、版本一致性检查、sdist/wheel 构建、干净环境安装验证与一键端到端验收；W18 发布后迭代补充 HTTP / webhook 渠道、预算用量明细与真实干净环境安装证据。流程见[发布工程](RELEASE.md)。真实模型适配器、Zenoh 通信层等面向完整产品的能力列在[第 10 节](#10-当前能力边界)。
+> 重要：本文只描述**当前代码的真实行为**。MVP 的 51 个功能点已全部实现并有测试覆盖，其中 CLI 的 11 个功能点（F-CLI-001 ～ F-CLI-011）把校验、运行、查询、人工操作、录制与回放、错误码目录与远程审批固定为稳定命令契约；阶段二补齐了 CLI 回放、回放一致性校验和运行期错误恢复；阶段三补上回放对比（`platoon compare`）；阶段四补上发布脚本、示例回放与用户视角验收；1.0 统一版本与发布元数据，提供一键安装、安装后 smoke、CHANGELOG、release notes、版本一致性检查、sdist/wheel 构建、干净环境安装验证与一键端到端验收；W18 发布后迭代补充 HTTP / webhook 渠道、预算用量明细与真实干净环境安装证据。流程见[发布工程](RELEASE.md)。真实模型适配器、Zenoh 通信层等面向完整产品的能力列在[第 10 节](#10-当前能力边界)。
 
 ---
 
@@ -79,9 +79,9 @@ python tools/check_trace.py              # 可追溯性：每个 [MVP] 功能点
 在当前分支上的预期结果（与本指南编写时一致）：
 
 ```text
-680 passed, 4 skipped                   # 不设置 PLATOON_PENDING
-680 passed, 4 skipped                   # PLATOON_PENDING=xfail
-功能点 84 个，其中 MVP 50 个；已有测试覆盖的 MVP：50/50
+692 passed, 4 skipped                   # 不设置 PLATOON_PENDING
+692 passed, 4 skipped                   # PLATOON_PENDING=xfail
+功能点 85 个，其中 MVP 51 个；已有测试覆盖的 MVP：51/51
 ```
 
 > 所有 MVP 功能点均已实现，当前没有 xfailed 用例。`PLATOON_PENDING=xfail` 仍保留：将来新增功能、先写失败用例时，它会把 `NotImplementedError` 记为 xfail，其它失败照常让流水线变红。
@@ -292,6 +292,10 @@ platoon compare run.json --script candidate-turns.yaml
 # 启动 HTTP / webhook 渠道（默认只监听 127.0.0.1）
 platoon serve org.yaml --script demo-turns.yaml --port 8080 --token "$PLATOON_API_TOKEN"
 
+# 远程审批：查询运行中服务的待审批任务并执行接管
+platoon approvals --url http://127.0.0.1:8080 --token "$PLATOON_API_TOKEN"
+platoon takeover t2 continue "补上错误处理" --url http://127.0.0.1:8080 --token "$PLATOON_API_TOKEN"
+
 # 交互式 shell 内查询用量明细
 usage pm
 
@@ -313,9 +317,9 @@ platoon errors --category member --json
 > 成员角色、邀请/接受/撤销、改角色、越权错误码与审计查询的完整示例，见
 > [6.4 组织角色与权限](#64-组织角色与权限成员--邀请--审计)。
 
-- CLI 命令与输出对应 `FEATURES.md` 第 15 节的 F-CLI-001 ～ F-CLI-010；场景见
+- CLI 命令与输出对应 `FEATURES.md` 第 15 节的 F-CLI-001 ～ F-CLI-011；场景见
   [`specs/cli-scenarios.md`](specs/cli-scenarios.md)。
-- `platoon --help` 按“组织与任务 / 录制与回放 / 渠道 / 契约”分组，并给出常用示例与退出码表；每个
+- `platoon --help` 按“组织与任务 / 录制与回放 / 渠道 / 远程审批 / 契约”分组，并给出常用示例与退出码表；每个
   子命令的 `--help` 末尾也有可直接运行的示例。出错时 stderr 先给出稳定错误码与原因，再给出
   一行 `提示：...` 修复建议，例如非法声明会建议先运行 `platoon validate`。错误码的分类、退出码与
   HTTP 状态码可用 `platoon errors` 查询，完整表格见 [6.6](#66-错误码目录)。
@@ -349,6 +353,12 @@ platoon errors --category member --json
   `POST /approvals/<id>/takeover` 执行人工接管。`--port 0` 由系统分配端口，
   `--json` 会先输出一行 `{"event":"listening","url":...}`；设置 `--token` / `PLATOON_API_TOKEN`
   后除 `/health` 外都要求 Bearer 令牌。详见 8.2。
+- `approvals` / `takeover` 是远程审批命令，直接连接运行中的 `platoon serve`，不需要进入交互式
+  shell。`approvals [--url URL] [--token TOKEN] [--timeout SECONDS] [--json]` 列出等待人工接管的
+  任务；`takeover <id> <continue|deliver|cancel> [payload]` 执行接管，`continue` / `deliver`
+  必须带 payload，`deliver` 的 payload 按 JSON 解析。服务地址默认取 `PLATOON_API_URL` 或
+  `http://127.0.0.1:8080`，令牌默认取 `PLATOON_API_TOKEN`。服务端错误码原样输出并按目录映射
+  退出码；连接失败为 `cli_error`（退出码 1）。
 
 CLI 退出码是稳定契约：
 
@@ -967,6 +977,18 @@ curl -s -X POST -H "Authorization: Bearer $PLATOON_API_TOKEN" \
 `400 invalid_request`；任务不在 `awaiting_human` 返回 `400 invalid_state`；未知任务返回
 `404 unknown_task`。
 
+同一组操作也可以不用 `curl`，直接用远程审批命令：
+
+```bash
+# 终端 2：列出等待人工接管的任务
+platoon approvals --url http://127.0.0.1:8080 --token "$PLATOON_API_TOKEN"
+
+# 继续、人工交付或取消
+platoon takeover t2 continue "补上错误处理" --url http://127.0.0.1:8080 --token "$PLATOON_API_TOKEN"
+platoon takeover t2 deliver '{"artifact": "human.py"}' --url http://127.0.0.1:8080 --token "$PLATOON_API_TOKEN"
+platoon takeover t2 cancel --url http://127.0.0.1:8080 --token "$PLATOON_API_TOKEN"
+```
+
 服务默认只监听 `127.0.0.1`；要暴露到网络时请显式设置 `--host` 并配置令牌。
 
 HTTP 端点的请求/响应结构与字段枚举由
@@ -1039,7 +1061,7 @@ python tools/check_trace.py      # 确认你引用的功能点 ID 真实存在
 ## 10. 当前能力边界
 
 下表是当前代码的真实状态（1.2.0 正式发布）。完整测试全绿：
-**680 passed / 4 skipped**（不设置 `PLATOON_PENDING` 也全绿，没有 xfailed；跳过项为 Windows 专用脚本用例与 API 已存在的自检）。
+**692 passed / 4 skipped**（不设置 `PLATOON_PENDING` 也全绿，没有 xfailed；跳过项为 Windows 专用脚本用例与 API 已存在的自检）。
 
 ### 已实现
 
@@ -1079,15 +1101,16 @@ python tools/check_trace.py      # 确认你引用的功能点 ID 真实存在
   发起者，以及持久化审计日志（`record_dir/members.json` 快照 + `members.audit.jsonl` 追加日志，
   重启与并发命令安全；角色变更可按 `member.role` 查询）
 - CLI：`platoon validate`、`platoon run`、`platoon replay`、`platoon compare`、`platoon serve`、
-  成员命令 `members` / `invitations` / `invite` / `accept` / `revoke` / `remove` / `role` / `audit` /
-  `permissions`、交互式 shell、`--submit` / `--wait` / `--export` / `--json`，以及稳定退出码和 `Ctrl-C` 优雅收尾
+  `platoon approvals` / `platoon takeover` 远程审批、成员命令 `members` / `invitations` / `invite` /
+  `accept` / `revoke` / `remove` / `role` / `audit` / `permissions`、交互式 shell、
+  `--submit` / `--wait` / `--export` / `--json`，以及稳定退出码和 `Ctrl-C` 优雅收尾
 
 ### 尚未实现（面向完整产品的后续工作）
 
 - 具体真实模型服务的适配器：`LLMProvider` 接口与决策循环已就绪，但仓库内不绑定某家云服务；
   需要按负责人选定的模型服务实现 `check()` / `complete()`（含密钥管理），见阶段 5 的 W-50。
 - Zenoh 通信层替换：当前仍是进程内实现，替换前后 e2e 必须全绿（W-52）。
-- CLI 的模板生成、对话式建组织等更高级交互；现有 CLI 行为已收口为 F-CLI-001 ～ F-CLI-010（W-53、P33），
+- CLI 的模板生成、对话式建组织等更高级交互；现有 CLI 行为已收口为 F-CLI-001 ～ F-CLI-011（W-53、P33、P67），
   新增 CLI 功能点仍需先改 `FEATURES.md` 确认。
 - V2 / 后续功能点：部门广播与摘要汇总（F-COMM-002/003）、模型档位（F-AGENT-002）、
   组织进化、自动回归门禁与模型分配等。回放对比（F-REC-003）已由阶段三实现；

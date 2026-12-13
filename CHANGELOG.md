@@ -5,6 +5,16 @@
 
 ## [Unreleased]
 
+### 新增
+
+- 远程审批 CLI（P67）：新增顶层 `platoon approvals` 与 `platoon takeover`，直接连接运行中的
+  `platoon serve`，不需要先进入 `platoon run` 的交互式 shell。`approvals` 列出等待人工接管的
+  任务；`takeover <id> <continue|deliver|cancel> [payload]` 执行接管，`deliver` 的 payload 按 JSON
+  解析。`--url` / `--token` / `--timeout` 支持命令行参数与 `PLATOON_API_URL` /
+  `PLATOON_API_TOKEN` 环境变量，`--json` 输出与服务端响应一致；服务端稳定错误码和提示原样呈现，
+  连接失败为 `cli_error`（退出码 `1`）。对应 F-CLI-011，见
+  [`docs/acceptance/p67-remote-approval-cli.md`](docs/acceptance/p67-remote-approval-cli.md)。
+
 ### 修复
 
 - CLI+API 全链路产品验收（P66）：人工 `takeover cancel` 审批中的子任务后，系统现在会向
@@ -32,6 +42,9 @@
 
 ### 测试
 
+- 远程审批 CLI（P67）：新增 12 条真实子进程回归，覆盖 `platoon approvals` 的 JSON/人类可读/空态、
+  `takeover` 的 continue / deliver / cancel、标量 payload 包装、环境变量默认值、缺少 payload、未知
+  任务、非待审批任务、错误令牌、终态重复接管、连接失败与参数校验。测试计数见验收记录。
 - CLI+API 全链路验收（P66）：新增 `test_F_SUP_003_g_cancelling_approval_unblocks_the_parent_task`
   与 `test_F_COMM_004_takeover_cancel_unblocks_the_parent_task`，分别从 e2e 与真实 HTTP
   子进程验证“人工取消审批子任务后父任务能继续”；加强 `F-TASK-006` 与 CLI 审批提示断言。
@@ -59,6 +72,9 @@
 
 ### 文档
 
+- 远程审批 CLI（P67）：在 README、用户指南 6.3 / 8.2 与成员审批教程中补充
+  `platoon approvals` / `platoon takeover` 的用法、默认 URL/令牌、错误语义与 serve 配合方式；
+  FEATURES.md 新增 F-CLI-011，CLI 场景补充远程审批的正常与错误路径。
 - 发布后基准刷新（P64）：按 P61 相同的 3 轮 × 每场景 5 样本，在 `d9e126d` 上刷新
   spec / decision / pipeline / e2e / CLI 基准；任务链路、CLI 与微基准均在 P61 的同一量级，
   `task-throughput` 约 3626 tasks/s、CLI 冷启动约 30.6ms，未发现可复现回归。见

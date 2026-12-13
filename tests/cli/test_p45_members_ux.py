@@ -23,9 +23,8 @@ from urllib.parse import quote
 
 import pytest
 
-from tests.support import cli_env, json_stdout, run_cli
+from tests.support import cli_env, json_stdout, run_cli, write_spec
 from tests.support import readline as _readline
-from tests.support.cli import write_spec
 from tests.support.http import request_raw
 
 SPEC = """\

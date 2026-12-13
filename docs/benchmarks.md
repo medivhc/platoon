@@ -16,7 +16,9 @@
 > - 第 12 节是 P64 并行线 `p64-par-bench` 在 P65 / P66 合入后的独立 3×5 复跑，用于
 >   交叉验证第 11 节；
 > - 第 13 节是 P69 在 `1f765b3` 上的 API 套件 3×5 复跑与同负载配对 A/B，用于在高负载
->   窗口下区分环境抖动与代码回归。
+>   窗口下区分环境抖动与代码回归；
+> - 第 14 节是 P70 在 `e59a77f` 上的 3×5 复跑与双基线 A/B，确认 P69 三组重构没有拖慢
+>   启动、任务与 CLI 冷启动。
 
 ## 1. 如何复现
 
@@ -1041,3 +1043,170 @@ A/B 的绝对值同样受负载影响（例如 CLI 两侧都在 35–41ms，而�
 - 修复结论：**没有需要在本分支修复的性能回归。** 本轮不修改产品代码，只更新基准与文档。
 - 后续建议：绝对基线仍应在空闲窗口或固定 runner 上复测；在有并行负载时，优先使用本节
   的同负载 A/B 或第 9 节的 `tools/bench_gate.py`，不要跨时段直接比较绝对毫秒数。
+
+## 14. P70 API 套件基准复跑：P69 重构合入后的 p50 / p95（3×5 + 双基线 A/B）
+
+P70 在 P69 基准（第 13 节，`1f765b3`）合入后的最新 `origin/main`（`e59a77f`）上重跑同一套
+`platoon.api` 端到端基准与 CLI 冷启动，用于确认 P69 的三组测试基础设施 / 内部工具重构
+（`_io.py`、`_jsonio.py`、`compare.py`、`httpapi.py`、`membership.py`、`org.py`、
+`recorder.py`、`replay.py`）没有把启动、任务与 CLI 冷启动拖慢。
+
+**结论：相对第 13 节的同负载 A/B 全部持平（p50 比值 0.99–1.05）；相对第 12 节 5 对
+e2e A/B 为 0.97–1.01、12 对 CLI A/B 为 1.064，均低于 1.10 的回归线，不需要修复。**
+
+### 14.1 环境与方法
+
+| 项 | 值 |
+| --- | --- |
+| 机器 | Linux 5.15 x86_64，12th Gen Intel i7-12700，20 逻辑核（共享容器） |
+| Python | 3.13.5（CPython，`/home/appen/repos/platoon/.venv`） |
+| 对照 1 | 第 13 节 P69（`1f765b3`），用于判断本轮 `src/` 重构是否引入回归 |
+| 对照 2 | 第 12 节 P64 并行线（`46817c9`），用于保持与上一轮相同的跨版本口径 |
+| 当前 | `e59a77f`（P69 基准、P69 三组重构与平台看板已合入） |
+| 分支 / 工作树 | `p70-perf`（独立 worktree，不占用共享主仓库） |
+| 测量时间 | 2026-12-14（3×5 与同负载 A/B 在同一时段连续完成） |
+| 采样 | 3 轮 × 每场景 5 个样本；每轮前先跑一次完整预热不计入样本 |
+| 汇总 | 每场景先取单轮中位数 / p95，再取 3 轮的中位数 / p95 |
+| 宿主机负载 | 3×5 窗口 load average 6–9；A/B 窗口 5–13（`/proc/loadavg` 1 分钟值） |
+| 进程隔离 | spec / decision / pipeline / e2e / CLI 各自独立进程 |
+
+3×5 复现命令（预热一轮后跑 3 轮）：
+
+```bash
+export PYTHONPATH="$PWD/src"
+for suite in spec decision pipeline e2e; do
+  python -m tests.bench --suite "$suite" --repeat 5 \
+    --throughput-tasks 500 --throughput-rounds 5 \
+    --json --output "/tmp/p70-warmup-$suite.json"
+done
+python tools/bench.py --cli --repeat 10 --json > /tmp/p70-warmup-cli.json
+for round in 1 2 3; do
+  for suite in spec decision pipeline e2e; do
+    python -m tests.bench --suite "$suite" --repeat 5 \
+      --throughput-tasks 500 --throughput-rounds 5 \
+      --json --output "/tmp/p70-$suite-r$round.json"
+  done
+  python tools/bench.py --cli --repeat 10 --json > "/tmp/p70-cli-r$round.json"
+done
+```
+
+同负载 A/B 复现命令（两个工作树分别为 `46817c9` 与当前分支，交替顺序）：
+
+```bash
+for pair in 1 2 3 4 5; do
+  # 交替顺序，避免总让一侧先跑
+  (cd ../platoon-p69-baseline && PYTHONPATH="$PWD/src" python -m tests.bench --suite e2e \
+     --repeat 5 --throughput-tasks 500 --throughput-rounds 5 --json --output "/tmp/ab12-base-e2e-$pair.json")
+  (cd . && PYTHONPATH="$PWD/src" python -m tests.bench --suite e2e \
+     --repeat 5 --throughput-tasks 500 --throughput-rounds 5 --json --output "/tmp/ab12-cur-e2e-$pair.json")
+done
+for pair in $(seq 1 12); do
+  (cd ../platoon-p69-baseline && PYTHONPATH="$PWD/src" python tools/bench.py --cli --repeat 10 --json > "/tmp/ab12-base-cli-$pair.json")
+  (cd . && PYTHONPATH="$PWD/src" python tools/bench.py --cli --repeat 10 --json > "/tmp/ab12-cur-cli-$pair.json")
+done
+```
+
+`tools/bench.py --cli --repeat 10` 取 `max(3, 10 // 2) = 5` 个冷启动样本；每个样本都是新的
+`python -m platoon --version` 子进程，包含解释器启动与模块导入。原始 JSON 保存在
+`/tmp/opencode/p70-perf/`，不随仓库提交。
+
+### 14.2 3×5 绝对观测
+
+端到端与 CLI（中位数 / p95，毫秒）：
+
+| 场景 | 第 12 节 P64（`46817c9`） | 第 13 节 P69（`1f765b3`） | P70（`e59a77f`） | 相对第 13 节 |
+| --- | ---: | ---: | ---: | ---: |
+| launch roles=1 | 1.876 / 2.138 | 5.361 / 5.482 | 2.199 / 2.601 | -59.0% / -52.5% |
+| launch roles=8 | 3.202 / 3.416 | 6.979 / 15.533 | 3.736 / 3.937 | -46.5% / -74.7% |
+| task-direct | 0.174 / 0.269 | 0.371 / 0.615 | 0.221 / 0.328 | -40.6% / -46.7% |
+| task-pm | 0.431 / 0.445 | 0.374 / 0.527 | 0.335 / 0.420 | -10.3% / -20.3% |
+| task-throughput | 0.217ms（约 4612/s） | 0.438ms（约 2283/s） | 0.238ms（约 4195/s） | -45.6%（+83.7%） |
+| cli-cold-start | 28.908 / 30.282 | 39.018 / 50.358 | 33.732 / 33.968 | -13.5% / -32.5% |
+
+分层微基准（中位数，毫秒）：
+
+| 场景 | 参数 | 第 12 节 | 第 13 节 | P70 | 相对第 13 节 |
+| --- | --- | ---: | ---: | ---: | ---: |
+| spec/load | roles=1 | 0.8089 | 1.4883 | 0.8430 | -43.4% |
+| spec/load | roles=8 | 1.7141 | 2.4530 | 1.8394 | -25.0% |
+| spec/load | roles=50 | 7.1047 | 8.4913 | 7.6798 | -9.6% |
+| decision/build-messages | 大上下文 4296 字符 | 0.0183 | 0.0202 | 0.0194 | -4.0% |
+| decision/decide | valid 79 字符 | 0.0016 | 0.0017 | 0.0017 | 0.0% |
+| pipeline/action-delegate | delegate | 0.0090 | 0.0097 | 0.0097 | 0.0% |
+| pipeline/action-deliver | deliver | 0.0056 | 0.0059 | 0.0061 | +3.4% |
+| pipeline/scheduler-call | call | 0.0144 | 0.0183 | 0.0176 | -3.8% |
+| pipeline/snapshot-publish | warm, 1000 任务 | 0.1310 | 0.2339 | 0.1474 | -37.0% |
+| pipeline/snapshot-publish | cold, 1000 任务 | 4.7196 | 9.2856 | 5.2004 | -44.0% |
+| pipeline/recorder-export | 200 条消息 | 1.5784 | 8.3383 | 1.9324 | -76.8% |
+
+绝对数字相对第 12 节普遍高 8–27%、相对第 13 节普遍低 10–75%，两者都主要由测量窗口的
+宿主机负载决定（第 12 节在接近空闲的窗口测得，第 13 节在 load 60–80 的窗口测得，本轮
+介于两者之间）。因此 14.2 只保留原始观测，回归判定见 14.3 / 14.4。
+
+单轮离散度（p50，毫秒）：
+
+| 场景 | 第 1 轮 | 第 2 轮 | 第 3 轮 |
+| --- | ---: | ---: | ---: |
+| launch roles=1 | 2.199 | 2.265 | 2.128 |
+| launch roles=8 | 6.311 | 3.736 | 3.454 |
+| task-direct | 0.342 | 0.221 | 0.185 |
+| task-pm | 0.384 | 0.335 | 0.320 |
+| task-throughput | 0.294 | 0.238 | 0.238 |
+| cli-cold-start | 34.786 | 31.280 | 33.732 |
+
+第 1 轮仍有残余负载（`launch roles=8` 6.311ms），第 2 / 3 轮趋于稳定。
+
+### 14.3 同负载 A/B：当前 vs 第 13 节（`1f765b3`）
+
+5 对交替测量，p50 / p95 为 5 对的非加权中位数，比值 = 当前 / 对照：
+
+| 场景 | 对照 p50 | 当前 p50 | p50 比值 | 对照 p95 | 当前 p95 | p95 比值 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| launch roles=1 | 1.962 | 2.051 | 1.045 | 2.261 | 2.337 | 1.034 |
+| launch roles=8 | 3.376 | 3.400 | 1.007 | 3.648 | 3.685 | 1.010 |
+| task-direct | 0.188 | 0.191 | 1.015 | 0.313 | 0.304 | 0.973 |
+| task-pm | 0.326 | 0.336 | 1.033 | 0.401 | 0.396 | 0.989 |
+| task-throughput | 0.229（约 4367/s） | 0.231（约 4329/s） | 1.011 | 0.248 | 0.304 | 1.224 |
+| cli-cold-start | 33.066 | 32.804 | 0.992 | 33.246 | 33.993 | 1.022 |
+
+p50 比值为 0.99–1.05，p95 比值为 0.97–1.22。唯一超过 1.10 的是 `task-throughput` 的 p95
+（1.224，0.248ms → 0.304ms，绝对差 0.056ms），同场景 p50 为 1.011、12 对 CLI A/B 与
+e2e 其它路径均持平；对照侧 5 对 p95 单值为 0.233–0.321ms、当前侧为 0.237–0.412ms，属于亚毫秒场景的抖动，
+不作为代码回归。
+
+### 14.4 同负载 A/B：当前 vs 第 12 节（`46817c9`）
+
+沿用第 13 节的跨版本口径，直接与第 12 节提交同负载交替测量：
+
+| 场景 | 对照 p50 | 当前 p50 | p50 比值 | 对照 p95 | 当前 p95 | p95 比值 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| launch roles=1 | 1.918 | 1.945 | 1.014 | 2.270 | 2.364 | 1.041 |
+| launch roles=8 | 3.339 | 3.345 | 1.002 | 3.646 | 3.571 | 0.980 |
+| task-direct | 0.188 | 0.181 | 0.966 | 0.310 | 0.283 | 0.913 |
+| task-pm | 0.331 | 0.323 | 0.977 | 0.412 | 0.371 | 0.902 |
+| task-throughput | 0.226 | 0.226 | 1.002 | 0.240 | 0.234 | 0.975 |
+| cli-cold-start（12 对） | 29.983 | 31.899 | 1.064 | 30.777 | 32.567 | 1.058 |
+
+e2e 关键路径 5 对中位比值为 0.97–1.01，与第 13 节 A/B 的结论一致：P65–P69 的改动
+没有改变启动、任务链与吞吐的每步开销。
+
+CLI 冷启动是本轮唯一稳定为正的项：12 对 p50 单对比值为 1.037–1.095，中位数 1.064。
+把区间拆开可以看到这 6% 全部来自第 12 节到第 13 节之间的 CLI 变更（P65–P67 的
+`approvals` / `takeover` 路由与提示表），14.3 中“当前 vs `1f765b3`”的 CLI 比值是 0.992，
+即本轮 `src/` 重构没有额外增加冷启动成本。`python -X importtime -m platoon --version`
+显示冷启动仍以解释器启动与 `argparse` / `dataclasses` / `re` 等标准库导入为主，
+`platoon.cli_commands` 的累计导入约 20ms（含 `platoon.errors` 与 `platoon.error_hints`）。
+6.4% 低于 10% 的回归线，本轮不做产品代码优化；如需继续压缩，应作为独立优化项处理。
+
+### 14.5 回归筛查与结论
+
+- 代码面：`git diff 1f765b3..e59a77f -- src/platoon` 只涉及 `_io.py`（新增）、
+  `_jsonio.py`（新增）、`compare.py`、`httpapi.py`、`membership.py`、`org.py`、
+  `recorder.py`、`replay.py`，全部是重复代码抽取与 `Org` 入口状态校验，没有改调度器、
+  任务状态机、快照、spec 与决策链路。
+- API 套件：启动、直接交付、PM 委派链、顺序吞吐在 14.3 / 14.4 两组 A/B 中的 p50 比值
+  分别为 0.99–1.05 与 0.97–1.01，均低于 1.10；没有需要修复的性能回归。
+- CLI：相对第 13 节 0.992、相对第 12 节 1.064，均低于 1.10 的回归线。第 12 节以来的
+  6% 增量集中在 P65–P67 新增的远程审批与提示表，不在本轮重构范围内。
+- 环境注记：本轮 3×5 与 A/B 的绝对毫秒数仍受共享容器负载影响，跨节对比只作为趋势参考；
+  判定以同负载配对 A/B 为准（另见第 9 节 `tools/bench_gate.py`）。

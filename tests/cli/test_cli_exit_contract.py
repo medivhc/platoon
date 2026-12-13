@@ -19,7 +19,7 @@ from pathlib import Path
 import pytest
 
 import platoon.cli as cli
-from tests.support import REPO, run_cli
+from tests.support import REPO, assert_no_traceback, run_cli, write_spec
 from tests.support import write_text as _write
 from tests.support.cli import assert_no_traceback, write_spec
 

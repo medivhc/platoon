@@ -1,19 +1,18 @@
-"""跨测试模块共享的路径常量、子进程与文件工具。
+"""跨测试模块共享的路径常量、子进程与 JSON 工具。
 
-测试文件只保留与本用例相关的常量与断言；``python -m platoon`` 调用、
-``PYTHONPATH`` 拼接、服务进程与 JSON 读写等低层设施集中在这里。实现分散在
-``cli`` / ``http`` / ``io`` 三个子模块，本模块把稳定的公共名字统一导出，
-避免调用点依赖内部拆分。
+包内按用途拆到 ``cli`` / ``io`` / ``http``，这里统一 re-export，保证旧调用点
+（``from tests.support import ...``）在重构后仍然可用。
 """
 
 from __future__ import annotations
 
+import subprocess
+
 from .cli import (
     REPO,
     SRC,
-    assert_no_traceback,
-    free_port,
-    json_result,
+    cli_env,
+    env_with_pythonpath,
     json_stdout,
     process_env,
     project_version,
@@ -26,19 +25,16 @@ from .cli import (
     stderr_when_stopped,
     write_spec,
 )
+from .http import free_port
 from .io import dump_json, load_json, write_text
-
-# 旧调用点仍用 ``cli_env`` 这个名字；语义与 ``process_env`` 相同。
-cli_env = src_env
 
 __all__ = [
     "REPO",
     "SRC",
-    "assert_no_traceback",
     "cli_env",
     "dump_json",
+    "env_with_pythonpath",
     "free_port",
-    "json_result",
     "json_stdout",
     "load_json",
     "process_env",
@@ -53,3 +49,8 @@ __all__ = [
     "write_spec",
     "write_text",
 ]
+
+
+def assert_no_traceback(result: subprocess.CompletedProcess[str]) -> None:
+    """断言子进程 stderr 不含 traceback，错误只走稳定的 ``<code>: <reason>``。"""
+    assert "Traceback" not in result.stderr, result.stderr

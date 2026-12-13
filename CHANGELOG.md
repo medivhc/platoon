@@ -30,12 +30,24 @@
 
 ### 重构
 
+- 测试工具合并冲突修复（P70）：`origin/main` 上 P69 三组重构分支各自改写 `tests/support/`
+  后合并冲突未完全消解，导致 12 个 collection error 与 40+ 个运行期失败（缺失导出、丢失导入、
+  `_serve` 被替换成带非法 `Popen` 关键字的半成品、`free_port` 未定义、`write_text`
+  不接受 `ensure_parent`）。本轮把 `tests/support/` 统一为 `cli` / `io` / `http` 的公共导出，
+  恢复兼容别名与缺失导入，`_serve` 统一委托 `serve_org()`，测试断言语义不变。
+  全量测试 `745 passed, 4 skipped`。
 - 测试基础设施去重（P69）：把 CLI 子进程运行、文本写入、管道读取与 `PYTHONPATH`
   构造从 14 个测试模块抽到 `tests/support/`，对外行为与测试语义不变。
   全量测试 `726 passed, 4 skipped`。
 
 ### 新增（P64–P69）
 
+- API 套件性能基准复跑（P70）：在 `e59a77f` 上重跑 spec / decision / pipeline / e2e 与
+  CLI 冷启动的 3×5 矩阵，并做两组同负载交替 A/B（对照 `1f765b3` 与 `46817c9`）。
+  API 关键路径 p50 比值 0.97–1.05，CLI 冷启动相对第 13 节 0.992、相对第 12 节 1.064，
+  均低于 10% 回归线；未发现需要修复的性能回归，不修改产品代码。
+  见 [`docs/benchmarks.md`](docs/benchmarks.md) 第 14 节与
+  [`docs/acceptance/p70-perf.md`](docs/acceptance/p70-perf.md)。
 - 主线端到端 CLI 回归（P69）：安装后的 CLI 新增 3 条产品旅程，覆盖待审批录制回放、
   人工取消审批后的父子任务回放，以及声明、启动、回放与远程审批错误路径。错误路径统一
   返回稳定错误码、给出下一步提示且不泄露 traceback。见

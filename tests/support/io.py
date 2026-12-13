@@ -7,8 +7,14 @@ from pathlib import Path
 from typing import Any
 
 
-def write_text(path: Path, text: str, *, parents: bool = False, ensure_parent: bool = False) -> Path:
-    """写入 UTF-8 文本并返回路径；任一 parents 开关为真时自动创建父目录。"""
+def write_text(
+    path: Path,
+    text: str,
+    *,
+    parents: bool = False,
+    ensure_parent: bool = False,
+) -> Path:
+    """写入 UTF-8 文本并返回路径；``parents`` / ``ensure_parent`` 为真时建父目录。"""
     if parents or ensure_parent:
         path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(text, encoding="utf-8")

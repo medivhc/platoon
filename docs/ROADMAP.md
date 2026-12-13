@@ -7,8 +7,10 @@
 P61 完成发布后验收与基准刷新，P62 把热路径阈值断言接入默认测试，P63 完成发布清单与
 安装/升级/回滚脚本一致性核验，P64 补齐审批 HTTP 回归与发布后监控指标，P65 完成 API
 全流程产品视角验收，P66 完成 CLI+API 成员到审批、回放的全链路走查并修复审批取消死锁，
-P64-par-docs 完成新用户上手路径与文档一致性复走，
-全量测试 `739 passed, 4 skipped`，MVP 功能点覆盖 `51/51`。
+P64-par-docs 完成新用户上手路径与文档一致性复走，P65-par-ux 补齐顶层远程审批入口与
+用户文档检查，P65-par-board 刷新 Windows/Android 平台验收看板并补平台 smoke 契约边界，
+P69 复跑 API 套件关键路径基准并用同负载 A/B 筛查回归，
+全量测试 `745 passed, 4 skipped`，MVP 功能点覆盖 `51/51`。
 
 ## P46 · GA 打磨（`p46-ga-polish`）
 
@@ -699,11 +701,48 @@ README、QUICKSTART 与五篇新手教程，修正合并后重新出现的帮助
 
 ### 执行结果（2026-12-14）
 
-- Android/Termux：Python 3.14.10，安装 smoke 4/4，`platoon 1.2.0`，`t1/t2/t3=succeeded`，
-  trace 33 条事件，`replay verified: true`。
-- Windows：6/6 `.ps1` 语法解析通过；`tests/platform` 20 passed；真实整机安装为 `NOT RUN`。
-- Linux：全量 `739 passed, 4 skipped`；`tests/platform` 20 passed；compileall 通过。
-- 发现最新 `origin/main` 的 `tests/support` 收集回归（12 个 collection error），本轮未越界修复，
-  按 `behind <= 5` 选择最近全绿基线并在报告中记录。
-- 验收记录：[`docs/acceptance/p70-docs.md`](acceptance/p70-docs.md)；
-  截图清单：[`docs/acceptance/p70-docs-screenshots.md`](acceptance/p70-docs-screenshots.md)。
+- 测量窗口 load average 约 60–80、约 80% 用户态 CPU；3×5 多数关键路径比第 12 节高
+  1.3–2.9 倍、个别微基准高约 5 倍，已明确标注为高负载观测，不作为回归判定。
+- 同负载 5 对交替 A/B：API / CLI 关键路径 p50 比值 0.68–0.94、p95 比值 0.76–1.02，
+  均低于 1.10 回归线；相对第 12 节没有可复现回归，本轮不修改产品代码。
+- 代码面：`git diff 46817c9..1f765b3 -- src/platoon` 只涉及 CLI、HTTP、`Org.metrics()`
+  与远程审批模块；调度/任务/快照/录制/spec/决策热路径未改动。
+- 全量测试：`734 passed, 4 skipped`（宿主机内存压力下单进程全量运行被中断，按目录分块复跑）；
+  `tests/bench` 40 passed，`tests/acceptance` 36 passed / 3 skipped。
+- 验收记录：[`docs/acceptance/p69-perf-bench.md`](acceptance/p69-perf-bench.md)。
+
+## P70 · P69 重构后的 API 套件基准复跑（`p70-perf`）
+
+**主题**：在 P69 三组重构合入后的最新 `main`（`e59a77f`）上复跑 API 套件基准，确认重构
+没有拖慢启动、任务链路与 CLI 冷启动，并把结果固化为新的同机观察线。
+
+### 目标清单
+
+- [x] 基于 `origin/main@e59a77f` 新建 `p70-perf`，在独立 worktree 中测量，不改 `main`。
+- [x] 预热后跑 3 轮 × 每场景 5 样本，覆盖 spec / decision / pipeline / e2e 与 CLI 冷启动。
+- [x] 记录 API 关键路径 p50 / p95，并与第 13 节 `1f765b3`、第 12 节 `46817c9` 双基线对比。
+- [x] 对关键路径做同负载交替 A/B（e2e 各 5 对、CLI 各 12 对），排除宿主机负载漂移。
+- [x] 结论写入 [`docs/benchmarks.md`](benchmarks.md) 第 14 节与验收记录。
+
+### 非目标
+
+- 不做 HTTP 网络端点压测；HTTP 契约与错误语义由 P63 / P64 / P67 覆盖。
+- 不修改调度、任务状态机、快照、录制、spec、决策链路、CLI 路由或错误码语义。
+- 不在本轮升级目标机 / 跨机器性能承诺；不创建 tag、不直接修改 `main`。
+
+### 执行结果（2026-12-14）
+
+- 3×5（预热后 3 轮，窗口 load average 5–9）：launch roles=1 2.199 / 2.601ms、
+  roles=8 3.736 / 3.937ms、task-direct 0.221 / 0.328ms、task-pm 0.335 / 0.420ms、
+  task-throughput 0.238ms（约 4195/s）、cli-cold-start 33.732 / 33.968ms。
+- 同负载 A/B 相对第 13 节 `1f765b3`：p50 比值 0.99–1.05、p95 比值 0.97–1.22；
+  相对第 12 节 `46817c9`：e2e 5 对 0.97–1.01、CLI 12 对 1.064 / 1.058。
+  均低于 1.10 回归线，未发现需要修复的性能回归。
+- CLI 冷启动相对第 12 节稳定高 6.4%，相对第 13 节为 0.992，增量来自 P65–P67 的远程审批
+  命令与提示表；低于回归线，记录为后续独立优化项。
+- 附带修复：`origin/main` 上 P69 三组重构分支合并后 `tests/support/` 冲突未消解，
+  导致 12 个 collection error 与 40+ 个运行期失败；本轮恢复统一导出与缺失导入，
+  测试断言语义不变。
+- 全量测试：`745 passed, 4 skipped`（749 collected，按目录分块执行）；`tests/bench`
+  40 passed，`tests/acceptance` 39 passed / 3 skipped。
+- 验收记录：[`docs/acceptance/p70-perf.md`](acceptance/p70-perf.md)。

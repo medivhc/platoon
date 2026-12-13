@@ -353,7 +353,8 @@ CLI 的 `--json` 输出可被脚本直接消费；错误只输出稳定错误码
 组织声明可以用可选的 `members` 映射声明多个成员，每项包含 `role`（`owner` / `admin` / `member`）与可选的
 `display_name`；成员名不能与角色名冲突，且至少有一个 `owner`。未声明 `members` 时，系统补一个名为
 `human` 的 owner。所有成员都能查询成员列表与自己的身份；任务快照的 `issuer` 记录实际提交任务的成员，
-未指定身份时使用第一个 owner。
+未指定身份时使用第一个 owner。成员列表支持按角色、成员名/显示名筛选，并用 `limit` / `offset`
+分页返回 `items` / `total` / `next_offset`，CLI 与 HTTP 渠道共用同一份分页契约。
 
 ### F-MEMBER-002 角色权限矩阵 [MVP]
 owner 可以执行全部动作；admin 可以管理非 owner 成员、邀请、审计、任务、频道与知识库，但不能修改角色或
@@ -364,11 +365,14 @@ owner 可以执行全部动作；admin 可以管理非 owner 成员、邀请、�
 owner 或 admin 可以用 `invite` 生成不可猜测的 `inv_...` 邀请 token，指定成员名与角色，并可选设置有效期。
 邀请 token 是接受凭证；接受后成员加入组织并继承邀请中的角色。重复邀请、已存在成员、过期 token、
 已接受或已撤销的 token 都以稳定错误码拒绝；只有 owner 可以创建 owner 邀请。接受、撤销与拒绝都会写审计。
+HTTP 渠道提供无需 Bearer 令牌的邀请接受页：`GET /invitations/<token>` 展示组织、角色与有效状态，
+`POST /invitations/<token>/accept` 完成接受；过期返回 `410`，已接受/已撤销返回 `409`，并给出下一步建议。
 
 ### F-MEMBER-004 移除成员与角色变更 [MVP]
 owner 或 admin 可以移除成员，owner 可以提升或降低成员角色。admin 不能移除 owner，也不能修改角色；
 任何操作都不能移除或降级最后一个 owner，违反时返回 `last_owner` 且状态不变。移除成员后该成员不能再用原
-身份提交任务，但历史任务与审计记录保留。
+身份提交任务，但历史任务与审计记录保留。角色变更会写 `member.role` 审计：成功条目记录 `from` / `to`，
+越权尝试记录 `requested_role`，最后 owner 保护以 `rejected` 记录尝试的角色变化。
 
 ### F-MEMBER-005 成员操作审计日志 [MVP]
 成员管理、邀请、任务提交/取消/接管、频道发布与组织启动都会追加不可修改的审计条目，包含递增序号、

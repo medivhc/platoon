@@ -237,6 +237,16 @@ def _positive_int(text: str) -> int:
     return value
 
 
+def _non_negative_int(text: str) -> int:
+    try:
+        value = int(text)
+    except ValueError as exc:
+        raise argparse.ArgumentTypeError(f"必须是非负整数：{text!r}") from exc
+    if value < 0:
+        raise argparse.ArgumentTypeError("必须是非负整数")
+    return value
+
+
 def _port_number(text: str) -> int:
     try:
         value = int(text)
@@ -521,13 +531,18 @@ def _build_parser() -> tuple[argparse.ArgumentParser, argparse._SubParsersAction
     members = _add_command(
         sub,
         "members",
-        "列出组织成员",
+        "列出组织成员（支持筛选与分页）",
         [
             "platoon members examples/demo/team-org.yaml --record-dir recordings",
-            "platoon members org.yaml --as alice --json",
+            "platoon members org.yaml --role admin --limit 20 --offset 0 --json",
+            "platoon members org.yaml --query ali --as alice --json",
         ],
     )
     _add_membership_args(members)
+    members.add_argument("--role", choices=["owner", "admin", "member"], help="只显示指定角色")
+    members.add_argument("--query", metavar="TEXT", help="按成员名或显示名模糊筛选")
+    members.add_argument("--limit", type=_positive_int, help="每页数量；必须是正整数")
+    members.add_argument("--offset", type=_non_negative_int, help="从第 N 个成员开始；必须是非负整数")
 
     invitations = _add_command(
         sub,
@@ -733,7 +748,17 @@ def _membership_registry(spec_path: Path, record_dir: Path):
 
 def _cmd_members(args: argparse.Namespace) -> int:
     _, registry = _membership_registry(args.spec, args.record_dir)
-    _emit(registry.members(actor=args.actor), args.json)
+    if any(value is not None for value in (args.role, args.query, args.limit, args.offset)):
+        page = registry.members_page(
+            actor=args.actor,
+            role=args.role,
+            query=args.query,
+            limit=args.limit,
+            offset=args.offset or 0,
+        )
+        _emit(page, args.json)
+    else:
+        _emit(registry.members(actor=args.actor), args.json)
     return 0
 
 

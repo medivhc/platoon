@@ -225,3 +225,16 @@ def test_F_COMM_004_unknown_route_is_404(server: str):
     status, error = _request(f"{server}/no-such-route")
     assert status == 404
     assert error["error"] == "not_found"
+
+
+@pytest.mark.feature("F-MEMBER-001")
+def test_F_MEMBER_001_members_endpoint_requires_token_and_paginates(server: str):
+    status, error = _request(f"{server}/members", token=None)
+    assert status == 401
+    assert error["error"] == "unauthorized"
+
+    status, page = _request(f"{server}/members?limit=1")
+    assert status == 200
+    assert page["total"] == 1
+    assert page["next_offset"] is None
+    assert [item["name"] for item in page["items"]] == ["human"]

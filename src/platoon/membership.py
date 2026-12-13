@@ -316,6 +316,53 @@ class MemberRegistry:
         with self._read():
             return {name: self._members[name].to_dict() for name in sorted(self._members)}
 
+    def members_page(
+        self,
+        *,
+        actor: str | None = None,
+        role: str | None = None,
+        query: str | None = None,
+        limit: int | None = None,
+        offset: int = 0,
+    ) -> dict[str, Any]:
+        """按角色/关键字筛选并分页返回成员；``limit=None`` 表示不分页。
+
+        返回 ``items`` / ``total`` / ``limit`` / ``offset`` / ``next_offset``，
+        便于 CLI 与 HTTP 渠道用同一份契约消费成员名册。
+        """
+        self.require(actor, ACTION_LIST_MEMBERS)
+        if role is not None and role not in MEMBER_ROLES:
+            raise PlatoonError(ERR_INVALID_REQUEST, reason=f"未知成员角色：{role}")
+        if limit is not None and (isinstance(limit, bool) or not isinstance(limit, int) or limit <= 0):
+            raise PlatoonError(ERR_INVALID_REQUEST, reason="limit 必须是正整数")
+        if isinstance(offset, bool) or not isinstance(offset, int) or offset < 0:
+            raise PlatoonError(ERR_INVALID_REQUEST, reason="offset 必须是非负整数")
+        if query is not None and not isinstance(query, str):
+            raise PlatoonError(ERR_INVALID_REQUEST, reason="query 必须是字符串")
+
+        with self._read():
+            items = [self._members[name].to_dict() for name in sorted(self._members)]
+        if role is not None:
+            items = [item for item in items if item["role"] == role]
+        if query is not None and query.strip():
+            needle = query.strip().casefold()
+            items = [
+                item
+                for item in items
+                if needle in item["name"].casefold()
+                or (item.get("display_name") and needle in str(item["display_name"]).casefold())
+            ]
+        total = len(items)
+        page = items[offset:] if limit is None else items[offset : offset + limit]
+        next_offset = offset + len(page) if limit is not None and offset + len(page) < total else None
+        return {
+            "items": page,
+            "total": total,
+            "limit": limit,
+            "offset": offset,
+            "next_offset": next_offset,
+        }
+
     def member(self, name: str, *, actor: str | None = None) -> dict[str, Any]:
         self.require(actor, ACTION_LIST_MEMBERS, target=name)
         with self._read():
@@ -338,6 +385,14 @@ class MemberRegistry:
             "own_only": sorted(OWN_ONLY_ACTIONS),
         }
 
+    def invitation(self, token: str) -> dict[str, Any]:
+        """用 token 查询邀请；token 本身是接受凭证，不要求调用者先成为成员。"""
+        with self._read():
+            invitation = self._invitation_by_token_locked(token)
+            if invitation is None:
+                raise PlatoonError(ERR_INVITATION_NOT_FOUND, reason=f"未定义邀请 {token}")
+            return self._public_invitation_dict_locked(invitation)
+
     def list_invitations(
         self,
         *,
@@ -354,9 +409,7 @@ class MemberRegistry:
                 # 真正落盘为 expired 仍由 accept 完成。
                 effective = self._effective_invitation_status_locked(invitation)
                 if status is None or effective == status:
-                    item = invitation.to_dict()
-                    item["status"] = effective
-                    invitations.append(item)
+                    invitations.append(self._public_invitation_dict_locked(invitation))
             invitations.sort(key=lambda item: (item["created_at"], item["token"]))
             return invitations
 
@@ -416,10 +469,12 @@ class MemberRegistry:
         *,
         owner: str | None = None,
         target: str | None = None,
+        detail: Mapping[str, Any] | None = None,
     ) -> str:
         """检查成员是否有权执行动作；越权时写审计并抛 ``permission_denied``。
 
         ``owner`` 是资源发起者，用于 member “只能取消自己任务”的例外。
+        ``detail`` 会合并进越权审计，便于记录被拒绝的请求参数（如目标角色）。
         """
         with self._read():
             actor_name = self._resolve_locked(actor)
@@ -427,12 +482,15 @@ class MemberRegistry:
             allowed = self._allowed_locked(member, action, owner)
             role = member.role
         if not allowed:
+            audit_detail: dict[str, Any] = {"role": role, "owner": owner}
+            if detail:
+                audit_detail.update(dict(detail))
             self.record(
                 actor_name,
                 action,
                 target,
                 outcome="denied",
-                detail={"role": role, "owner": owner},
+                detail=audit_detail,
             )
             raise PlatoonError(
                 ERR_PERMISSION_DENIED,
@@ -514,7 +572,7 @@ class MemberRegistry:
                 "ok",
                 {"role": role, "expires_at": expires_at},
             )
-            return invitation.to_dict()
+            return self._public_invitation_dict_locked(invitation)
 
     def accept_invitation(self, token: str, *, actor: str | None = None) -> dict[str, Any]:
         """用邀请 token 接受邀请；token 本身就是凭证，不要求先成为成员。"""
@@ -530,13 +588,16 @@ class MemberRegistry:
                 )
                 raise PlatoonError(ERR_INVITATION_NOT_FOUND, reason=f"未定义邀请 {token}")
             if invitation.status != "pending":
+                reason = "invitation_expired" if invitation.status == "expired" else "invitation_not_pending"
                 self._append_audit(
                     actor or invitation.name,
                     "member.accept",
                     invitation.name,
                     "rejected",
-                    {"reason": "invitation_not_pending", "status": invitation.status},
+                    {"reason": reason, "status": invitation.status},
                 )
+                if invitation.status == "expired":
+                    raise PlatoonError(ERR_INVITATION_EXPIRED, reason=f"邀请 {token} 已过期")
                 raise PlatoonError(
                     ERR_INVITATION_NOT_PENDING,
                     reason=f"邀请 {token} 的状态是 {invitation.status}",
@@ -656,12 +717,25 @@ class MemberRegistry:
             return target.to_dict()
 
     def set_role(self, name: str, role: str, *, actor: str | None = None) -> dict[str, Any]:
-        actor_name = self.require(actor, ACTION_SET_MEMBER_ROLE, target=name)
-        self._validate_role(role)
+        actor_name = self.require(
+            actor,
+            ACTION_SET_MEMBER_ROLE,
+            target=name,
+            detail={"requested_role": role},
+        )
         with self._transaction():
             target = self._members.get(name)
             if target is None:
                 raise PlatoonError(ERR_MEMBER_NOT_FOUND, reason=f"未定义成员 {name}")
+            if role not in MEMBER_ROLES:
+                self._reject(
+                    actor_name,
+                    ACTION_SET_MEMBER_ROLE,
+                    name,
+                    ERR_INVALID_ROLE,
+                    f"未知成员角色：{role}",
+                    {"requested_role": role, "from": target.role},
+                )
             if target.role == ROLE_OWNER and role != ROLE_OWNER and self._owner_count_locked() <= 1:
                 self._reject(
                     actor_name,
@@ -669,6 +743,7 @@ class MemberRegistry:
                     name,
                     ERR_LAST_OWNER,
                     "组织至少需要保留一个 owner",
+                    {"from": target.role, "to": role},
                 )
             previous = target.role
             target.role = role
@@ -771,6 +846,13 @@ class MemberRegistry:
         if invitation.status == "pending" and self._is_expired_locked(invitation):
             return "expired"
         return invitation.status
+
+    def _public_invitation_dict_locked(self, invitation: Invitation) -> dict[str, Any]:
+        """对外返回有效状态与接受页路径；持久化仍使用 ``to_dict`` 的原始状态。"""
+        item = invitation.to_dict()
+        item["status"] = self._effective_invitation_status_locked(invitation)
+        item["accept_path"] = f"/invitations/{invitation.token}"
+        return item
 
     def _is_expired_locked(self, invitation: Invitation) -> bool:
         if invitation.expires_at is None:

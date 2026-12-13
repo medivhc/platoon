@@ -272,6 +272,27 @@ class Org:
     def members(self, *, actor: str | None = None) -> dict[str, dict[str, Any]]:
         return self.membership.members(actor=actor)
 
+    def members_page(
+        self,
+        *,
+        actor: str | None = None,
+        role: str | None = None,
+        query: str | None = None,
+        limit: int | None = None,
+        offset: int = 0,
+    ) -> dict[str, Any]:
+        return self.membership.members_page(
+            actor=actor,
+            role=role,
+            query=query,
+            limit=limit,
+            offset=offset,
+        )
+
+    def invitation(self, token: str) -> dict[str, Any]:
+        """用邀请 token 查询接受页所需信息。"""
+        return self.membership.invitation(token)
+
     def member(self, name: str, *, actor: str | None = None) -> dict[str, Any]:
         return self.membership.member(name, actor=actor)
 

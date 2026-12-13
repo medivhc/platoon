@@ -14,6 +14,11 @@
   含邀请状态图、人工审批时序图与回放/对比流程图；配套新增
   `examples/tutorial/approval-org.yaml`、`approval-turns.yaml` 与 `replay-alt-turns.yaml`。
   见 [`docs/acceptance/p60-ux-docs-iter.md`](docs/acceptance/p60-ux-docs-iter.md)。
+- 发布后验收与基准刷新（P61）：在 v1.2.0 正式发布基线 `4911658` 上跑通邀请、审批、回放
+  三大用户流，统一 e2e 套件 4/4 子套件通过，`tests/acceptance` 34 通过 / 3 跳过，
+  全量 `600 passed, 4 skipped`；同时按 3 轮 × 每场景 5 样本刷新性能基准，未发现可复现
+  回归。见 [`docs/acceptance/P61.md`](docs/acceptance/P61.md) 与
+  [`docs/benchmarks.md`](docs/benchmarks.md) 第 10 节。
 
 ## [1.2.0] - 2026-12-13
 

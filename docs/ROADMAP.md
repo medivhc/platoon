@@ -3,8 +3,8 @@
 本文件记录面向 GA 的后续工作。每个阶段先在分支写目标清单，实现完成后回填结果与验收证据，
 让“下一阶段做什么、做到什么程度算完成”保持可追溯。
 
-当前基线：`main` 已合并 P56 发布运维补齐，版本进入 `1.2.0` 发布候选，
-P57/P58 验收后全量测试 `589 passed, 4 skipped`，MVP 功能点覆盖 `50/50`。
+当前基线：`main` 已正式发布 v1.2.0，并完成 P58 验收边界、P59 发布定稿与 P60 新用户走查；
+P61 发布后验收与基准刷新后全量测试 `600 passed, 4 skipped`，MVP 功能点覆盖 `50/50`。
 
 ## P46 · GA 打磨（`p46-ga-polish`）
 
@@ -372,3 +372,34 @@ CHANGELOG 记录。
 
 - 全量测试：`598 passed, 4 skipped`。
 - 验收记录：[`docs/acceptance/p60-ux-docs-iter.md`](acceptance/p60-ux-docs-iter.md)。
+
+## P61 · v1.2.0 发布后验收与基准刷新（`p61-accept-bench`）
+
+**目标**：在 v1.2.0 正式发布后，从用户视角复跑邀请、审批、回放三大核心流，并用 3×5
+采样刷新性能基准，确认为发布后状态没有功能或性能回归。
+
+### 目标清单
+
+- [x] 在 `origin/main@4911658`（v1.2.0 正式发布）上运行统一 e2e 套件 full profile：
+      journey / smoke / members / release 4/4 通过。
+- [x] 邀请流覆盖签发、接受页、角色/审计、分页筛选、过期/撤销与日志脱敏。
+- [x] 审批流覆盖安装 → 组织 → 下发 → 打回/返工 → 验收 → 确定性回放与子集回放。
+- [x] 回放流覆盖随包录制、单任务过滤、重复回放一致性、6 类错误路径与运行期恢复。
+- [x] `tests/acceptance` 与全量 pytest 全绿；验收报告写入
+      [`docs/acceptance/P61.md`](acceptance/P61.md)。
+- [x] 按 3 轮 × 每场景 5 样本刷新 spec / decision / pipeline / e2e / CLI 基准，结果写入
+      [`docs/benchmarks.md`](benchmarks.md) 第 10 节，并与 P55 对比。
+
+### 非目标
+
+- 不修改业务行为、任务状态机、错误码语义、录制格式或验收脚本判定。
+- 不建立新的绝对性能承诺；本轮结果只作为 v1.2.0 发布后的同机观察基线。
+- 不创建 tag、不直接修改 `main`。
+
+### 执行结果（2026-12-13）
+
+- 统一 e2e 套件：4/4 子套件通过（journey 5/5、smoke 4/4、members 8/8、release 15/15）。
+- `tests/acceptance`：34 passed, 3 skipped；全量 pytest：`600 passed, 4 skipped`。
+- 3×5 基准：未发现可复现回归；`task-throughput` 约 3667 tasks/s，任务链路较 P55 快 7%～8%，
+  微基准持平或略快；`launch` 中位数高约 9%～10%，绝对值仍低于 4ms。
+- 验收记录：[`docs/acceptance/P61.md`](acceptance/P61.md)。

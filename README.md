@@ -446,6 +446,7 @@ python scripts/rolling_upgrade.py status --root /srv/platoon --json  # 升级/�
 - [P57 审批 UX 与 API 错误语义](docs/acceptance/p57-approval-api-rc.md)：审批下一步动作、统一错误信封与 v1.2.0 发布候选回归
 - [P58 统一 e2e 验收套件](docs/acceptance/p58-e2e-suite.md)：把用户旅程、源码 smoke、成员流与发布端到端验收编排为 `make e2e` 一键运行
 - [P60 发布后审批闭环](docs/acceptance/p60-post-release.md)：v1.2.0 发布物与版本号复核、HTTP 审批查询/接管与超时提示补齐
+- [P61 发布后验收与基准刷新](docs/acceptance/P61.md)：v1.2.0 后邀请 / 审批 / 回放三大用户流验收，以及 3×5 性能基准刷新
 - [性能基准](docs/benchmarks.md)：启动/任务延迟、spec / 决策 / pipeline 分层基准与回归观察
 - [发布工程](docs/RELEASE.md)：版本校验、构建、一键安装、安装后 smoke 与一键验收
 - [P14 P3 阶段二错误恢复补强](docs/acceptance/p14-p3-loop.md)：录制版本/必需字段校验、错误注入与修复后回放证据

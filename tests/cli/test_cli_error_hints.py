@@ -10,9 +10,7 @@ from __future__ import annotations
 
 import io
 import json
-import os
 import subprocess
-import sys
 import time
 from pathlib import Path
 from typing import Any
@@ -30,6 +28,8 @@ from platoon.kb import KnowledgeBase, KnowledgeEntry
 from platoon.membership import MemberRegistry
 from platoon.task import TaskTable
 from platoon.workspace import Workspace
+from tests.support import run_cli as _run
+from tests.support import write_text as _write
 
 pytestmark = pytest.mark.feature("F-CLI-009")
 
@@ -86,27 +86,6 @@ rate_limit:
   max_requests: 1
   window_s: 60
 """
-
-
-def _run(args: list[str], *, cwd: Path, input_text: str | None = None) -> subprocess.CompletedProcess[str]:
-    env = os.environ.copy()
-    existing = env.get("PYTHONPATH")
-    env["PYTHONPATH"] = str(SRC) + (os.pathsep + existing if existing else "")
-    return subprocess.run(
-        [sys.executable, "-m", "platoon", *args],
-        cwd=cwd,
-        env=env,
-        input=input_text,
-        text=True,
-        capture_output=True,
-        timeout=120,
-        check=False,
-    )
-
-
-def _write(path: Path, text: str) -> Path:
-    path.write_text(text, encoding="utf-8")
-    return path
 
 
 def _exported_run(tmp_path: Path) -> Path:

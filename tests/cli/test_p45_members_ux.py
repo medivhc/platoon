@@ -10,12 +10,7 @@
 from __future__ import annotations
 
 import json
-import os
-import queue
-import signal
 import subprocess
-import sys
-import threading
 import time
 from dataclasses import dataclass
 from http.client import HTTPMessage
@@ -27,8 +22,8 @@ from urllib.request import HTTPRedirectHandler, Request, build_opener, urlopen
 
 import pytest
 
-REPO = Path(__file__).resolve().parents[2]
-SRC = REPO / "src"
+from tests.support import parse_json as _json
+from tests.support import run_cli, serve_cli, write_org_spec
 
 SPEC = """\
 org: p45-members
@@ -58,29 +53,11 @@ members:
 
 
 def _run(args: list[str], *, cwd: Path, timeout: int = 60) -> subprocess.CompletedProcess[str]:
-    env = os.environ.copy()
-    existing = env.get("PYTHONPATH")
-    env["PYTHONPATH"] = str(SRC) + (os.pathsep + existing if existing else "")
-    return subprocess.run(
-        [sys.executable, "-m", "platoon", *args],
-        cwd=cwd,
-        env=env,
-        text=True,
-        capture_output=True,
-        timeout=timeout,
-        check=False,
-    )
+    return run_cli(args, cwd=cwd, timeout=timeout)
 
 
 def _spec(tmp_path: Path) -> Path:
-    path = tmp_path / "org.yaml"
-    path.write_text(SPEC, encoding="utf-8")
-    return path
-
-
-def _json(result: subprocess.CompletedProcess[str]) -> Any:
-    assert result.returncode == 0, result.stderr
-    return json.loads(result.stdout)
+    return write_org_spec(tmp_path, SPEC)
 
 
 @dataclass
@@ -90,68 +67,21 @@ class RunningServer:
     record_dir: Path
 
 
-def _readline(stream: Any, *, timeout: float) -> str:
-    lines: queue.Queue[str] = queue.Queue(maxsize=1)
-    threading.Thread(target=lambda: lines.put(stream.readline()), daemon=True).start()
-    try:
-        return lines.get(timeout=timeout)
-    except queue.Empty:
-        return ""
-
-
 @pytest.fixture
 def server(tmp_path: Path):
     spec = _spec(tmp_path)
     record_dir = tmp_path / "recordings"
-    env = os.environ.copy()
-    existing = env.get("PYTHONPATH")
-    env["PYTHONPATH"] = str(SRC) + (os.pathsep + existing if existing else "")
-    proc = subprocess.Popen(
-        [
-            sys.executable,
-            "-m",
-            "platoon",
-            "serve",
-            str(spec),
-            "--record-dir",
-            str(record_dir),
-            "--port",
-            "0",
-            "--json",
-        ],
-        cwd=tmp_path,
-        env=env,
-        text=True,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
-    )
-    try:
-        assert proc.stdout is not None
-        line = _readline(proc.stdout, timeout=20)
-        if not line:
-            if proc.poll() is None:
-                proc.terminate()
-            assert proc.stderr is not None
-            raise AssertionError(f"HTTP 服务启动失败：{proc.stderr.read()}")
-        info = json.loads(line)
-        assert info["event"] == "listening"
-        yield RunningServer(info["url"], spec, record_dir)
-    finally:
-        try:
-            if proc.poll() is None:
-                if os.name == "nt":
-                    proc.terminate()
-                else:
-                    proc.send_signal(signal.SIGINT)
-                try:
-                    proc.wait(timeout=10)
-                except subprocess.TimeoutExpired:
-                    proc.kill()
-                    proc.wait(timeout=10)
-        finally:
-            for stream in (proc.stdout, proc.stderr):
-                if stream is not None:
-                    stream.close()
+    args = [
+        "serve",
+        str(spec),
+        "--record-dir",
+        str(record_dir),
+        "--port",
+        "0",
+        "--json",
+    ]
+    with serve_cli(args, cwd=tmp_path) as url:
+        yield RunningServer(url, spec, record_dir)
 
 
 def _http(

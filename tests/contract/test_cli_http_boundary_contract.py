@@ -23,11 +23,8 @@ import json
 import os
 import re
 import subprocess
-import sys
 from pathlib import Path
 from typing import Any
-from urllib.error import HTTPError
-from urllib.request import Request, urlopen
 
 import pytest
 
@@ -48,6 +45,7 @@ from platoon.errors import (
 )
 from tests.contract.conftest import INVITATION_TOKEN
 from tests.contract.schema_support import TOKEN
+from tests.support import request_url, run_cli
 
 REPO = Path(__file__).resolve().parents[2]
 SRC = REPO / "src"
@@ -118,17 +116,13 @@ def _request(
     token: str | None = TOKEN,
     headers: dict[str, str] | None = None,
 ) -> tuple[int, dict[str, str], bytes]:
-    data = json.dumps(payload).encode("utf-8") if payload is not None else None
-    all_headers = {"Content-Type": "application/json", "Accept": "application/json"}
-    if token is not None:
-        all_headers["Authorization"] = f"Bearer {token}"
-    all_headers.update(headers or {})
-    request = Request(url, data=data, method=method, headers=all_headers)
-    try:
-        with urlopen(request, timeout=10) as response:
-            return int(response.status), dict(response.headers), response.read()
-    except HTTPError as exc:
-        return int(exc.code), dict(exc.headers), exc.read()
+    return request_url(
+        url,
+        method=method,
+        payload=payload,
+        token=token,
+        headers={"Accept": "application/json", **(headers or {})},
+    )
 
 
 def _json_body(status: int, body: bytes) -> dict[str, Any]:
@@ -137,18 +131,7 @@ def _json_body(status: int, body: bytes) -> dict[str, Any]:
 
 
 def _run_cli(args: list[str], *, cwd: Path, timeout: int = 60) -> subprocess.CompletedProcess[str]:
-    env = os.environ.copy()
-    existing = env.get("PYTHONPATH")
-    env["PYTHONPATH"] = str(SRC) + (os.pathsep + existing if existing else "")
-    return subprocess.run(
-        [sys.executable, "-m", "platoon", *args],
-        cwd=cwd,
-        env=env,
-        text=True,
-        capture_output=True,
-        timeout=timeout,
-        check=False,
-    )
+    return run_cli(args, cwd=cwd, timeout=timeout)
 
 
 def _first_error_code(result: subprocess.CompletedProcess[str]) -> str:

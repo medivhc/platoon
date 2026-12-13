@@ -10,10 +10,11 @@ import shutil
 import socket
 import subprocess
 import sys
-import tomllib
 from pathlib import Path
 
 import pytest
+
+from tests.support import project_version as _project_version
 
 REPO = Path(__file__).resolve().parents[2]
 SMOKE = REPO / "scripts" / "smoke_e2e.py"
@@ -22,11 +23,6 @@ BOOTSTRAP = REPO / "scripts" / "bootstrap_pip.sh"
 EXPECTED_VERSION = "1.2.0"
 RELEASE_NOTES = REPO / "docs" / "release-notes" / f"v{EXPECTED_VERSION}.md"
 EXPECTED_PHASES = ["init", "turn", "task", "replay"]
-
-
-def _project_version() -> str:
-    data = tomllib.loads((REPO / "pyproject.toml").read_text(encoding="utf-8"))
-    return str(data["project"]["version"])
 
 
 @functools.lru_cache(maxsize=1)

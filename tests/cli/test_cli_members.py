@@ -2,12 +2,11 @@
 
 from __future__ import annotations
 
-import json
-import os
-import subprocess
-import sys
 from pathlib import Path
-from typing import Any
+
+from tests.support import parse_json as _json
+from tests.support import run_cli as _run
+from tests.support import write_org_spec
 
 REPO = Path(__file__).resolve().parents[2]
 SRC = REPO / "src"
@@ -30,31 +29,8 @@ members:
 """
 
 
-def _run(args: list[str], *, cwd: Path, input_text: str | None = None) -> subprocess.CompletedProcess[str]:
-    env = os.environ.copy()
-    existing = env.get("PYTHONPATH")
-    env["PYTHONPATH"] = str(SRC) + (os.pathsep + existing if existing else "")
-    return subprocess.run(
-        [sys.executable, "-m", "platoon", *args],
-        cwd=cwd,
-        env=env,
-        input=input_text,
-        text=True,
-        capture_output=True,
-        timeout=120,
-        check=False,
-    )
-
-
 def _spec(tmp_path: Path) -> Path:
-    path = tmp_path / "org.yaml"
-    path.write_text(SPEC, encoding="utf-8")
-    return path
-
-
-def _json(result: subprocess.CompletedProcess[str]) -> Any:
-    assert result.returncode == 0, result.stderr
-    return json.loads(result.stdout)
+    return write_org_spec(tmp_path, SPEC)
 
 
 def test_members_command_lists_declared_members(tmp_path: Path) -> None:

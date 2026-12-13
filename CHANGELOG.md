@@ -5,12 +5,24 @@
 
 ## [Unreleased]
 
+### 修复
+
+- 文档计数与发布记录同步（P51）：修复 `origin/main` 上被 P50 发布定稿合并覆盖的 P50 走查
+  记录（CHANGELOG 与 ROADMAP），并把 README / 用户指南的测试计数从漂移的 `528/529` 统一
+  为实际收集数 `530 passed, 4 skipped`；`tools/check_docs.py --verify-count` 重新通过。
+
 ## [1.1.0] - 2026-12-13
 
 对外发布说明见 [v1.1.0 release notes](docs/release-notes/v1.1.0.md)。
 
 ### 新增
 
+- 新用户走查与 CLI 示例校验（P50）：按 README → QUICKSTART → tutorial 实测安装、首跑与
+  核心场景，修正 4 处可见输出偏差（`validate` 摘要漏 `members`、demo 快照漏 `progress`、
+  返工回放摘要漏事件计数，以及对应说明）；`tests/cli/test_cli_usage_examples.py` 现在
+  实际执行 `serve`（临时端口探测 `/health`）与 `invitations` 示例，14 个 CLI 子命令都有
+  可执行示例守护。全量 `529 passed, 4 skipped`。见
+  [`docs/acceptance/p50-ux-docs.md`](docs/acceptance/p50-ux-docs.md)。
 - 发布定稿（P50）：版本统一提升为 `1.1.0`，CHANGELOG 覆盖 P43～P49，新增
   [`docs/release-notes/v1.1.0.md`](docs/release-notes/v1.1.0.md)；逐项核对安装器 smoke、
   CLI 帮助与示例、README 安装→首次运行路径、sdist/wheel 构建与干净 venv 安装。见

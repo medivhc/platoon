@@ -3,8 +3,8 @@
 本文件记录面向 GA 的后续工作。每个阶段先在分支写目标清单，实现完成后回填结果与验收证据，
 让“下一阶段做什么、做到什么程度算完成”保持可追溯。
 
-当前基线：`main` 已合并 P51 回放对比稳定性修复，版本定稿为 `1.1.0`，
-P52 稳定性扩展后全量测试 `541 passed, 4 skipped`。
+当前基线：`main` 已合并 P52 稳定性扩展，版本定稿为 `1.1.0`，
+P54 基准刷新后全量测试 `542 passed, 4 skipped`。
 
 ## P46 · GA 打磨（`p46-ga-polish`）
 
@@ -191,45 +191,27 @@ CLI、HTTP、持久化与文档之间的缝隙。
   1 条 `platoon.api` 自检）。
 - 验收记录：[`docs/acceptance/p52-stability-iter.md`](acceptance/p52-stability-iter.md)。
 
-## P54 · 最大模块拆分（`p54-refactor-iter`）
+## P54 · 性能基准刷新（`p54-bench-refresh`）
 
-**目标**：对仓库最大的源文件做职责拆分，降低单文件复杂度与并行改动冲突面，
-同时保持公开 CLI/API 契约与测试导入方式不变。
-
-### 目标清单
-
-- [x] 统计并记录 Top3 大文件：`cli.py` 1277 行、`membership.py` 1220 行、`org.py` 761 行。
-- [x] 将最大的 `cli.py` 拆为 `cli_parser` / `cli_common` / `cli_commands` / `cli_shell`，
-      `cli.py` 保留入口、`run` 命令与向后兼容 re-export。
-- [x] 保持 `import platoon.cli as cli`、`from platoon.cli import _build_parser` 等既有
-      导入与 `monkeypatch.setattr(cli, "_repl", ...)` 的打桩语义不变。
-- [x] 同步 README、CHANGELOG 与验收记录。
-
-### 执行结果（2026-12-13）
-
-- `cli.py` 由 1277 行降至 235 行（约 -82%），四个新模块分别承担参数解析、共享工具、
-  子命令实现与交互 shell。
-- 全量测试：`541 passed, 4 skipped`；`ruff`、`ruff format --check`、`mypy`、构建、
-  trace、文档/CLI 示例/版本检查全绿。
-- 验收记录：[`docs/acceptance/p54-refactor-iter.md`](acceptance/p54-refactor-iter.md)。
-
-## P55 · 性能基准 3×5 复跑（`p55-bench-refresh`）
-
-**目标**：在 P52 稳定性扩展合入后复跑性能基准，与 P52 前数据对比，确认没有把回放稳定性
-修复变成性能回归。
+**目标**：在 P52 合入后的 `origin/main` 上复跑全量性能基准，与 P41 第 7 节逐项对比，
+修复超过 10% 的回归，并刷新基准文档与验收记录。
 
 ### 目标清单
 
-- [x] 基于 `origin/main@4520b65` 新建 `p55-bench-refresh`，不改 `main`。
-- [x] 按 3 轮 × 每场景 5 样本复跑 spec / decision / pipeline / e2e 与 CLI 冷启动。
-- [x] 用 P52 前 `a2cc8df` 独立 worktree 在同一时段逐轮交替对照。
-- [x] 刷新 `docs/benchmarks.md`（第 8 节）并新增验收记录。
+- [x] 用 `a5225ea` 的独立 worktree 作为基线，基线与分支交替采样。
+- [x] 复跑 e2e 任务/启动、独立任务、CLI、安装、并发会话、workspace 与 spec/decision/pipeline
+      分层基准。
+- [x] 定位并修复审计持久化路径在并发/长会话下的 O(N²) 与重复读取回归。
+- [x] 更新 `docs/benchmarks.md` 第 8 节，补充与 P41 的逐项对比、回归筛查与修复证据。
+- [x] 同步 README、USER-GUIDE、CHANGELOG 的测试计数与 P54 记录。
 
 ### 执行结果（2026-12-13）
 
-- 未发现超过 10% 的可复现回归：`task-direct` 约 0.245ms（+2.3%）、`task-pm` 约 0.417ms
-  （+3.5%）、`task-throughput` 约 3086 tasks/s（基线 2571 tasks/s）、CLI 冷启动约 32.2ms
-  （基线 33.5ms）。
-- 快照热缓存 1000 任务约 0.144ms、`scheduler-call` 约 15.5µs，均未退化。
-- 本轮只改文档，不改 `src/`；共享容器当前负载与历史记录不同，结论以同机交替基线为准。
-- 验收记录：[`docs/acceptance/p55-bench-refresh.md`](acceptance/p55-bench-refresh.md)。
+- 审计追加中位约 5.3k → 46.7k records/s（约 8.9×）；`task-direct` 中位 -23.1%、
+  `task-pm` -14.0%、`task-throughput` +24.5%；50 路并发同轮 A/B 方向一致更快。
+- 启动、CLI、安装与 workspace 的差异全部小于 10%；5 轮时出现的
+  `launch-workspace roles=1` p95 表观 +11.6% 在 9 轮 × 100 下回落到中位 -14.6%、
+  p95all -47.7%。
+- 全量测试：`542 passed, 4 skipped`（跳过项为 3 条 Windows/PowerShell 用例 +
+  1 条 `platoon.api` 自检）。
+- 验收记录：[`docs/acceptance/p54-bench-refresh.md`](acceptance/p54-bench-refresh.md)。

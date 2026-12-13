@@ -4,8 +4,8 @@
 让“下一阶段做什么、做到什么程度算完成”保持可追溯。
 
 当前基线：`main` 已正式发布 v1.2.0，并完成 P58 验收边界、P59 发布定稿与 P60 新用户走查；
-P61 完成发布后验收与基准刷新，P62 把热路径阈值断言接入默认测试后，全量测试
-`621 passed, 4 skipped`，MVP 功能点覆盖 `50/50`。
+P61 完成发布后验收与基准刷新，P62 把热路径阈值断言接入默认测试，P63 完成发布清单与
+安装/升级/回滚脚本一致性核验，全量测试 `632 passed, 4 skipped`，MVP 功能点覆盖 `50/50`。
 
 ## P46 · GA 打磨（`p46-ga-polish`）
 
@@ -432,3 +432,33 @@ CHANGELOG 记录。
 - 阈值测试：`21 passed`（18 个场景 + 3 条配置/断言自检）。
 - 全量 pytest：`621 passed, 4 skipped`；ruff、format、mypy、可追溯性、文档计数与 CLI 示例全绿。
 - 验收记录：[`docs/acceptance/p62-perf-guard.md`](acceptance/p62-perf-guard.md)。
+
+## P63 · 发布加固与守卫整合回归（`p63-release-hardening`）
+
+**主题**：P61 的发布后基准与 P62 的默认阈值守卫已分别合入；本轮补两者之间的整合回归，
+并核对发布清单里的安装、升级、回滚命令是否仍与实际脚本一致。
+
+### 目标清单
+
+- [x] 把 P61 关键路径观察值与 P62 阈值整合：阈值不得低于已发布基线，且至少保留 2× 余量。
+- [x] 新增 ≥3 条守卫边界用例：阈值闭区间、冷启动 3× 严格边界、参数缺失/错误、
+      重复或非有限阈值配置。
+- [x] 新增发布清单脚本守护：从 `install.sh` / `install.ps1` / `rolling_upgrade.py --help`
+      读取真实选项，对照 RELEASE、ROLLING-UPGRADE 与发布检查单。
+- [x] 修正安装/升级示例的版本漂移（`1.0.0` → 当前 `1.2.0`），并明确 PowerShell 暂不支持
+      `-Reuse` 的边界。
+- [x] 同步 README、用户指南、CHANGELOG、ROADMAP 与发布检查单的测试计数和验收记录。
+
+### 非目标
+
+- 不修改业务行为、任务状态机、录制格式或错误码语义。
+- 不执行真实跨机安装或线上滚动升级；脚本行为仍由 `tests/release` 的既有用例覆盖。
+- 不创建 tag、不直接修改 `main`。
+
+### 执行结果（2026-12-13）
+
+- 守卫边界：`tests/bench/test_bench_thresholds.py` 由 `21 passed` 增至 `26 passed`；
+      P61 的 9 条关键路径全部有阈值且余量 ≥2×。
+- 发布一致性：新增 `tests/release/test_release_checklist_scripts.py`，`6 passed`。
+- 全量 pytest：`632 passed, 4 skipped`；ruff、format、mypy、可追溯性、文档计数与 CLI 示例全绿。
+- 验收记录：[`docs/acceptance/p63-release-hardening.md`](acceptance/p63-release-hardening.md)。

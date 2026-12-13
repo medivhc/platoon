@@ -1,13 +1,37 @@
-# Platoon 发布检查清单（v1.0 GA 与后续候选）
+# Platoon 发布检查清单（v1.2 与后续候选）
 
-> 最近复验：2026-12-13，分支 `p59-release-finalize`（`origin/main@f188a7a`，v1.2.0 正式发布）
-> 验收环境：Linux x86_64；Python 3.13.5；pytest 9.2.0；ruff 0.17.7；mypy 2.4.1
-> 结论：**通过**。全量测试 `598 passed, 4 skipped`；可追溯性 `MVP 50/50`；
-> sdist 产物校验 8/8、干净 venv 安装与 `run → replay` 全部通过。完整证据见
-> [`docs/acceptance/p59-release-finalize.md`](acceptance/p59-release-finalize.md)。
+> 最近复验：2026-12-13，分支 `p63-release-hardening`（`origin/main@b5fb7a6`，P61/P62 合入后）
+> 验收环境：Linux x86_64；Python 3.12.16；pytest 9.2.0；ruff 0.17.7；mypy 2.4.1
+> 结论：**通过**。发布清单的安装/升级/回滚命令与 `install.sh` / `install.ps1` /
+> `rolling_upgrade.py` 的实际参数一致；P61 基准与 P62 守卫完成整合回归，新增 5 条边界用例；
+> 全量测试 `632 passed, 4 skipped`。完整证据见
+> [`docs/acceptance/p63-release-hardening.md`](acceptance/p63-release-hardening.md)。
 >
-> 历史记录：W-82（`340 passed`）、W-80（`319 passed`）、W-80 初版（`268 passed`）、P25、P18、P15 与 p12 的数字
-> 保留为历史快照，不再代表当前 main；最新数字以第 0 节为准。
+> 历史记录：P59（`598 passed`）、W-82（`340 passed`）、W-80（`319 passed`）、W-80 初版（`268 passed`）、P25、P18、P15 与 p12 的数字
+> 保留为历史快照，不再代表当前 main；最新数字以本节 P63 与第 0 节为准。
+
+## P63 发布加固复验（2026-12-13）
+
+| # | 检查项 | 命令 / 位置 | 实际结果 | 结论 |
+| --- | --- | --- | --- | --- |
+| P63.1 | POSIX 安装入口 | `bash install.sh --help`、`docs/RELEASE.md`、`docs/tutorial/01-install.md` | 文档使用的 `--venv/--python/--dev/--reuse/--wheel/--no-smoke/--report/--json` 均由脚本实现；wheel 示例统一为 `1.2.0` | 通过 |
+| P63.2 | Windows 安装入口 | `install.ps1`、安装教程 | `-Venv/-Python/-Dev/-Wheel/-NoSmoke/-Report/-Json` 与教程一致；脚本未提供 `-Reuse`，教程已明确标注该边界 | 通过 |
+| P63.3 | 升级路径 | `python scripts/rolling_upgrade.py --help`、`docs/ROLLING-UPGRADE.md` | 文档覆盖 `upgrade`，使用的参数均由 CLI 实现；示例版本更新为 `1.2.0` | 通过 |
+| P63.4 | 回滚路径 | `docs/ROLLING-UPGRADE.md` 第 5 节、`tests/release/test_rolling_upgrade.py` | 文档覆盖 `rollback` / `status`，与脚本子命令和回归入口一致 | 通过 |
+| P63.5 | 文档引用的脚本存在 | `tests/release/test_release_checklist_scripts.py` | RELEASE / ROLLING-UPGRADE / 检查单引用的 `scripts/*`、`tools/*` 全部存在 | 通过 |
+| P63.6 | P61 基准与 P62 守卫整合 | `pytest tests/bench/test_bench_thresholds.py -q` | 9 条 P61 关键路径均有阈值且保留 ≥2× 余量；新增闭区间、冷启动、参数匹配、重复/非有限阈值 5 条边界用例 | 通过 |
+| P63.7 | 全量测试 | `PYTHONPATH=src python -m pytest tests -q` | `632 passed, 4 skipped` | 通过 |
+
+安装/升级/回滚的自动一致性由 `tests/release/test_release_checklist_scripts.py` 守住：
+从脚本 `--help` 读取真实选项，与 RELEASE、ROLLING-UPGRADE 和本检查单中的命令对照；
+任一文档引用未实现选项或已删除脚本都会让默认 `pytest` 失败。
+
+```bash
+# 升级 / 手动回滚 / 状态检查：参数以 rolling_upgrade.py --help 为准
+python scripts/rolling_upgrade.py upgrade --root <部署目录> --version <新版本> --wheel <wheel> --json
+python scripts/rolling_upgrade.py rollback --root <部署目录> --json
+python scripts/rolling_upgrade.py status --root <部署目录> --json
+```
 
 ## 0. P59 v1.2.0 正式发布复验（2026-12-13）
 
@@ -260,7 +284,7 @@ python scripts/e2e_release.py --report /tmp/opencode/p12-e2e.md --json
 由协调者/负责人执行的外部发布动作：
 
 - [ ] 在 `main` 合入本分支并确认 CI 绿
-- [ ] 若发布 `Unreleased` 增量，先提升版本号（建议 `1.1.0`）并补 release notes
+- [ ] 若发布 `Unreleased` 增量，先按语义化版本提升版本号（例如 `1.3.0`）并补 release notes
 - [ ] 打新版本 tag（`v1.0.0` 已指向历史提交 `a2b71ae`，不能复用）
 - [ ] 上传 PyPI
 - [ ] 创建 GitHub Release 并附本清单与验收报告

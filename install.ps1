@@ -1,9 +1,9 @@
-# Platoon 1.0 一键安装（Windows/PowerShell）：创建 venv -> pip 安装 -> 验证入口 -> 安装后 smoke。
+# Platoon 1.2 一键安装（Windows/PowerShell）：创建 venv -> pip 安装 -> 验证入口 -> 安装后 smoke。
 #
 #   .\install.ps1
 #   .\install.ps1 -Venv C:\opt\platoon-venv
 #   .\install.ps1 -Dev
-#   .\install.ps1 -Wheel dist\platoon-1.0.0-py3-none-any.whl
+#   .\install.ps1 -Wheel dist\platoon-1.2.0-py3-none-any.whl
 #   .\install.ps1 -NoSmoke
 #   .\install.ps1 -Report docs\acceptance\w17-install-smoke.md -Json
 

@@ -15,8 +15,8 @@
 示例::
 
     python scripts/rolling_upgrade.py upgrade \
-        --root /srv/platoon --version 1.0.0 \
-        --wheel dist/platoon-1.0.0-py3-none-any.whl \
+        --root /srv/platoon --version 1.2.0 \
+        --wheel dist/platoon-1.2.0-py3-none-any.whl \
         --node node-a --node node-b
 
     python scripts/rolling_upgrade.py rollback --root /srv/platoon

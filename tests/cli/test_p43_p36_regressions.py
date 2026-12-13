@@ -12,9 +12,7 @@ from __future__ import annotations
 
 import argparse
 import json
-import os
 import subprocess
-import sys
 from pathlib import Path
 from typing import Any
 
@@ -23,11 +21,9 @@ import pytest
 import platoon.api as api
 import platoon.cli as cli
 import platoon.httpapi as httpapi
+from tests.support import run_cli
 
 pytestmark = pytest.mark.feature("F-CLI-009")
-
-REPO = Path(__file__).resolve().parents[2]
-SRC = REPO / "src"
 
 SPEC = """\
 org: p43
@@ -40,18 +36,7 @@ roles:
 
 
 def _run(args: list[str], *, cwd: Path, timeout: int = 60) -> subprocess.CompletedProcess[str]:
-    env = os.environ.copy()
-    existing = env.get("PYTHONPATH")
-    env["PYTHONPATH"] = str(SRC) + (os.pathsep + existing if existing else "")
-    return subprocess.run(
-        [sys.executable, "-m", "platoon", *args],
-        cwd=cwd,
-        env=env,
-        text=True,
-        capture_output=True,
-        timeout=timeout,
-        check=False,
-    )
+    return run_cli(args, cwd=cwd, timeout=timeout)
 
 
 def _spec(tmp_path: Path) -> Path:

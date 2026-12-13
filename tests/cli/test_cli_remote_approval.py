@@ -8,12 +8,10 @@ from __future__ import annotations
 
 import json
 import os
-import queue
 import signal
 import socket
 import subprocess
 import sys
-import threading
 import time
 from pathlib import Path
 from typing import Any
@@ -22,8 +20,11 @@ from urllib.request import Request, urlopen
 
 import pytest
 
-REPO = Path(__file__).resolve().parents[2]
-SRC = REPO / "src"
+from tests.support import cli_env
+from tests.support import readline as _readline
+from tests.support import run_cli as _run
+from tests.support import stderr_when_stopped as _stderr_when_stopped
+
 TOKEN = "p67-secret"
 
 SPEC = """\
@@ -60,25 +61,6 @@ dev:
 pytestmark = pytest.mark.mvp
 
 
-def _run(
-    args: list[str], *, cwd: Path, env_extra: dict[str, str] | None = None
-) -> subprocess.CompletedProcess[str]:
-    env = os.environ.copy()
-    existing = env.get("PYTHONPATH")
-    env["PYTHONPATH"] = str(SRC) + (os.pathsep + existing if existing else "")
-    if env_extra:
-        env.update(env_extra)
-    return subprocess.run(
-        [sys.executable, "-m", "platoon", *args],
-        cwd=cwd,
-        env=env,
-        text=True,
-        capture_output=True,
-        timeout=120,
-        check=False,
-    )
-
-
 def _request(
     url: str,
     *,
@@ -99,24 +81,13 @@ def _request(
         return exc.code, json.loads(exc.read())
 
 
-def _readline(stream: Any, *, timeout: float) -> str:
-    lines: queue.Queue[str] = queue.Queue(maxsize=1)
-    threading.Thread(target=lambda: lines.put(stream.readline()), daemon=True).start()
-    try:
-        return lines.get(timeout=timeout)
-    except queue.Empty:
-        return ""
-
-
 def _serve(tmp_path: Path):
     spec = tmp_path / "org.yaml"
     script = tmp_path / "script.yaml"
     spec.write_text(SPEC, encoding="utf-8")
     script.write_text(SCRIPT, encoding="utf-8")
 
-    env = os.environ.copy()
-    existing = env.get("PYTHONPATH")
-    env["PYTHONPATH"] = str(SRC) + (os.pathsep + existing if existing else "")
+    env = cli_env()
     proc = subprocess.Popen(
         [
             sys.executable,
@@ -165,17 +136,6 @@ def _serve(tmp_path: Path):
             for stream in (proc.stdout, proc.stderr):
                 if stream is not None:
                     stream.close()
-
-
-def _stderr_when_stopped(proc: subprocess.Popen[str]) -> str:
-    if proc.poll() is None:
-        proc.terminate()
-        try:
-            proc.wait(timeout=5)
-        except subprocess.TimeoutExpired:
-            proc.kill()
-    assert proc.stderr is not None
-    return proc.stderr.read()
 
 
 @pytest.fixture

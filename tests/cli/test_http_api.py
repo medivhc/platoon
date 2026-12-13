@@ -7,11 +7,9 @@ from __future__ import annotations
 
 import json
 import os
-import queue
 import signal
 import subprocess
 import sys
-import threading
 import time
 from pathlib import Path
 from typing import Any
@@ -20,8 +18,10 @@ from urllib.request import Request, urlopen
 
 import pytest
 
-REPO = Path(__file__).resolve().parents[2]
-SRC = REPO / "src"
+from tests.support import cli_env
+from tests.support import readline as _readline
+from tests.support import stderr_when_stopped as _stderr_when_stopped
+
 TOKEN = "w18-secret"
 
 SPEC = """\
@@ -146,9 +146,7 @@ def _serve(tmp_path: Path, spec_text: str, script_text: str):
     spec.write_text(spec_text, encoding="utf-8")
     script.write_text(script_text, encoding="utf-8")
 
-    env = os.environ.copy()
-    existing = env.get("PYTHONPATH")
-    env["PYTHONPATH"] = str(SRC) + (os.pathsep + existing if existing else "")
+    env = cli_env()
     proc = subprocess.Popen(
         [
             sys.executable,
@@ -226,27 +224,6 @@ def _wait_for_approval(url: str, *, timeout: float = 10.0) -> dict[str, Any]:
             return page["approvals"][0]
         time.sleep(0.05)
     raise AssertionError("等待审批任务超时")
-
-
-def _readline(stream: Any, *, timeout: float) -> str:
-    """从管道读一行，带超时；兼容 Windows 上 select 不支持管道的事实。"""
-    lines: queue.Queue[str] = queue.Queue(maxsize=1)
-    threading.Thread(target=lambda: lines.put(stream.readline()), daemon=True).start()
-    try:
-        return lines.get(timeout=timeout)
-    except queue.Empty:
-        return ""
-
-
-def _stderr_when_stopped(proc: subprocess.Popen[str]) -> str:
-    if proc.poll() is None:
-        proc.terminate()
-        try:
-            proc.wait(timeout=5)
-        except subprocess.TimeoutExpired:
-            proc.kill()
-    assert proc.stderr is not None
-    return proc.stderr.read()
 
 
 @pytest.mark.feature("F-COMM-004")

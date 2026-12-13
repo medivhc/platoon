@@ -11,11 +11,9 @@ from __future__ import annotations
 
 import json
 import os
-import queue
 import signal
 import subprocess
 import sys
-import threading
 import time
 from dataclasses import dataclass
 from http.client import HTTPMessage
@@ -27,8 +25,8 @@ from urllib.request import HTTPRedirectHandler, Request, build_opener, urlopen
 
 import pytest
 
-REPO = Path(__file__).resolve().parents[2]
-SRC = REPO / "src"
+from tests.support import cli_env, run_cli
+from tests.support import readline as _readline
 
 SPEC = """\
 org: p45-members
@@ -58,18 +56,7 @@ members:
 
 
 def _run(args: list[str], *, cwd: Path, timeout: int = 60) -> subprocess.CompletedProcess[str]:
-    env = os.environ.copy()
-    existing = env.get("PYTHONPATH")
-    env["PYTHONPATH"] = str(SRC) + (os.pathsep + existing if existing else "")
-    return subprocess.run(
-        [sys.executable, "-m", "platoon", *args],
-        cwd=cwd,
-        env=env,
-        text=True,
-        capture_output=True,
-        timeout=timeout,
-        check=False,
-    )
+    return run_cli(args, cwd=cwd, timeout=timeout)
 
 
 def _spec(tmp_path: Path) -> Path:
@@ -90,22 +77,11 @@ class RunningServer:
     record_dir: Path
 
 
-def _readline(stream: Any, *, timeout: float) -> str:
-    lines: queue.Queue[str] = queue.Queue(maxsize=1)
-    threading.Thread(target=lambda: lines.put(stream.readline()), daemon=True).start()
-    try:
-        return lines.get(timeout=timeout)
-    except queue.Empty:
-        return ""
-
-
 @pytest.fixture
 def server(tmp_path: Path):
     spec = _spec(tmp_path)
     record_dir = tmp_path / "recordings"
-    env = os.environ.copy()
-    existing = env.get("PYTHONPATH")
-    env["PYTHONPATH"] = str(SRC) + (os.pathsep + existing if existing else "")
+    env = cli_env()
     proc = subprocess.Popen(
         [
             sys.executable,

@@ -694,6 +694,42 @@ def test_F_COMM_004_takeover_cancel_closes_approval(approval_server: str):
 
 
 @pytest.mark.feature("F-COMM-004")
+def test_F_COMM_004_takeover_cancel_ignores_optional_payload_and_clears_detail(approval_server: str):
+    status, created = _request(
+        f"{approval_server}/tasks",
+        method="POST",
+        payload={"goal": "交付登录功能", "acceptance": "可以登录", "to": "pm"},
+    )
+    assert status == 202
+    assert created["task"] == "t1"
+    task_id = _wait_for_approval(approval_server)["id"]
+    takeover = f"{approval_server}/approvals/{task_id}/takeover"
+
+    # cancel 的 requires_payload 是 false；显式带 payload 也应被忽略，而不是被拒绝。
+    status, task = _request(
+        takeover,
+        method="POST",
+        payload={"decision": "cancel", "payload": {"note": "ignored"}},
+    )
+    assert status == 200
+    assert task["task"] == task_id
+    assert task["state"] == "cancelled"
+
+    status, detail = _request(f"{approval_server}/tasks/{task_id}")
+    assert status == 200
+    assert detail["state"] == "cancelled"
+    assert "approval" not in detail
+
+    status, page = _request(f"{approval_server}/approvals")
+    assert status == 200
+    assert page["total"] == 0
+
+    status, error = _request(takeover, method="POST", payload={"decision": "cancel"})
+    assert status == 400
+    assert error["error"] == "task_already_ended"
+
+
+@pytest.mark.feature("F-COMM-004")
 def test_F_COMM_004_takeover_cancel_unblocks_the_parent_task(cancel_server: str):
     status, created = _request(
         f"{cancel_server}/tasks",

@@ -21,6 +21,23 @@
   `PLATOON_API_TOKEN` 环境变量，`--json` 输出与服务端响应一致；服务端稳定错误码和提示原样呈现，
   连接失败为 `cli_error`（退出码 `1`）。对应 F-CLI-011，见
   [`docs/acceptance/p67-remote-approval-cli.md`](docs/acceptance/p67-remote-approval-cli.md)。
+- 审批 / 回放 HTTP API 契约快照（P63）：`tests/contract/http_api_snapshot.json` 记录 11 个端点
+  的请求/响应 schema，并冻结 `state` / `decision` / `role` / `invitation status` / 错误码枚举；
+  13 条成功路径、13 条错误路径以及真实组织“审批 → 接管 → 导出录制 → 回放”的 task 快照复用同一份
+  契约。方法不允许时的 `Allow` 头、错误信封 `status` 与 `Cache-Control: no-store` 一并纳入守护。
+  见 [`docs/acceptance/p63-contract-audit.md`](docs/acceptance/p63-contract-audit.md)。
+- CLI/HTTP 错误码与退出码边界契约（P64 并行线）：新增
+  `tests/contract/cli_http_boundary_snapshot.json` 与
+  `tests/contract/test_cli_http_boundary_contract.py`，把错误码目录冻结成 golden 矩阵
+  （35 个错误码的 `scope` / `exit_code` / `http_status`），锁定退出码闭集
+  `0/1/2/3/130`、HTTP 状态闭集、11 条路由的 `Allow` 方法表，以及 CLI 成功/参数错误/
+  运行期错误、HTTP 鉴权、查询整数、未知路由与超限请求体的边界行为。见
+  [`tests/contract/test_cli_http_boundary_contract.py`](tests/contract/test_cli_http_boundary_contract.py)。
+- 发布后监控指标（P64）：新增 [`docs/OPS.md`](docs/OPS.md)，把 `/health`、`/approvals`、
+  `/usage`、`/tasks/<id>`、成员审计、录制与 tracekit 事件整理成可采集的指标清单，给出
+  审批积压、预算利用率、任务失败率、回放分叉与性能基线的初始告警线、采集脚本、仪表盘布局
+  和发布后 0–1h / 1–24h / 7d 检查清单。当前版本没有内置 `/metrics`，指标由外部采集器从现有
+  端点与文件换算，边界在第 8 节明确列出。
 
 ### 修复
 
@@ -53,27 +70,14 @@
   `running`。全量测试 `678 passed, 4 skipped`。见
   [`docs/acceptance/p65-acceptance.md`](docs/acceptance/p65-acceptance.md)。
 
-### 新增
-
-- CLI/HTTP 错误码与退出码边界契约（P64 并行线）：新增
-  `tests/contract/cli_http_boundary_snapshot.json` 与
-  `tests/contract/test_cli_http_boundary_contract.py`，把错误码目录冻结成 golden 矩阵
-  （35 个错误码的 `scope` / `exit_code` / `http_status`），锁定退出码闭集
-  `0/1/2/3/130`、HTTP 状态闭集、11 条路由的 `Allow` 方法表，以及 CLI 成功/参数错误/
-  运行期错误、HTTP 鉴权、查询整数、未知路由与超限请求体的边界行为。
-- 发布后监控指标（P64）：新增 [`docs/OPS.md`](docs/OPS.md)，把 `/health`、`/approvals`、
-  `/usage`、`/tasks/<id>`、成员审计、录制与 tracekit 事件整理成可采集的指标清单，给出
-  审批积压、预算利用率、任务失败率、回放分叉与性能基线的初始告警线、采集脚本、仪表盘布局
-  和发布后 0–1h / 1–24h / 7d 检查清单。同一轮后续把任务、审批、预算与角色指标接入内置
-  `/metrics` 与 `/dashboard`，外部 Prometheus 可直接抓取文本格式。
-
 ### 测试
 
-- 图文教程与文档一致性（P65-par-ux）：`tools/check_docs.py` 新增帮助分组完整性、用户文档
-  中的命令引用、教程索引、当前基线计数（README / 用户指南 / 路线图 / CHANGELOG）与全部
-  用户文档相对链接检查；新增对应单元测试，并把 CLI UX 用例恢复为同时守住“远程审批”和
-  “成员管理”分组。全量测试同步为 `719 passed, 4 skipped`。
-  见 [`docs/acceptance/p65-par-ux.md`](docs/acceptance/p65-par-ux.md)。
+- 发布收口回归（P68）：新增 3 条边界用例。回放侧覆盖“录制停在待审批”和“人工取消审批子任务
+  后父任务失败、子任务取消”两种状态，确认回放不调用模型且完整保留审批结果；HTTP 侧覆盖
+  `cancel` 忽略可选 payload、取消后任务详情不再残留 `approval`、重复接管返回
+  `task_already_ended`。全量测试同步为 `717 passed, 4 skipped`。
+  见 [`tests/e2e/test_rec.py`](tests/e2e/test_rec.py) 与
+  [`tests/cli/test_http_api.py`](tests/cli/test_http_api.py)。
 - 新用户上手与文档一致性（P64-par-docs）：新增
   `test_shell_quit_exports_unfinished_tasks_as_cancelled`，守住 shell `quit` / EOF 自动导出
   必须先停止组织；CLI UX 用例增加成员管理 help 分组、顶层 `--submit` 示例与 `--wait` 默认值断言。
@@ -106,6 +110,9 @@
 
 ### 文档
 
+- 发布收口一致性（P68）：README 的验收入口补齐 P63 契约审计、P64-par-bench、P64-par-contract
+  与 P67；README、用户指南、ROADMAP 同步当前 `717 passed, 4 skipped`、MVP `51/51` 与功能点
+  `85`。CHANGELOG 合并重复分类，并为近 5 个迭代（P63、P64、P65、P66、P67）补齐可追溯入口。
 - 并行基准复跑（P64）：`p64-par-bench` 在 P65 / P66 合入后的 `46817c9` 上以 3 轮 ×
   每场景 5 样本独立复跑 spec / decision / pipeline / e2e 与 CLI 冷启动，未发现可复现回归；
   `task-throughput` 约 4612 tasks/s，CLI 冷启动约 28.9ms。结果写入

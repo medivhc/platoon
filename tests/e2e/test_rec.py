@@ -167,6 +167,91 @@ def test_F_REC_002_d_replay_reproduces_a_human_takeover(api, launch, model, tmp_
 
 
 @pytest.mark.feature("F-REC-002")
+def test_F_REC_002_e_replay_preserves_a_pending_approval(api, launch, model, tmp_path):
+    """录制停在待审批时，回放也必须停在同一个审批点，而不是替人做决定。"""
+    model.script(
+        "pm",
+        turn("delegate", to="dev", goal="写代码", acceptance="能跑"),
+        WAIT,
+        REJECT,
+        WAIT,
+        REJECT,
+        WAIT,
+        REJECT,
+        WAIT,
+    )
+    model.script(
+        "dev",
+        turn("deliver", status="success", artifact="login-v1"),
+        turn("deliver", status="success", artifact="login-v2"),
+        turn("deliver", status="success", artifact="login-v3"),
+    )
+    org = launch()
+    root = org.submit("交付登录功能", "可以登录", to="pm")
+    child = org.wait_child(root, "dev")
+    org.wait_task(child["id"], "awaiting_human")
+    pending = org.approvals()
+    assert [item["id"] for item in pending] == [child["id"]]
+
+    path = org.export_recording(tmp_path / "pending-approval.rec")
+    untouched = ScriptedModel()
+    replayed = api.replay(path, model=untouched)
+    try:
+        assert untouched.calls == []
+        assert replayed.task(child["id"])["state"] == "awaiting_human"
+        replayed_pending = replayed.approvals()
+        assert [item["id"] for item in replayed_pending] == [child["id"]]
+        assert replayed_pending[0]["reason"] == pending[0]["reason"]
+        assert replayed_pending[0]["actions"] == pending[0]["actions"]
+    finally:
+        stop_org(replayed)
+
+
+@pytest.mark.feature("F-REC-002")
+def test_F_REC_002_f_replay_reproduces_a_cancelled_approval(api, launch, model, tmp_path):
+    """人工取消审批中的子任务后，父任务失败与子任务取消都要在回放中复现。"""
+    model.script(
+        "pm",
+        turn("delegate", to="dev", goal="写代码", acceptance="能跑"),
+        WAIT,
+        REJECT,
+        WAIT,
+        REJECT,
+        WAIT,
+        REJECT,
+        WAIT,
+        turn("accept"),
+        turn("deliver", status="failure", reason="子任务被人工取消"),
+    )
+    model.script(
+        "dev",
+        turn("deliver", status="success", artifact="login-v1"),
+        turn("deliver", status="success", artifact="login-v2"),
+        turn("deliver", status="success", artifact="login-v3"),
+    )
+    org = launch()
+    root = org.submit("交付登录功能", "可以登录", to="pm")
+    child = org.wait_child(root, "dev")
+    org.wait_task(child["id"], "awaiting_human")
+
+    org.takeover(child["id"], "cancel")
+    failed = org.wait_task(root, "failed")
+    assert failed["failure_reason"] == "子任务被人工取消"
+    task_ids = [root, child["id"]]
+    original = _snapshot(org, task_ids)
+    path = org.export_recording(tmp_path / "cancelled-approval.rec")
+
+    replayed = api.replay(path, model=ScriptedModel())
+    try:
+        assert _snapshot(replayed, task_ids) == original
+        assert replayed.task(child["id"])["state"] == "cancelled"
+        assert replayed.task(root)["state"] == "failed"
+        assert replayed.task(root)["failure_reason"] == "子任务被人工取消"
+    finally:
+        stop_org(replayed)
+
+
+@pytest.mark.feature("F-REC-002")
 def test_F_REC_002_g_replay_handles_a_recording_exported_mid_run(api, launch, model, tmp_path):
     """运行中导出的录制也能回放到同一静止点，不要求所有任务都已终态。"""
     model.script("pm", turn("delegate", to="dev", goal="写代码", acceptance="能跑"), WAIT)

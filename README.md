@@ -184,6 +184,8 @@ platoon compare run.json --script candidate-turns.yaml
 
 `compare` 的退出码 `0` 表示「对比完成」，不表示「没有差异」；是否有差异看输出里的 `changed`。
 录制非法是 `invalid_recording`，回放分叉是 `replay_diverged`，都会带修复建议。
+分步图文说明与可复现的候选脚本见
+[回放与对比教程](docs/tutorial/05-replay-and-compare.md)。
 
 ### 3.4 交互式 shell 与人工接管
 
@@ -208,6 +210,8 @@ stop
 ```
 
 成员身份可以用 `run --as alice` 指定，进入 shell 后也可以用 `whoami` / `su <member>` 切换。
+打回超限、`approvals` 的 `actions` 与三种 `takeover` 决策见
+[成员、邀请与人工审批教程](docs/tutorial/04-members-and-approval.md)。
 
 ### 3.5 HTTP / webhook 与用量明细
 
@@ -247,7 +251,8 @@ carol 是 member，可以直接跑下面的命令：
 ```bash
 # 名册、筛选与权限矩阵
 platoon members examples/demo/team-org.yaml --record-dir recordings --json
-platoon members examples/demo/team-org.yaml --role admin --limit 20 --offset 0 --json
+platoon members examples/demo/team-org.yaml --role admin --limit 20 --offset 0 \
+  --record-dir recordings --json
 platoon permissions examples/demo/team-org.yaml --json
 
 # 邀请：记下输出里的 accept_path
@@ -268,12 +273,15 @@ platoon serve examples/demo/team-org.yaml --record-dir recordings --port 8080
 ```bash
 platoon role examples/demo/team-org.yaml dave admin --as alice \
   --record-dir recordings --json
-platoon audit examples/demo/team-org.yaml --as alice --action member.role --json
+platoon audit examples/demo/team-org.yaml --as alice --action member.role \
+  --record-dir recordings --json
 ```
 
 邀请 token 本身就是接受凭证；`--ttl` 控制有效期。成员状态保存在
 `<record-dir>/members.json`，权限矩阵、接受页、分页筛选与审计查询见
 [用户指南 6.4 组织角色与权限](docs/USER-GUIDE.md#64-组织角色与权限成员--邀请--审计)。
+分步图文说明（含邀请状态图与人工审批时序）见
+[成员、邀请与人工审批教程](docs/tutorial/04-members-and-approval.md)。
 任何操作都不能移除或降级最后一个 owner。完整邀请/成员流可用
 `python scripts/members_e2e.py --source` 重复验收，最近一次报告见
 [`docs/acceptance/p46-members-e2e.md`](docs/acceptance/p46-members-e2e.md)。
@@ -305,7 +313,7 @@ platoon accept examples/demo/team-org.yaml inv_xxx --record-dir recordings
 platoon revoke examples/demo/team-org.yaml inv_xxx --as alice --record-dir recordings
 platoon remove examples/demo/team-org.yaml dave --as alice --record-dir recordings
 platoon role examples/demo/team-org.yaml dave admin --as alice --record-dir recordings
-platoon audit examples/demo/team-org.yaml --as alice --action member.invite --outcome denied
+platoon audit examples/demo/team-org.yaml --as alice --action member.invite --outcome denied --record-dir recordings
 platoon permissions examples/demo/team-org.yaml --json
 
 # 契约
@@ -415,7 +423,7 @@ python scripts/rolling_upgrade.py status --root /srv/platoon --json  # 升级/�
 
 - [跨平台支持](docs/PLATFORMS.md)：Windows/PowerShell、Android/Termux、路径/shell/信号差异与 CI 矩阵
 - [跨平台冒烟（2026-12）](docs/cross-platform.md)：Linux / Termux arm64 实测，Windows/macOS 覆盖边界与复现命令
-- [新手教程](docs/tutorial/README.md)：安装 → 首个任务 → 验收闭环三篇，附 [FAQ](docs/tutorial/FAQ.md)
+- [新手教程](docs/tutorial/README.md)：安装 → 首个任务 → 验收闭环 → 成员与审批 → 回放与对比五篇，附 [FAQ](docs/tutorial/FAQ.md)
 - [5 分钟快速上手](docs/QUICKSTART.md)：安装、单命令 demo、回放、取消与清理
 - [用户指南](docs/USER-GUIDE.md)：组织声明、CLI、任务模型、频道/知识、错误码与排查
 - [tracekit 接入与埋点](docs/TRACING.md)：开启 NDJSON 事件、pipeline/派工/收工/验收事件与查询命令

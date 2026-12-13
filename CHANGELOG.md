@@ -5,6 +5,12 @@
 
 ## [Unreleased]
 
+### 重构
+
+- 测试基础设施去重（P69）：把 CLI 子进程运行、文本写入、管道读取与 `PYTHONPATH`
+  构造从 14 个测试模块抽到 `tests/support/`，对外行为与测试语义不变。
+  全量测试 `726 passed, 4 skipped`。
+
 ### 新增
 
 - 监控指标 API 与面板（P64）：新增 `Org.metrics()` 聚合任务状态、终态失败率、审批积压与

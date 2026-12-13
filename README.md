@@ -7,7 +7,7 @@
 > 以及请求限流、崩溃自动恢复、滚动升级与回滚工具；多成员组织提供 owner/admin/member 权限矩阵、
 > token 邀请与浏览器接受页、成员分页筛选、移除/角色变更与可查询审计日志。
 
-> 仓库按 spec-driven TDD 推进，当前 `589 passed, 4 skipped`，MVP 功能点覆盖 `50/50`。
+> 仓库按 spec-driven TDD 推进，当前 `596 passed, 4 skipped`，MVP 功能点覆盖 `49/49`。
 
 **第一次使用按这个顺序走：**
 

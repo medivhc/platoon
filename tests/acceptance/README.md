@@ -29,8 +29,8 @@
 | 14 | CLI 回放人工接管 | 安装后的 `platoon run` + 三次打回 + `takeover` + 回放 | `test_cli_replay_takeover_journey` |
 | 15 | 完整用户旅程：安装 → 创建组织 → 下发 → 审批/返工 → 回放 | `./install.sh` + 手写 org/turns + `platoon validate` + `run --submit --export` + `replay` | `test_install_create_org_submit_approve_and_replay` |
 | 16 | 成员流：邀请 → 接受页 → 角色/审计 → 分页筛选 → 过期/撤销 | `platoon serve` + `invite` + 浏览器接受页 `303` + `role`/`audit` + `members` + `revoke` | `test_members_e2e_covers_invitation_acceptance_audit_and_paging` |
-| 17 | 验收脚本边界：安装失败 / CLI 入口缺失仍产出失败报告 | `journey_e2e.py --python <missing>` / `members_e2e.py --platoon <missing>` / `smoke_e2e.py --platoon <missing>` | `test_journey_e2e_writes_report_when_install_fails`、`test_members_e2e_writes_failure_report_when_cli_missing`、`test_smoke_e2e_reports_missing_platoon_without_traceback` |
-| 18 | 发布回放边界：重复回放 / 缺失、结构缺失、空录制 / 未知任务 | `scripts/e2e_release.py --skip-runtime` | `test_e2e_release_covers_replay_boundaries` |
+| 17 | 验收脚本边界：安装失败 / CLI 入口缺失仍产出失败报告 | `journey_e2e.py --python <missing>` / `smoke_e2e.py --platoon <missing>` | `test_journey_e2e_writes_report_when_install_fails`、`test_smoke_e2e_reports_missing_platoon_without_traceback` |
+| 18 | 统一 e2e 套件编排 | `make e2e` / `python scripts/e2e_suite.py --profile full` | `test_e2e_suite.py` |
 
 ## 运行
 

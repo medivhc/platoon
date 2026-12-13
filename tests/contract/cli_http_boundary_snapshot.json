@@ -1,0 +1,308 @@
+{
+  "snapshot_version": 1,
+  "exit_codes": {
+    "ok": 0,
+    "local_error": 1,
+    "contract_error": 2,
+    "timeout": 3,
+    "interrupted": 130
+  },
+  "status_classes": {
+    "client_error": [
+      400,
+      401,
+      403,
+      404,
+      405,
+      409,
+      410,
+      413,
+      429
+    ],
+    "server_error": [
+      500
+    ]
+  },
+  "routes": {
+    "/health": [
+      "GET"
+    ],
+    "/usage": [
+      "GET"
+    ],
+    "/budget": [
+      "GET"
+    ],
+    "/members": [
+      "GET"
+    ],
+    "/approvals": [
+      "GET"
+    ],
+    "/tasks": [
+      "POST"
+    ],
+    "/webhook": [
+      "POST"
+    ],
+    "/tasks/{task_id}": [
+      "GET"
+    ],
+    "/approvals/{task_id}/takeover": [
+      "POST"
+    ],
+    "/invitations/{token}": [
+      "GET"
+    ],
+    "/invitations/{token}/accept": [
+      "POST"
+    ]
+  },
+  "errors": [
+    {
+      "code": "invalid_org_spec",
+      "category": "spec",
+      "scope": "contract",
+      "exit_code": 2,
+      "http_status": null
+    },
+    {
+      "code": "model_unavailable",
+      "category": "model",
+      "scope": "contract",
+      "exit_code": 2,
+      "http_status": null
+    },
+    {
+      "code": "invalid_state",
+      "category": "task",
+      "scope": "contract",
+      "exit_code": 2,
+      "http_status": null
+    },
+    {
+      "code": "not_direct_subordinate",
+      "category": "task",
+      "scope": "contract",
+      "exit_code": 2,
+      "http_status": null
+    },
+    {
+      "code": "rate_limited",
+      "category": "task",
+      "scope": "contract",
+      "exit_code": 2,
+      "http_status": 429
+    },
+    {
+      "code": "task_already_ended",
+      "category": "task",
+      "scope": "contract",
+      "exit_code": 2,
+      "http_status": null
+    },
+    {
+      "code": "unknown_agent",
+      "category": "task",
+      "scope": "contract",
+      "exit_code": 2,
+      "http_status": 400
+    },
+    {
+      "code": "unknown_task",
+      "category": "task",
+      "scope": "contract",
+      "exit_code": 2,
+      "http_status": 404
+    },
+    {
+      "code": "kb_not_found",
+      "category": "knowledge",
+      "scope": "contract",
+      "exit_code": 2,
+      "http_status": null
+    },
+    {
+      "code": "kb_not_owner",
+      "category": "knowledge",
+      "scope": "contract",
+      "exit_code": 2,
+      "http_status": null
+    },
+    {
+      "code": "file_not_found",
+      "category": "tool",
+      "scope": "contract",
+      "exit_code": 1,
+      "http_status": null
+    },
+    {
+      "code": "outside_workspace",
+      "category": "tool",
+      "scope": "contract",
+      "exit_code": 2,
+      "http_status": null
+    },
+    {
+      "code": "tool_not_allowed",
+      "category": "tool",
+      "scope": "contract",
+      "exit_code": 2,
+      "http_status": null
+    },
+    {
+      "code": "workspace_not_configured",
+      "category": "tool",
+      "scope": "contract",
+      "exit_code": 2,
+      "http_status": null
+    },
+    {
+      "code": "invalid_recording",
+      "category": "recording",
+      "scope": "contract",
+      "exit_code": 2,
+      "http_status": null
+    },
+    {
+      "code": "replay_diverged",
+      "category": "recording",
+      "scope": "contract",
+      "exit_code": 2,
+      "http_status": null
+    },
+    {
+      "code": "internal_error",
+      "category": "channel",
+      "scope": "contract",
+      "exit_code": 2,
+      "http_status": 500
+    },
+    {
+      "code": "invalid_request",
+      "category": "channel",
+      "scope": "contract",
+      "exit_code": 2,
+      "http_status": 400
+    },
+    {
+      "code": "method_not_allowed",
+      "category": "channel",
+      "scope": "contract",
+      "exit_code": 2,
+      "http_status": 405
+    },
+    {
+      "code": "not_found",
+      "category": "channel",
+      "scope": "contract",
+      "exit_code": 2,
+      "http_status": 404
+    },
+    {
+      "code": "unauthorized",
+      "category": "channel",
+      "scope": "contract",
+      "exit_code": 2,
+      "http_status": 401
+    },
+    {
+      "code": "invalid_member",
+      "category": "member",
+      "scope": "contract",
+      "exit_code": 2,
+      "http_status": 400
+    },
+    {
+      "code": "invalid_membership",
+      "category": "member",
+      "scope": "contract",
+      "exit_code": 2,
+      "http_status": 400
+    },
+    {
+      "code": "invalid_role",
+      "category": "member",
+      "scope": "contract",
+      "exit_code": 2,
+      "http_status": 400
+    },
+    {
+      "code": "invitation_exists",
+      "category": "member",
+      "scope": "contract",
+      "exit_code": 2,
+      "http_status": 409
+    },
+    {
+      "code": "invitation_expired",
+      "category": "member",
+      "scope": "contract",
+      "exit_code": 2,
+      "http_status": 410
+    },
+    {
+      "code": "invitation_not_found",
+      "category": "member",
+      "scope": "contract",
+      "exit_code": 2,
+      "http_status": 404
+    },
+    {
+      "code": "invitation_not_pending",
+      "category": "member",
+      "scope": "contract",
+      "exit_code": 2,
+      "http_status": 409
+    },
+    {
+      "code": "last_owner",
+      "category": "member",
+      "scope": "contract",
+      "exit_code": 2,
+      "http_status": 409
+    },
+    {
+      "code": "member_exists",
+      "category": "member",
+      "scope": "contract",
+      "exit_code": 2,
+      "http_status": 409
+    },
+    {
+      "code": "member_not_found",
+      "category": "member",
+      "scope": "contract",
+      "exit_code": 2,
+      "http_status": 404
+    },
+    {
+      "code": "permission_denied",
+      "category": "member",
+      "scope": "contract",
+      "exit_code": 2,
+      "http_status": 403
+    },
+    {
+      "code": "cli_error",
+      "category": "cli",
+      "scope": "cli",
+      "exit_code": 1,
+      "http_status": null
+    },
+    {
+      "code": "interrupted",
+      "category": "cli",
+      "scope": "cli",
+      "exit_code": 130,
+      "http_status": null
+    },
+    {
+      "code": "timeout",
+      "category": "cli",
+      "scope": "cli",
+      "exit_code": 3,
+      "http_status": null
+    }
+  ]
+}

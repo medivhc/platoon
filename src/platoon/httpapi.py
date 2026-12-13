@@ -143,6 +143,17 @@ class _ApiHandler(BaseHTTPRequestHandler):
     def do_OPTIONS(self) -> None:
         self._handle("OPTIONS", self._unsupported_method)
 
+    def do_HEAD(self) -> None:
+        # HEAD 走同一套错误信封，但不发送响应体；否则会退回
+        # BaseHTTPRequestHandler 的 501 HTML，破坏“所有方法都是 JSON 错误”的契约。
+        self._handle("HEAD", self._unsupported_method)
+
+    def do_TRACE(self) -> None:
+        self._handle("TRACE", self._unsupported_method)
+
+    def do_CONNECT(self) -> None:
+        self._handle("CONNECT", self._unsupported_method)
+
     def _handle(self, method: str, handler: Callable[[], None]) -> None:
         try:
             handler()
@@ -396,7 +407,7 @@ class _ApiHandler(BaseHTTPRequestHandler):
             self._error(HTTPStatus.BAD_REQUEST, ERR_INVALID_REQUEST, "Content-Length 非法")
             return
         if length < 0 or length > _MAX_BODY_BYTES:
-            self._error(HTTPStatus.BAD_REQUEST, ERR_INVALID_REQUEST, "请求体超过 1 MiB")
+            self._error(HTTPStatus.REQUEST_ENTITY_TOO_LARGE, ERR_INVALID_REQUEST, "请求体超过 1 MiB")
             return
         if length > 0:
             content_type = (self.headers.get("Content-Type") or "").split(";")[0].strip().lower()
@@ -543,7 +554,9 @@ class _ApiHandler(BaseHTTPRequestHandler):
         for name, value in (headers or {}).items():
             self.send_header(name, value)
         self.end_headers()
-        self.wfile.write(body)
+        # HEAD 的响应头与错误信封完全一致，但按 HTTP 语义不携带响应体。
+        if self.command != "HEAD":
+            self.wfile.write(body)
 
     def _send_html(self, status: HTTPStatus, body: str) -> None:
         payload = body.encode("utf-8")

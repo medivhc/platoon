@@ -17,6 +17,10 @@
 
 ### 修复
 
+- HTTP 方法边界（P64 并行线）：`HEAD` / `TRACE` / `CONNECT` 不再退回
+  `BaseHTTPRequestHandler` 的 501 HTML，而是与 `PUT` / `PATCH` / `DELETE` / `OPTIONS`
+  一样返回稳定的 JSON 错误信封；`HEAD` 只发送响应头。邀请接受路径的超过 1 MiB 请求体
+  从 400 统一为 413 `invalid_request`，与 `/tasks`、`/webhook` 一致。
 - CLI+API 全链路产品验收（P66）：人工 `takeover cancel` 审批中的子任务后，系统现在会向
   发起方 agent 发送 `task_cancelled`，父任务不再永久停在 `running`；发起方对已取消子任务的
   `accept` 返回可处理的 `task_already_ended`，不会打断后续回合。`--submit --wait` 的
@@ -34,6 +38,12 @@
 
 ### 新增
 
+- CLI/HTTP 错误码与退出码边界契约（P64 并行线）：新增
+  `tests/contract/cli_http_boundary_snapshot.json` 与
+  `tests/contract/test_cli_http_boundary_contract.py`，把错误码目录冻结成 golden 矩阵
+  （35 个错误码的 `scope` / `exit_code` / `http_status`），锁定退出码闭集
+  `0/1/2/3/130`、HTTP 状态闭集、11 条路由的 `Allow` 方法表，以及 CLI 成功/参数错误/
+  运行期错误、HTTP 鉴权、查询整数、未知路由与超限请求体的边界行为。
 - 发布后监控指标（P64）：新增 [`docs/OPS.md`](docs/OPS.md)，把 `/health`、`/approvals`、
   `/usage`、`/tasks/<id>`、成员审计、录制与 tracekit 事件整理成可采集的指标清单，给出
   审批积压、预算利用率、任务失败率、回放分叉与性能基线的初始告警线、采集脚本、仪表盘布局

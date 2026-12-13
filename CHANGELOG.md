@@ -49,7 +49,7 @@
   “远程审批”分组（`approvals` / `takeover`），修正用户指南中“远程审批必须在交互式 shell
   中执行”的过时说明，教程第 4 篇的远程审批示例改为先通过 `POST /tasks` 提交任务、显式
   传递令牌，并补上顶层命令的完整闭环；README / 用户指南 / 路线图的测试计数与 MVP 覆盖
-  同步为 `719 passed, 4 skipped`、`51/51`。全量测试 `719 passed, 4 skipped`。
+  同步为 `734 passed, 4 skipped`、`51/51`。全量测试 `734 passed, 4 skipped`。
   见 [`docs/acceptance/p65-par-ux.md`](docs/acceptance/p65-par-ux.md)。
 - 新用户上手与文档一致性复走（P64-par-docs）：交互式 shell 的 `quit` / `exit` / 管道 EOF
   现在与 `stop` 一样先停止组织再导出录制，未结束任务稳定写为 `cancelled/org_stopped`，
@@ -114,6 +114,13 @@
 
 ### 文档
 
+- API 套件性能基准复跑（P69）：在 `origin/main@1f765b3` 上以 3 轮 × 每场景 5 样本复跑
+  spec / decision / pipeline / e2e 与 CLI 冷启动，记录 API 关键路径的 p50 / p95 并对比
+  第 12 节 `46817c9`。测量窗口受其它并行任务严重争用，多数关键路径比第 12 节高 1.3–2.9 倍；
+  同负载 5 对交替 A/B 显示 API / CLI 关键路径 p50 比值 0.68–0.94、p95 比值 0.76–1.02，
+  均低于 1.10 回归线，没有可复现回归，因此本轮不修改产品代码。结果写入
+  [`docs/benchmarks.md`](docs/benchmarks.md) 第 13 节。见
+  [`docs/acceptance/p69-perf-bench.md`](docs/acceptance/p69-perf-bench.md)。
 - 发布收口一致性（P68）：README 的验收入口补齐 P63 契约审计、P64-par-bench、P64-par-contract
   与 P67；README、用户指南、ROADMAP 同步当前 `725 passed, 4 skipped`、MVP `51/51` 与功能点
   `85`。CHANGELOG 合并重复分类，并为近 5 个迭代（P63、P64、P65、P66、P67）补齐可追溯入口。

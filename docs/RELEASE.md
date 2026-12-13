@@ -1,11 +1,11 @@
-# Platoon 1.1 发布工程
+# Platoon 1.2 发布工程
 
-本文说明如何校验版本、一键安装、构建 1.1 包、在干净环境验证 wheel、完成安装后 smoke，并跑完
+本文说明如何校验版本、一键安装、构建 1.2 包、在干净环境验证 wheel、完成安装后 smoke，并跑完
 发布前的端到端验收。
 
 ## 1. 版本策略
 
-1.1 的版本号只有一个逻辑来源，但落在这三处，必须同时更新：
+1.2 的版本号只有一个逻辑来源，但落在这三处，必须同时更新：
 
 | 位置 | 字段 |
 | --- | --- |
@@ -17,7 +17,7 @@
 
 ```bash
 python tools/check_version.py
-# version: 1.1.0
+# version: 1.2.0
 # sources: pyproject.toml, src/platoon/__init__.py, CHANGELOG.md
 ```
 
@@ -37,7 +37,7 @@ python tools/check_version.py
 ./install.sh --dev                                        # 可编辑安装 + 开发依赖
 ./install.sh --python python3.12                          # 指定解释器
 ./install.sh --venv /opt/platoon-venv                     # 自定义虚拟环境
-./install.sh --wheel dist/platoon-1.1.0-py3-none-any.whl  # 从 wheel 安装
+./install.sh --wheel dist/platoon-1.2.0-py3-none-any.whl  # 从 wheel 安装
 ./install.sh --no-smoke                                   # 只安装
 ./install.sh --report docs/acceptance/w17-install-smoke.md
 ./install.sh --json                                       # 最后输出 JSON 摘要
@@ -52,7 +52,7 @@ venv 使用 `python -m venv --without-pip` 创建，不依赖 `ensurepip`；pip 
 安装脚本会验证：
 
 1. 解释器版本 >= 3.11；
-2. `platoon --version` 与 `python -m platoon --version` 都输出 `platoon 1.1.0`；
+2. `platoon --version` 与 `python -m platoon --version` 都输出 `platoon 1.2.0`；
 3. 可选地执行安装后 smoke。
 
 安装后 smoke 由 `scripts/smoke_e2e.py` 驱动，只通过真实 CLI 子进程工作：
@@ -88,8 +88,8 @@ python -m build
 产物：
 
 ```text
-dist/platoon-1.1.0.tar.gz
-dist/platoon-1.1.0-py3-none-any.whl
+dist/platoon-1.2.0.tar.gz
+dist/platoon-1.2.0-py3-none-any.whl
 ```
 
 sdist 通过 `MANIFEST.in` 带上 CHANGELOG、release notes、文档、示例、脚本、测试与发布工具。构建依赖
@@ -103,7 +103,7 @@ sdist 通过 `MANIFEST.in` 带上 CHANGELOG、release notes、文档、示例、
 python -m build --sdist
 python scripts/verify_artifact.py
 python scripts/verify_artifact.py --dist dist --json
-python scripts/verify_artifact.py --artifact dist/platoon-1.1.0.tar.gz --sha256 "$(sha256sum dist/platoon-1.1.0.tar.gz | cut -d' ' -f1)"
+python scripts/verify_artifact.py --artifact dist/platoon-1.2.0.tar.gz --sha256 "$(sha256sum dist/platoon-1.2.0.tar.gz | cut -d' ' -f1)"
 ```
 
 脚本从 `dist/` 找到与 `pyproject.toml` 版本一致的 tarball，并检查：
@@ -161,7 +161,7 @@ uv run --extra dev -p 3.13 pytest tests/ -q
 
 ## 7. Release notes 与 tag
 
-- 对外发布说明：[`docs/release-notes/v1.1.0.md`](release-notes/v1.1.0.md)（历史版本：[v1.0.0](release-notes/v1.0.0.md)）；
+- 对外发布说明：[`docs/release-notes/v1.2.0.md`](release-notes/v1.2.0.md)（历史版本：[v1.1.0](release-notes/v1.1.0.md)、[v1.0.0](release-notes/v1.0.0.md)）；
 - W17 发布验收证据：[`docs/acceptance/w17-release.md`](acceptance/w17-release.md)；
 - W18 真实干净环境安装与 HTTP / 用量验收：[`docs/acceptance/w18-install-real.md`](acceptance/w18-install-real.md)；
 - P15 发布检查单复验：[`docs/acceptance/p15-release-audit.md`](acceptance/p15-release-audit.md)；
@@ -170,9 +170,9 @@ uv run --extra dev -p 3.13 pytest tests/ -q
 - 发布提交通过全部门槛后创建 annotated tag：
 
 ```bash
-git tag -a v1.1.0 -m "Platoon v1.1.0"
-git push origin p50-release-finalize
-git push origin v1.1.0
+git tag -a v1.2.0 -m "Platoon v1.2.0"
+git push origin p57-approval-api-rc
+git push origin v1.2.0
 ```
 
 合入 `main` 前由协调者确认 tag 指向的发布提交与合入方式；`main` 由协调者更新，发布分支不直接

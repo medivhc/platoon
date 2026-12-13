@@ -3,8 +3,8 @@
 本文件记录面向 GA 的后续工作。每个阶段先在分支写目标清单，实现完成后回填结果与验收证据，
 让“下一阶段做什么、做到什么程度算完成”保持可追溯。
 
-当前基线：`main` 已合并 P55 性能基准复跑，版本定稿为 `1.1.0`，
-P56 发布运维补齐后全量测试 `558 passed, 4 skipped`。
+当前基线：`main` 已合并 P56 发布运维补齐，版本进入 `1.2.0` 发布候选，
+P57 审批 UX 与 API 错误语义完成后全量测试 `564 passed, 4 skipped`。
 
 ## P46 · GA 打磨（`p46-ga-polish`）
 
@@ -255,3 +255,28 @@ CHANGELOG 记录。
 - 全量测试：`558 passed, 4 skipped`；`ruff`、`ruff format --check`、`mypy`、trace、
   文档/CLI 示例/版本检查全绿。
 - 验收记录：[`docs/acceptance/p56-release-ops.md`](acceptance/p56-release-ops.md)。
+
+## P57 · 审批 UX、API 错误语义与发布候选（`p57-approval-api-rc`）
+
+**目标**：在 v1.1.0 的基础上完善人工审批的下一步指引，把 CLI 与 HTTP 的错误语义收敛到
+同一份稳定契约，并把增量定稿为 v1.2.0 发布候选。
+
+### 目标清单
+
+- [x] `Org.approvals()` 每项新增 `actions`（`continue` / `deliver` / `cancel` 与
+      `requires_payload`），交互式 `approvals` 输出下一步 `takeover` 提示，空列表明确说明。
+- [x] `--wait` 超时的 `approval_required` 提示给出待审批数量与最多三个任务 ID。
+- [x] 新增共享 `error_hints.py`；CLI 与 HTTP 复用同一份错误码建议。
+- [x] HTTP 错误信封保留 `error` / `reason`，新增 `status` / `hint`；`401` 带
+      `WWW-Authenticate`，`405` 带 `Allow`，错误响应带 `Cache-Control: no-store`。
+- [x] 新增 `method_not_allowed` / `internal_error`，未捕获异常不再向客户端泄露 traceback。
+- [x] 版本三处提升为 `1.2.0`，新增 release notes，并同步 README / 用户指南 / 快速上手 /
+      发布工程与测试计数。
+- [x] 全量回归、lint、格式、类型、trace、文档计数、版本一致性全部通过。
+
+### 非目标
+
+- 不改变既有任务状态机、审批决策语义、错误码字符串或录制格式。
+- 不新增 HTTP 审批路由；本轮只统一既有错误语义与 CLI 审批指引。
+- 不创建 tag、不直接修改 `main`；发布动作留给协调者验收后执行。
+

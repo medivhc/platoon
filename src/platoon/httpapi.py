@@ -16,13 +16,16 @@ import json
 import logging
 import re
 import threading
+from collections.abc import Callable
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any
 from urllib.parse import parse_qs, unquote, urlsplit
 
 from . import __version__
+from .error_hints import _hint_for
 from .errors import (
+    ERR_INTERNAL_ERROR,
     ERR_INVALID_REQUEST,
     ERR_INVALID_ROLE,
     ERR_INVITATION_EXISTS,
@@ -32,6 +35,7 @@ from .errors import (
     ERR_LAST_OWNER,
     ERR_MEMBER_EXISTS,
     ERR_MEMBER_NOT_FOUND,
+    ERR_METHOD_NOT_ALLOWED,
     ERR_NOT_FOUND,
     ERR_PERMISSION_DENIED,
     ERR_RATE_LIMITED,
@@ -46,6 +50,7 @@ LOGGER = logging.getLogger("platoon.httpapi")
 
 _MAX_BODY_BYTES = 1 << 20  # 1 MiB
 _POST_ROUTES = {"/tasks", "/webhook"}
+_GET_ROUTES = {"/health", "/usage", "/budget", "/members"}
 
 
 def create_server(
@@ -132,17 +137,45 @@ class _ApiHandler(BaseHTTPRequestHandler):
 
     # ---- 路由 ----------------------------------------------------------
     def do_GET(self) -> None:
+        self._handle("GET", self._get)
+
+    def do_POST(self) -> None:
+        self._handle("POST", self._post)
+
+    def _handle(self, method: str, handler: Callable[[], None]) -> None:
+        try:
+            handler()
+        except PlatoonError as exc:
+            self._platoon_error(exc)
+        except (BrokenPipeError, ConnectionResetError):
+            # 客户端提前断开时不再尝试写响应。
+            return
+        except Exception:
+            LOGGER.exception("处理 %s %s 时发生未捕获异常", method, self.path)
+            self._error(
+                HTTPStatus.INTERNAL_SERVER_ERROR,
+                ERR_INTERNAL_ERROR,
+                "服务端内部错误，请查看服务日志",
+            )
+
+    def _get(self) -> None:
         parsed = urlsplit(self.path)
         path = _normalize_path(parsed.path)
         if path == "/health":
             self._health()
             return
         if path.startswith("/invitations/"):
+            if path.endswith("/accept"):
+                self._method_not_allowed("POST")
+                return
             # 邀请 token 本身就是凭证；接受页无需 Bearer 令牌。
             self._invitation_page(unquote(path.removeprefix("/invitations/")), parsed.query)
             return
         if not self._authorized():
             self._error(HTTPStatus.UNAUTHORIZED, ERR_UNAUTHORIZED, "缺少或无效的访问令牌")
+            return
+        if path in _POST_ROUTES:
+            self._method_not_allowed("POST")
             return
         if path == "/usage":
             self._usage(parsed.query)
@@ -158,7 +191,7 @@ class _ApiHandler(BaseHTTPRequestHandler):
             return
         self._error(HTTPStatus.NOT_FOUND, ERR_NOT_FOUND, f"未知路由：{path}")
 
-    def do_POST(self) -> None:
+    def _post(self) -> None:
         parsed = urlsplit(self.path)
         path = _normalize_path(parsed.path)
         if path.startswith("/invitations/") and path.endswith("/accept"):
@@ -168,6 +201,9 @@ class _ApiHandler(BaseHTTPRequestHandler):
         if not self._authorized():
             self._error(HTTPStatus.UNAUTHORIZED, ERR_UNAUTHORIZED, "缺少或无效的访问令牌")
             return
+        if path.startswith("/invitations/") or path in _GET_ROUTES or path.startswith("/tasks/"):
+            self._method_not_allowed("GET")
+            return
         if path not in _POST_ROUTES:
             self._error(HTTPStatus.NOT_FOUND, ERR_NOT_FOUND, f"未知路由：{path}")
             return
@@ -175,6 +211,14 @@ class _ApiHandler(BaseHTTPRequestHandler):
         if payload is None:
             return
         self._submit(payload)
+
+    def _method_not_allowed(self, allow: str) -> None:
+        self._error(
+            HTTPStatus.METHOD_NOT_ALLOWED,
+            ERR_METHOD_NOT_ALLOWED,
+            f"{self.command} 不支持该路径；请改用 {allow}",
+            allow=allow,
+        )
 
     # ---- 接口 ----------------------------------------------------------
     def _health(self) -> None:
@@ -368,16 +412,51 @@ class _ApiHandler(BaseHTTPRequestHandler):
 
     def _platoon_error(self, exc: PlatoonError) -> None:
         status = _STATUS_BY_CODE.get(exc.code, HTTPStatus.BAD_REQUEST)
-        self._error(status, exc.code, exc.reason or str(exc))
+        self._send_error(status, exc.to_dict())
 
-    def _error(self, status: HTTPStatus, code: str, reason: str) -> None:
-        self._send_json(status, {"error": code, "reason": reason})
+    def _error(
+        self,
+        status: HTTPStatus,
+        code: str,
+        reason: str,
+        *,
+        allow: str | None = None,
+    ) -> None:
+        self._send_error(status, {"error": code, "reason": reason}, allow=allow)
 
-    def _send_json(self, status: HTTPStatus, payload: dict[str, Any]) -> None:
+    def _send_error(
+        self,
+        status: HTTPStatus,
+        payload: dict[str, Any],
+        *,
+        allow: str | None = None,
+    ) -> None:
+        """统一错误信封：稳定 code、reason、HTTP status，并在可用时附修复建议。"""
+        payload = {**payload, "status": int(status)}
+        hint = _hint_for(str(payload.get("error", "")), str(payload.get("reason", "")))
+        if hint is not None:
+            payload["hint"] = hint
+        headers: dict[str, str] = {}
+        if allow is not None:
+            headers["Allow"] = allow
+        if status == HTTPStatus.UNAUTHORIZED:
+            headers["WWW-Authenticate"] = "Bearer"
+        self._send_json(status, payload, headers=headers)
+
+    def _send_json(
+        self,
+        status: HTTPStatus,
+        payload: dict[str, Any],
+        *,
+        headers: dict[str, str] | None = None,
+    ) -> None:
         body = json.dumps(payload, ensure_ascii=False, default=str).encode("utf-8")
         self.send_response(int(status))
         self.send_header("Content-Type", "application/json; charset=utf-8")
         self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
+        for name, value in (headers or {}).items():
+            self.send_header(name, value)
         self.end_headers()
         self.wfile.write(body)
 
@@ -430,6 +509,8 @@ _STATUS_BY_CODE = {
     ERR_INVITATION_NOT_PENDING: HTTPStatus.CONFLICT,
     ERR_LAST_OWNER: HTTPStatus.CONFLICT,
     ERR_INVITATION_EXPIRED: HTTPStatus.GONE,
+    ERR_METHOD_NOT_ALLOWED: HTTPStatus.METHOD_NOT_ALLOWED,
+    ERR_INTERNAL_ERROR: HTTPStatus.INTERNAL_SERVER_ERROR,
 }
 
 _INVITATION_STATUS_TEXT = {

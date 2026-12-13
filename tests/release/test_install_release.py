@@ -19,7 +19,8 @@ REPO = Path(__file__).resolve().parents[2]
 SMOKE = REPO / "scripts" / "smoke_e2e.py"
 INSTALL = REPO / "install.sh"
 BOOTSTRAP = REPO / "scripts" / "bootstrap_pip.sh"
-RELEASE_NOTES = REPO / "docs" / "release-notes" / "v1.1.0.md"
+EXPECTED_VERSION = "1.2.0"
+RELEASE_NOTES = REPO / "docs" / "release-notes" / f"v{EXPECTED_VERSION}.md"
 EXPECTED_PHASES = ["init", "turn", "task", "replay"]
 
 
@@ -400,12 +401,12 @@ def test_install_script_rejects_a_missing_wheel_path(tmp_path: Path) -> None:
 
 
 def test_release_notes_cover_install_highlights_and_boundaries() -> None:
-    assert RELEASE_NOTES.is_file(), "缺少 v1.1.0 release notes"
+    assert RELEASE_NOTES.is_file(), f"缺少 v{EXPECTED_VERSION} release notes"
     text = RELEASE_NOTES.read_text(encoding="utf-8")
 
     for fragment in (
-        "Platoon v1.1.0",
-        "v1.1.0",
+        f"Platoon v{EXPECTED_VERSION}",
+        f"v{EXPECTED_VERSION}",
         "./install.sh",
         "smoke",
         "Python 3.11",
@@ -449,7 +450,7 @@ def test_release_docs_link_the_one_command_install_and_notes() -> None:
     changelog = (REPO / "CHANGELOG.md").read_text(encoding="utf-8")
 
     assert "./install.sh" in readme
-    assert "release-notes/v1.1.0.md" in readme
+    assert f"release-notes/v{EXPECTED_VERSION}.md" in readme
     assert "./install.sh" in release
     assert "smoke_e2e.py" in release
-    assert "release-notes/v1.1.0.md" in changelog
+    assert f"release-notes/v{EXPECTED_VERSION}.md" in changelog

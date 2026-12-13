@@ -90,7 +90,16 @@ def _dispatch(
             print(_HELP)
             return True
         if command == "approvals":
-            _emit(org.approvals(), as_json)
+            waiting = org.approvals()
+            if not waiting and not as_json:
+                print("没有等待人工审批的任务。")
+            else:
+                _emit(waiting, as_json)
+                if not as_json:
+                    print(
+                        "提示：用 takeover <id> continue|deliver|cancel 处理；"
+                        "多个任务可先按 reason 判断优先级。"
+                    )
         elif command == "su":
             target = _need(rest, "su <member>")
             org.member(target, actor=current)

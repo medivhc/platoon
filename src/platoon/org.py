@@ -46,6 +46,13 @@ from .workspace import WorkspaceManager
 
 HUMAN = "human"
 
+# 审批项的下一步动作；API 与交互式 shell 共用，避免两处提示漂移。
+_APPROVAL_ACTIONS: list[dict[str, Any]] = [
+    {"decision": "continue", "requires_payload": True, "description": "给出指示后继续"},
+    {"decision": "deliver", "requires_payload": True, "description": "直接交付人工结果"},
+    {"decision": "cancel", "requires_payload": False, "description": "取消该任务"},
+]
+
 
 def _task_order(task_id: str) -> tuple[int, str]:
     suffix = task_id[1:] if task_id.startswith("t") else task_id
@@ -240,8 +247,9 @@ class Org:
     def approvals(self) -> list[dict[str, Any]]:
         """返回所有等待人工接管的任务，按任务创建顺序排列。
 
-        每项在任务快照之外附带 ``reason``，概括进入审批的原因（连续打回次数
-        与最近一次打回原因），便于 ``approvals`` 命令直接判断阻塞点。
+        每项在任务快照之外附带 ``reason``（进入审批的原因摘要）与 ``actions``
+        （``continue`` / ``deliver`` / ``cancel`` 三种决策及是否需要 payload），
+        便于 CLI、HTTP 客户端或其他 UI 直接渲染审批下一步。
         """
         waiting: list[dict[str, Any]] = []
         for task in self._snapshot["tasks"].values():
@@ -249,6 +257,7 @@ class Org:
                 continue
             item = copy.deepcopy(task)
             item["reason"] = self._approval_reason_locked(str(item.get("id", "")), item)
+            item["actions"] = copy.deepcopy(_APPROVAL_ACTIONS)
             waiting.append(item)
         waiting.sort(key=lambda task: _task_order(str(task.get("id", ""))))
         return waiting

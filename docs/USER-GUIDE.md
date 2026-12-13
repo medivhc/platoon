@@ -61,7 +61,7 @@ pre-commit install        # 可选：提交前自动跑 lint、类型检查、�
 
 ```bash
 python -c "import platoon; print(platoon.__version__)"
-# 1.1.0
+# 1.2.0
 ```
 
 ---
@@ -79,8 +79,8 @@ python tools/check_trace.py              # 可追溯性：每个 [MVP] 功能点
 在当前分支上的预期结果（与本指南编写时一致）：
 
 ```text
-558 passed, 4 skipped                   # 不设置 PLATOON_PENDING
-558 passed, 4 skipped                   # PLATOON_PENDING=xfail
+564 passed, 4 skipped                   # 不设置 PLATOON_PENDING
+564 passed, 4 skipped                   # PLATOON_PENDING=xfail
 功能点 83 个，其中 MVP 49 个；已有测试覆盖的 MVP：49/49
 ```
 
@@ -228,7 +228,7 @@ finally:
 | `stop()` | 可用 | 幂等；取消所有未结束任务并把 agent 置为 `exited` |
 | `supervisor()` | 可用 | 返回 `{state, reason, task, events}` |
 | `takeover(task_id, decision, payload, *, actor=None)` | 可用 | 对 `awaiting_human` 任务执行 `continue` / `deliver` / `cancel` |
-| `approvals()` | 可用 | 返回所有等待人工接管的任务快照（含 `reason` 审批原因摘要），按任务创建顺序排列 |
+| `approvals()` | 可用 | 返回所有等待人工接管的任务快照（含 `reason` 审批原因摘要与 `actions` 可选决策），按任务创建顺序排列 |
 | `violations(agent)` | 可用 | 返回违规次数 |
 | `export_recording(path)` | 可用 | 在调度线程上取一致视图并导出 JSON 录制 |
 | `tasks_snapshot()` | 额外 | 返回全部任务快照，CLI 的 `tasks` 命令使用 |
@@ -333,7 +333,9 @@ platoon permissions org.yaml --json
   `publish`、`received`、`kb`、`budget`、`usage`、`supervisor`、`violations`、`approvals`、
   `export`、`recording`、`stop`；以及成员命令 `whoami`、`members`、`member`、`invite`、`invitations`、
   `accept`、`revoke`、`remove`、`role`、`permissions`、`audit` 和切换身份的 `su <member>`。
-  `approvals` 直接列出等待人工接管的任务，并在 `reason` 中给出连续打回次数与最近一次打回原因；
+  `approvals` 直接列出等待人工接管的任务，在 `reason` 中给出连续打回次数与最近一次打回原因，
+  并在输出末尾提示 `takeover <id> continue|deliver|cancel`；没有待审批任务时明确输出“没有等待人工审批的任务”。
+  JSON 视图的每项还带 `actions`（`continue` / `deliver` / `cancel` 及是否需要 payload）；
   `run --as <member>` 可直接以指定成员进入 shell。
   输入 `help` 查看完整列表；从管道读取命令时同样可用。
 - `serve` 启动 HTTP 渠道：`POST /tasks`（或 `/webhook`）下发任务、`GET /tasks/<id>` 查询任务、
@@ -689,6 +691,8 @@ invalid_org_spec: 无法读取组织声明：[Errno 2] No such file or directory
 | `invalid_request` | HTTP 请求体不是合法 JSON / 字段类型错误 | 对照用户指南 8.2 的请求格式 |
 | `unauthorized` | `serve --token` 下缺少或错误的 Bearer 令牌 | 带上 `Authorization: Bearer <token>` |
 | `not_found` | HTTP 路由不存在 | 检查路径，`GET /health` 可确认服务在运行 |
+| `method_not_allowed` | 路径存在但 HTTP 方法不对（如 `GET /tasks`） | 按响应 `Allow` 头改用 GET 或 POST |
+| `internal_error` | 服务端未捕获异常 | 查看服务日志定位；响应不会泄露 traceback |
 | `timeout` | `--wait` 时间内未到目标状态 | 增大 `--wait`，或用 `--wait-state` 选择更早状态 |
 | `interrupted` | `Ctrl-C` | 已安全停止，重新运行即可 |
 | `cli_error` | 参数缺失、数值非法、脚本 YAML 错误、文件/网络失败、未知 shell 命令 | 按提示修正参数或路径；网络失败检查 `--host` / `--port` |
@@ -712,8 +716,9 @@ invalid_org_spec: 无法读取组织声明：[Errno 2] No such file or directory
 
 `serve` 创建服务时任何异常都会先停止已启动的组织，再输出一行错误与建议；不会留下后台线程或未清理的运行时。
 
-维护约定：新增错误码时必须同时在 `src/platoon/cli.py` 的 `_ERROR_HINTS` 中给出可执行建议；
-`tests/cli/test_cli_error_hints.py` 会检查所有契约错误码都有提示，并覆盖每个错误码的触发路径；
+维护约定：新增错误码时必须同时在 `src/platoon/error_hints.py` 的 `_ERROR_HINTS` 中给出可执行建议；
+CLI 与 HTTP 渠道共用这份映射，`tests/cli/test_cli_error_hints.py` 会检查所有契约错误码都有提示，
+并覆盖每个错误码的触发路径；
 `tests/cli/test_cli_error_journey.py` 从用户视角覆盖缺参数、非法数值、文件/脚本与网络失败。
 
 ---
@@ -868,10 +873,14 @@ PLATOON_API_TOKEN=secret platoon serve org.yaml --script turns.yaml --port 8080
 
 鉴权在有令牌时启用：`Authorization: Bearer <token>` 或 `X-Platoon-Token: <token>`。邀请接受页只认
 URL 里的 token，不需要额外的 Bearer 令牌；`/members` 与任务接口一样需要令牌。错误统一返回
-`{"error": "<code>", "reason": "..."}`；请求体非法为 `400 invalid_request`，令牌缺失或错误为
-`401 unauthorized`，超过组织 `rate_limit` 为 `429 rate_limited`，未知路由为 `404 not_found`。
-邀请接受页额外使用 `410 invitation_expired`（已过期）、`409 invitation_not_pending`（已接受/已撤销）
-与 `404 invitation_not_found`（token 不存在）。
+`{"error": "<code>", "reason": "...", "status": <HTTP 状态码>, "hint": "<下一步建议>"}`；
+`hint` 与 CLI 的 `提示：...` 共用同一份映射，可能省略。请求体非法为 `400 invalid_request`，
+令牌缺失或错误为 `401 unauthorized`（附 `WWW-Authenticate: Bearer`），超过组织 `rate_limit` 为
+`429 rate_limited`，未知路由为 `404 not_found`，路径存在但方法不对为 `405 method_not_allowed`
+（附 `Allow` 头），未捕获异常为 `500 internal_error`。兼容旧客户端：原有 `error` 与 `reason`
+字段保持不变。邀请接受页额外使用 `410 invitation_expired`（已过期）、`409 invitation_not_pending`
+（已接受/已撤销）与 `404 invitation_not_found`（token 不存在）。错误响应统一带
+`Cache-Control: no-store`。
 服务默认只监听 `127.0.0.1`；要暴露到网络时请显式设置 `--host` 并配置令牌。
 
 ### 8.3 共享知识（已实现）
@@ -936,8 +945,8 @@ python tools/check_trace.py      # 确认你引用的功能点 ID 真实存在
 
 ## 10. 当前能力边界
 
-下表是当前代码的真实状态（1.1.0 发布包）。完整测试全绿：
-**558 passed / 4 skipped**（不设置 `PLATOON_PENDING` 也全绿，没有 xfailed；跳过项为 Windows 专用脚本用例与 API 已存在的自检）。
+下表是当前代码的真实状态（1.2.0 发布候选）。完整测试全绿：
+**564 passed / 4 skipped**（不设置 `PLATOON_PENDING` 也全绿，没有 xfailed；跳过项为 Windows 专用脚本用例与 API 已存在的自检）。
 
 ### 已实现
 

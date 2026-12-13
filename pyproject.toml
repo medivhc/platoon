@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "platoon"
-version = "1.1.0"
+version = "1.2.0"
 description = "把智驾中间件的思路引入多 agent 协作：像公司一样组织 agent"
 readme = "README.md"
 requires-python = ">=3.11"

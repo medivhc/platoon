@@ -43,7 +43,7 @@ python scripts/members_e2e.py --install --json
 | 安装入口 | `install.sh` 创建 venv → pip 安装 → 验证入口 → 安装后 smoke |
 | 版本 | `platoon 1.2.1` |
 | 安装后 smoke | 通过（`init → turn → task → replay`） |
-| 安装耗时 | 约 5s（`journey` 阶段 5.14s，含 smoke） |
+| 安装耗时 | 约 4s（`journey` 阶段 4.15s，含 smoke） |
 
 ## 3. 组织创建与首个任务闭环
 
@@ -87,10 +87,10 @@ python scripts/e2e_suite.py --profile full --json
 
 | # | 套件 | 状态 | 耗时 s | 覆盖 |
 | --- | --- | --- | ---: | --- |
-| 1 | journey · 完整用户旅程 | 通过 | 6.1 | 阶段 5/5；`t1=succeeded`；`replay verified=true` |
+| 1 | journey · 完整用户旅程 | 通过 | 11.7 | 阶段 5/5；`t1=succeeded`；`replay verified=true` |
 | 2 | smoke · 源码 smoke | 通过 | 0.3 | 阶段 4/4；`t1=succeeded`；`replay verified=true` |
-| 3 | members · 成员流验收 | 通过 | 4.2 | 阶段 8/8 |
-| 4 | release · 发布端到端验收 | 通过 | 3.2 | 检查 15/15 |
+| 3 | members · 成员流验收 | 通过 | 2.9 | 阶段 8/8 |
+| 4 | release · 发布端到端验收 | 通过 | 1.4 | 检查 15/15 |
 
 ## 6. 产品视角观察
 

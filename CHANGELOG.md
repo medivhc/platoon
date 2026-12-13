@@ -55,6 +55,12 @@
 
 ### 改进
 
+- 邀请 TTL 查询（P44）：`Org.invitations(status="expired")` 与
+  `platoon invitations --status expired` 现在无需先尝试接受即可看到已过期邀请，
+  `pending` 查询同时排除过期项；查询只返回有效状态，接受时仍以 `invitation_expired`
+  拒绝并把状态落盘。补齐旧组织默认 `human` owner、邀请身份校验、移除成员后历史保留、
+  审计目标/结果/时间过滤等回归用例。见
+  [`docs/acceptance/p44-org-roles.md`](docs/acceptance/p44-org-roles.md)。
 - README 用户旅程重排（P38）：按“安装 → 首次运行 → 核心场景 → 故障排查 → CLI 命令速查”
   组织入口，补齐每个子命令的可复制示例与 `--help` 示例；新增 `examples/demo/team-org.yaml`
   作为成员/邀请/审计示例组织，并让 `members` / `invite` / `audit` 等子命令的帮助示例可直接运行。

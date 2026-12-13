@@ -79,8 +79,8 @@ python tools/check_trace.py              # 可追溯性：每个 [MVP] 功能点
 在当前分支上的预期结果（与本指南编写时一致）：
 
 ```text
-621 passed, 4 skipped                   # 不设置 PLATOON_PENDING
-621 passed, 4 skipped                   # PLATOON_PENDING=xfail
+655 passed, 4 skipped                   # 不设置 PLATOON_PENDING
+655 passed, 4 skipped                   # PLATOON_PENDING=xfail
 功能点 84 个，其中 MVP 50 个；已有测试覆盖的 MVP：50/50
 ```
 
@@ -968,6 +968,13 @@ curl -s -X POST -H "Authorization: Bearer $PLATOON_API_TOKEN" \
 
 服务默认只监听 `127.0.0.1`；要暴露到网络时请显式设置 `--host` 并配置令牌。
 
+HTTP 端点的请求/响应结构与字段枚举由
+[`tests/contract/http_api_snapshot.json`](../tests/contract/http_api_snapshot.json) 和
+[`tests/contract/test_http_api_contract.py`](../tests/contract/test_http_api_contract.py)
+守护：快照覆盖任务、审批、用量、成员与邀请共 11 个端点；`state` / `decision` /
+`role` / `invitation status` / 错误码都是闭合枚举。真实组织的“审批 → 接管 → 导出录制 →
+回放”流程还会复用同一份 task schema，确保回放后的快照没有字段漂移。
+
 ### 8.3 共享知识（已实现）
 
 - 每个键有唯一 `owner`；只有 owner 能写，写入后 `version` 自增。
@@ -1031,7 +1038,7 @@ python tools/check_trace.py      # 确认你引用的功能点 ID 真实存在
 ## 10. 当前能力边界
 
 下表是当前代码的真实状态（1.2.0 正式发布）。完整测试全绿：
-**621 passed / 4 skipped**（不设置 `PLATOON_PENDING` 也全绿，没有 xfailed；跳过项为 Windows 专用脚本用例与 API 已存在的自检）。
+**655 passed / 4 skipped**（不设置 `PLATOON_PENDING` 也全绿，没有 xfailed；跳过项为 Windows 专用脚本用例与 API 已存在的自检）。
 
 ### 已实现
 

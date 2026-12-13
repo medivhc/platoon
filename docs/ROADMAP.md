@@ -435,3 +435,30 @@ CHANGELOG 记录。
   JSON 引号提示不足）与 3 个 P3（帮助分组、`--wait` 默认值、顶层帮助示例）。
 - `tests/acceptance`：34 passed, 3 skipped；全量 pytest：`600 passed, 4 skipped`。
 - 验收记录：[`docs/acceptance/p62-ux-walkthrough.md`](acceptance/p62-ux-walkthrough.md)。
+
+## P63 · 审批 / 回放 HTTP API 契约审计（`p63-contract-audit`）
+
+**主题**：HTTP 渠道已经有审批列表、人工接管与任务快照，但缺少可回放的契约快照。
+本轮把请求/响应结构与字段枚举固定下来，并用真实组织的审批与回放流程交叉验证。
+
+### 目标清单
+
+- [x] 新增 `tests/contract/http_api_snapshot.json`，记录 11 个端点的请求/响应 schema。
+- [x] 校验 `state` / `decision` / `role` / `invitation status` / 错误码等闭合枚举。
+- [x] 覆盖 13 条成功路径与 13 条错误路径，含 `401` / `404` / `405` / `400` / `500`。
+- [x] 用真实组织走通“审批 → 接管 → 导出录制 → 回放”，回放后的 task 快照复用同一 schema。
+- [x] 守护方法不允许时的 `Allow` 头、错误信封 `status` 与 `Cache-Control: no-store`。
+
+### 非目标
+
+- 不新增 HTTP 路由；仓库当前没有独立的 `/replay` 路由，“回放”通过录制导出/回放与
+  同一份 task schema 校验覆盖。
+- 不替代 `tests/cli/test_http_api.py` 的真实子进程 HTTP 行为测试。
+- 不创建 tag、不直接修改 `main`。
+
+### 执行结果（2026-12-13）
+
+- 契约套件：`tests/contract` 34 passed；覆盖 11 个端点 / 13 条成功路径 / 13 条错误路径。
+- 全量 pytest：`655 passed, 4 skipped`；ruff、format、mypy、可追溯性、文档计数与 CLI
+  示例全绿。
+- 验收记录：[`docs/acceptance/p63-contract-audit.md`](acceptance/p63-contract-audit.md)。

@@ -7,6 +7,13 @@
 
 ### 测试
 
+- HTTP 渠道契约快照（P63）：新增 [`tests/contract/http_api_snapshot.json`](tests/contract/http_api_snapshot.json)
+  与 [`tests/contract/test_http_api_contract.py`](tests/contract/test_http_api_contract.py)，
+  用请求/响应 schema 快照和字段枚举覆盖任务、审批、用量、成员与邀请共 11 个端点；
+  新增真实组织的“审批 → 接管 → 导出录制 → 回放”交叉验证，回放后的 task 快照仍满足
+  同一份契约。另用坏组织验证 `500 internal_error` 不泄露异常细节。全量测试同步为
+  `655 passed, 4 skipped`。见
+  [`docs/acceptance/p63-contract-audit.md`](docs/acceptance/p63-contract-audit.md)。
 - 热路径性能阈值断言（P62）：把基准观察线变成默认随 `pytest` 执行的回归保护。新增
   `tests/bench/test_bench_thresholds.py` 与 `tests/bench/thresholds.json`，覆盖 spec /
   decision / pipeline / e2e 共 18 个场景；阈值相对当前中位数保留约 8–120 倍余量，专门拦截

@@ -160,6 +160,10 @@ takeover <task-id> deliver <JSON 结果>   # 人类直接给出结果并结束�
 takeover <task-id> cancel                # 放弃该任务
 ```
 
+`deliver` 的 JSON 在交互式 shell 中要用单引号包住，例如
+`takeover t2 deliver '{"artifact":"manual.zip"}'`；详细说明见
+[成员、邀请与人工审批](04-members-and-approval.md)。
+
 例如在交互式 shell 中：
 
 ```text

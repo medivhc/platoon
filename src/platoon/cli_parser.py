@@ -119,12 +119,22 @@ _MAIN_EPILOG = """\
     compare    用同一份录制对比配置变更的影响
   渠道
     serve      启动 HTTP / webhook 渠道
+  成员管理
+    members      列出组织成员
+    invitations  列出成员邀请
+    invite       邀请成员
+    accept       接受成员邀请
+    revoke       撤销成员邀请
+    remove       移除成员
+    role         修改成员角色
+    audit        查询审计日志
+    permissions  显示角色权限矩阵
   契约
     errors     列出稳定错误码与退出码
 
 示例：
   platoon validate examples/demo/org.yaml
-  platoon run examples/demo/org.yaml --script examples/demo/turns.yaml --wait 10
+  platoon run examples/demo/org.yaml --script examples/demo/turns.yaml --submit "目标" --to pm --wait 10
   platoon replay examples/demo/run.json --json
   platoon compare examples/demo/run.json --org examples/demo/org.yaml
   platoon serve examples/demo/org.yaml --script examples/demo/turns.yaml --port 8080
@@ -219,7 +229,7 @@ def _build_parser() -> tuple[argparse.ArgumentParser, argparse._SubParsersAction
         type=_non_negative_seconds,
         default=None,
         metavar="SECONDS",
-        help="等待任务的秒数；必须是有限非负数",
+        help="等待任务的秒数；默认 5 秒，必须是有限非负数",
     )
     run.add_argument(
         "--wait-state",

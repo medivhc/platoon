@@ -138,6 +138,9 @@ PYTHONPATH=src python3 -m platoon validate examples/demo/org.yaml
 ./scripts/launch.sh
 ```
 
+`launch.sh` 默认只启动组织，不加载回合脚本；想在下发任务后看到自动交付，请带上
+`examples/demo/org.yaml --script examples/demo/turns.yaml`。
+
 ---
 
 ## 5. 清场与重装

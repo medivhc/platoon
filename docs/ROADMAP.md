@@ -7,7 +7,8 @@
 P61 完成发布后验收与基准刷新，P62 把热路径阈值断言接入默认测试，P63 完成发布清单与
 安装/升级/回滚脚本一致性核验，P64 补齐审批 HTTP 回归与发布后监控指标，P65 完成 API
 全流程产品视角验收，P66 完成 CLI+API 成员到审批、回放的全链路走查并修复审批取消死锁，
-全量测试 `680 passed, 4 skipped`，MVP 功能点覆盖 `50/50`。
+P64-par-docs 完成新用户上手路径与文档一致性复走，
+全量测试 `681 passed, 4 skipped`，MVP 功能点覆盖 `50/50`。
 
 ## P46 · GA 打磨（`p46-ga-polish`）
 
@@ -561,3 +562,34 @@ CHANGELOG 记录。
 - P2 文档修复：教程中的 `approval_required` 示例、`invitation_exists` 与 `member_exists`
   的差异已与实际行为对齐。
 - 验收记录：[`docs/acceptance/p66-cli-api-acceptance.md`](acceptance/p66-cli-api-acceptance.md)。
+
+## P64-par-docs · 新用户上手与文档一致性（`p64-par-docs`）
+
+**主题**：只按 README、QUICKSTART、教程与用户指南，从全新 venv 安装开始复走首跑、验收闭环、
+成员、审批、回放/对比与 HTTP 渠道；对照命令行帮助、示例输出和文档承诺，修正会误导新用户的
+偏差，并把 shell 退出录制语义补成与 `stop` 一致。
+
+### 目标清单
+
+- [x] 安装后 smoke、demo、hello 首跑、rework 打回/返工与确定性回放全部复跑。
+- [x] 成员邀请/接受/改角色/审计/分页与人工审批 `continue` / `deliver` 闭环复跑。
+- [x] 回放、对比、取消、错误路径与 HTTP 健康/鉴权/提交/审批/405/404 复跑。
+- [x] 核对 README、QUICKSTART、教程、FAQ、用户指南与 CLI `--help` 的命令、输出和路径。
+- [x] 修复默认 launch 未加载回合、shell `quit` 导出未停止状态、`deliver` JSON 引号说明缺失。
+- [x] 补齐 help 成员分组、`--wait` 默认值与可执行顶层示例。
+- [x] 验收报告写入 [`docs/acceptance/p64-par-docs.md`](acceptance/p64-par-docs.md)。
+
+### 非目标
+
+- 不验证真实 LLM、外部网络、工作区工具链或 Windows/PowerShell。
+- 不改变任务状态机、录制格式、错误码语义或成员权限矩阵。
+- 不建立性能基线；不创建 tag、不直接修改 `main`。
+
+### 执行结果（2026-12-14）
+
+- 全量测试 `681 passed, 4 skipped`；新增 1 条 shell `quit` 自动导出回归，加强 2 条 help 断言。
+- P2 修复：README/QUICKSTART 的默认 launch 示例改为显式加载 demo 回合；shell `quit` / EOF
+  先停止组织再导出（`cancelled/org_stopped`）；教程与 FAQ 补 `takeover deliver` JSON 单引号说明。
+- P3 修复：`platoon --help` 新增成员管理分组，顶层 `run` 示例补 `--submit`，`run --help` 显示
+  `--wait` 默认 5 秒，QUICKSTART 检查单回放路径与教程 JSON 节选标注同步。
+- 验收记录：[`docs/acceptance/p64-par-docs.md`](acceptance/p64-par-docs.md)。

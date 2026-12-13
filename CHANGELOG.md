@@ -7,6 +7,14 @@
 
 ### 修复
 
+- 新用户上手与文档一致性复走（P64-par-docs）：交互式 shell 的 `quit` / `exit` / 管道 EOF
+  现在与 `stop` 一样先停止组织再导出录制，未结束任务稳定写为 `cancelled/org_stopped`，
+  不再留下 `running/null` 的假象；README / QUICKSTART 的默认 `launch.sh` 示例改为显式加载
+  `examples/demo/turns.yaml`，避免 `submit` 后任务停在运行中；教程与 FAQ 补充
+  `takeover deliver` 的 JSON 必须加单引号的说明。`platoon --help` 增加成员管理分组，顶层
+  `run` 示例补 `--submit`，`run --help` 显示 `--wait` 默认 5 秒。全量测试
+  `681 passed, 4 skipped`。见
+  [`docs/acceptance/p64-par-docs.md`](docs/acceptance/p64-par-docs.md)。
 - CLI+API 全链路产品验收（P66）：人工 `takeover cancel` 审批中的子任务后，系统现在会向
   发起方 agent 发送 `task_cancelled`，父任务不再永久停在 `running`；发起方对已取消子任务的
   `accept` 返回可处理的 `task_already_ended`，不会打断后续回合。`--submit --wait` 的
@@ -32,6 +40,11 @@
 
 ### 测试
 
+- 新用户上手与文档一致性（P64-par-docs）：新增
+  `test_shell_quit_exports_unfinished_tasks_as_cancelled`，守住 shell `quit` / EOF 自动导出
+  必须先停止组织；CLI UX 用例增加成员管理 help 分组、顶层 `--submit` 示例与 `--wait` 默认值断言。
+  全量测试同步为 `681 passed, 4 skipped`。
+  见 [`docs/acceptance/p64-par-docs.md`](docs/acceptance/p64-par-docs.md)。
 - CLI+API 全链路验收（P66）：新增 `test_F_SUP_003_g_cancelling_approval_unblocks_the_parent_task`
   与 `test_F_COMM_004_takeover_cancel_unblocks_the_parent_task`，分别从 e2e 与真实 HTTP
   子进程验证“人工取消审批子任务后父任务能继续”；加强 `F-TASK-006` 与 CLI 审批提示断言。

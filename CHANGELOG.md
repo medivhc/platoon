@@ -7,6 +7,11 @@
 
 ### 新增
 
+- CLI 示例校验增量（P48 并行线）：将 `platoon --help` 顶层 5 条示例纳入
+  `tools/check_cli_examples.py` 校验，并把可执行验证扩展到全部可运行示例（`validate` /
+  `replay` / `compare` 的双示例、成员无筛选名册、角色筛选、邀请列表、审计过滤）。
+  `tests/cli/test_cli_usage_examples.py` 增至 6 条，测试计数 `528 → 529`。见
+  [`docs/acceptance/p48-docs-iter.md`](docs/acceptance/p48-docs-iter.md)。
 - GA 候选回归（P49）：对 P45/P46/P48 的成员管理闭环做发布前回归，全量 `528 passed, 4 skipped`，
   `journey_e2e.py` 5/5、`smoke_e2e.py` 4/4、`members_e2e.py` 8/8 全部通过；按 README 实测
   `install.sh` → `platoon --version` → `demo.sh` → 最小 `run`/`replay` 路径。修复被 p46

@@ -4,7 +4,8 @@
 让“下一阶段做什么、做到什么程度算完成”保持可追溯。
 
 当前基线：`main` 已合并 P55 性能基准复跑，版本定稿为 `1.1.0`，
-P56 发布运维补齐后全量测试 `558 passed, 4 skipped`。
+P56 发布运维补齐后全量测试 `558 passed, 4 skipped`；错误码目录迭代（`p33-cli-contract`）
+合入后为 `570 passed, 4 skipped`。
 
 ## P46 · GA 打磨（`p46-ga-polish`）
 

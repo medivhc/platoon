@@ -8,6 +8,7 @@ import sys
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from . import __version__
 from .cli_common import (
     EXIT_LOCAL_ERROR,
     EXIT_OK,
@@ -20,6 +21,28 @@ from .cli_common import (
 
 if TYPE_CHECKING:
     from .org import Org
+
+
+def _cmd_errors(args: argparse.Namespace) -> int:
+    """列出稳定错误码目录（F-CLI-010）。"""
+    from .errors import ERROR_CATALOG
+
+    specs = [spec for spec in ERROR_CATALOG if args.category is None or spec.category == args.category]
+    if args.json:
+        _emit(
+            {
+                "version": __version__,
+                "total": len(specs),
+                "errors": [spec.as_dict() for spec in specs],
+            },
+            True,
+        )
+        return EXIT_OK
+    print(f"错误码目录（{len(specs)} 个）")
+    for spec in specs:
+        http = "-" if spec.http_status is None else str(spec.http_status)
+        print(f"{spec.code:<26} {spec.category:<10} exit={spec.exit_code:<3} http={http:<3} {spec.summary}")
+    return EXIT_OK
 
 
 def _cmd_validate(args: argparse.Namespace) -> int:

@@ -50,18 +50,18 @@ from .errors import (
     ERR_UNKNOWN_TASK,
     ERR_WORKSPACE_NOT_CONFIGURED,
 )
+from .errors import EXIT_CONTRACT_ERROR as EXIT_CONTRACT_ERROR
+from .errors import EXIT_INTERRUPTED as EXIT_INTERRUPTED
+from .errors import EXIT_LOCAL_ERROR as EXIT_LOCAL_ERROR
+from .errors import EXIT_OK as EXIT_OK
+from .errors import EXIT_TIMEOUT as EXIT_TIMEOUT
 
 if TYPE_CHECKING:
     from .org import Org
 
 _TERMINAL = {"succeeded", "failed", "cancelled"}
 
-# 对外承诺的稳定退出码（F-CLI-009）。新增命令也必须复用这些常量，不要直接写数字。
-EXIT_OK = 0
-EXIT_LOCAL_ERROR = 1
-EXIT_CONTRACT_ERROR = 2
-EXIT_TIMEOUT = 3
-EXIT_INTERRUPTED = 130
+# 退出码常量从错误码目录导入并在这里保持向后兼容的 re-export。
 
 # 错误码到修复建议的映射。错误码保持稳定，提示会随 UX 迭代调整。
 _ERROR_HINTS: dict[str, str] = {

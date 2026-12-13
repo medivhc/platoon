@@ -14,6 +14,7 @@ from .cli_commands import (
     _cmd_accept,
     _cmd_audit,
     _cmd_compare,
+    _cmd_errors,
     _cmd_invitations,
     _cmd_invite,
     _cmd_members,
@@ -72,7 +73,7 @@ from .cli_shell import (
     _repl,
     _ShellState,
 )
-from .errors import PlatoonError
+from .errors import PlatoonError, exit_code_for
 
 __all__ = [
     "EXIT_CONTRACT_ERROR",
@@ -94,6 +95,7 @@ __all__ = [
     "_cmd_accept",
     "_cmd_audit",
     "_cmd_compare",
+    "_cmd_errors",
     "_cmd_invitations",
     "_cmd_invite",
     "_cmd_members",
@@ -159,6 +161,8 @@ def main(argv: list[str] | None = None) -> int:
             return _cmd_replay(args)
         if args.command == "compare":
             return _cmd_compare(args)
+        if args.command == "errors":
+            return _cmd_errors(args)
         if args.command == "serve":
             return _cmd_serve(args)
         if args.command == "members":
@@ -181,7 +185,7 @@ def main(argv: list[str] | None = None) -> int:
             return _cmd_permissions(args)
     except PlatoonError as exc:
         _print_error(exc.code, exc.reason or str(exc))
-        return EXIT_CONTRACT_ERROR
+        return exit_code_for(exc.code)
     except KeyboardInterrupt:
         _print_error("interrupted", "已中断")
         return EXIT_INTERRUPTED

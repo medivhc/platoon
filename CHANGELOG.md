@@ -21,6 +21,12 @@
 - 迭代记录补齐（P56）：核对 `origin/main` 最近三次已合入迭代（P52 稳定性、P54 CLI
   拆分、P55 基准复跑）的 CHANGELOG 条目与验收链接，并补入本轮 P56 记录；测试计数
   同步为 `558 passed, 4 skipped`。
+- 错误码目录与契约自检（P33）：`platoon errors [--category <分类>] [--json]` 统一列出全部对外
+  错误码的分类、CLI 退出码、HTTP 状态码与一行说明；`--json` 固定返回
+  `{"version", "total", "errors"}`。CLI 退出码与 HTTP 状态映射改由同一份目录派生，契约错误码集合
+  不再手工维护；用户指南新增 6.6 错误码目录表，并由 `tests/cli/test_cli_error_catalog.py` 守住
+  目录、映射与文档三方一致。对应 F-CLI-010，见
+  [`docs/acceptance/p33-cli-contract.md`](docs/acceptance/p33-cli-contract.md)。
 
 ### 变更
 

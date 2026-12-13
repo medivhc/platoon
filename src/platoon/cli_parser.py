@@ -12,7 +12,7 @@ from typing import Any, NoReturn
 
 from . import __version__
 from .cli_common import EXIT_CONTRACT_ERROR
-from .errors import TASK_STATES
+from .errors import ERROR_CATEGORIES, TASK_STATES
 
 
 class _ArgumentParser(argparse.ArgumentParser):
@@ -119,6 +119,8 @@ _MAIN_EPILOG = """\
     compare    用同一份录制对比配置变更的影响
   渠道
     serve      启动 HTTP / webhook 渠道
+  契约
+    errors     列出稳定错误码与退出码
 
 示例：
   platoon validate examples/demo/org.yaml
@@ -126,6 +128,7 @@ _MAIN_EPILOG = """\
   platoon replay examples/demo/run.json --json
   platoon compare examples/demo/run.json --org examples/demo/org.yaml
   platoon serve examples/demo/org.yaml --script examples/demo/turns.yaml --port 8080
+  platoon errors --category member
 
 退出码：
   0   成功
@@ -403,5 +406,18 @@ def _build_parser() -> tuple[argparse.ArgumentParser, argparse._SubParsersAction
         ["platoon permissions examples/demo/team-org.yaml --json"],
     )
     _add_membership_args(permissions)
+
+    errors_command = _add_command(
+        sub,
+        "errors",
+        "列出稳定错误码与退出码",
+        [
+            "platoon errors",
+            "platoon errors --category member",
+            "platoon errors --json",
+        ],
+    )
+    errors_command.add_argument("--category", choices=list(ERROR_CATEGORIES), help="只看某个分类")
+    errors_command.add_argument("--json", action="store_true", help="以 JSON 输出结果")
 
     return parser, sub

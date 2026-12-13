@@ -422,9 +422,7 @@ python scripts/rolling_upgrade.py status --root /srv/platoon --json  # 升级/�
 - [P29 基准与文档一致性](docs/acceptance/p29-bench-docs.md)：分层基准复跑、测试计数对齐与组织角色 CLI 用户旅程
 - [P30 文档站迭代](docs/acceptance/p30-docsite.md)：用户指南「组织角色与权限」章节、CLI 旅程同步与计数对齐
 - [P50 新用户走查与 CLI 示例](docs/acceptance/p50-ux-docs.md)：安装 → 首跑 → 核心场景实测、文档输出偏差修正与 14 个子命令示例执行校验
-- [P51 文档计数与发布记录同步](docs/acceptance/p51-docs-sync.md)：恢复被发布定稿合并覆盖的 P50 记录、同步当时的测试计数（530 通过 / 4 跳过）
-- [P54 最大模块拆分](docs/acceptance/p54-refactor-iter.md)：把 1277 行的 `cli.py` 拆成入口 + 参数解析 / 共享工具 / 子命令 / 交互 shell 四个职责模块
-- [P55 性能基准 3×5 复跑](docs/acceptance/p55-bench-refresh.md)：P52 之后同机交替复跑启动、任务、吞吐与 CLI，未发现可复现回归
+- [P51 文档计数与发布记录同步](docs/acceptance/p51-docs-sync.md)：恢复被发布定稿合并覆盖的 P50 记录、同步当时的测试计数与发布记录
 - [性能基准](docs/benchmarks.md)：启动/任务延迟、spec / 决策 / pipeline 分层基准与回归观察
 - [发布工程](docs/RELEASE.md)：版本校验、构建、一键安装、安装后 smoke 与一键验收
 - [P14 P3 阶段二错误恢复补强](docs/acceptance/p14-p3-loop.md)：录制版本/必需字段校验、错误注入与修复后回放证据

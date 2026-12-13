@@ -84,3 +84,29 @@ CLI、HTTP、持久化与文档之间的缝隙。
 - 新增 `tests/acceptance/test_acceptance_script_edges.py` 两条边界用例。
 - 全量测试：`523 passed, 4 skipped`；ruff / mypy / trace / version / docs 全绿。
 - 验收记录：[`docs/acceptance/p48-acceptance-iter.md`](acceptance/p48-acceptance-iter.md)。
+
+## P49 · GA 候选回归（`p49-ga-rc`）
+
+**目标**：对已合入的成员管理闭环（P45/P46/P48）做 GA 候选回归，核对 README
+“安装 → 首次运行”与实际行为一致，并把 CHANGELOG 补齐到 P48。
+
+### 目标清单
+
+- [x] 全量测试通过：`PLATOON_PENDING=xfail pytest tests -q`。
+- [x] 验收脚本跑通：`journey_e2e.py`、`smoke_e2e.py`、`members_e2e.py`。
+- [x] 按 README 实测安装与首次运行：`install.sh` → `platoon --version` → `demo.sh` →
+      最小 `run`/`replay` 闭环。
+- [x] 核对文档与实际行为，修正差异并把被合并覆盖的 P48 记录补回。
+- [x] CHANGELOG 更新到 P48，并记录 P49 回归结果。
+
+### 执行结果（2026-12-13）
+
+- `PLATOON_PENDING=xfail pytest tests -q`：`528 passed, 4 skipped`。
+- `scripts/journey_e2e.py` 5/5、`scripts/smoke_e2e.py --source` 4/4、
+  `scripts/members_e2e.py --source` 8/8，均返回 `0`。
+- `./install.sh --python <abs python3.13>` 安装后 smoke 4/4；`./scripts/demo.sh` 根任务
+  `t1=succeeded`、回放 `verified: true`；README 的最小 `run` / `replay` 命令可直接复现。
+- 文档修复：恢复被 p46 重合并覆盖的 P48 产品验收条目（ROADMAP、CHANGELOG、
+  `tests/acceptance/README.md` 第 17 条路径），并在 README 澄清版本化 Python 不在 `PATH`
+  时的安装行为。
+- 验收记录：[`docs/acceptance/p49-ga-rc.md`](acceptance/p49-ga-rc.md)。

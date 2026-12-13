@@ -7,6 +7,19 @@
 
 ### 新增
 
+- GA 候选回归（P49）：对 P45/P46/P48 的成员管理闭环做发布前回归，全量 `528 passed, 4 skipped`，
+  `journey_e2e.py` 5/5、`smoke_e2e.py` 4/4、`members_e2e.py` 8/8 全部通过；按 README 实测
+  `install.sh` → `platoon --version` → `demo.sh` → 最小 `run`/`replay` 路径。修复被 p46
+  重合并覆盖的 P48 验收记录（ROADMAP、CHANGELOG、`tests/acceptance/README.md` 第 17 条路径），
+  并在 README 澄清版本化 Python 不在 `PATH` 时的安装行为。见
+  [`docs/acceptance/p49-ga-rc.md`](docs/acceptance/p49-ga-rc.md)。
+- 产品验收迭代（P48）：以“安装 → 配置 → 运行 → 报告”视角跑通 `journey_e2e.py`（5/5 阶段）、
+  `smoke_e2e.py`（4/4）与 `members_e2e.py`（8/8），并修复验收脚本的两个断点：安装失败或
+  `--platoon` 指向不存在的入口时，`journey_e2e.py` / `smoke_e2e.py` 会直接抛
+  `FileNotFoundError` traceback 且不产出报告。现在两者的子进程执行统一捕获超时与
+  `OSError`，退出码 `1`、无 traceback、报告仍落盘并写明失败阶段。新增
+  `tests/acceptance/test_acceptance_script_edges.py` 两条边界用例，见
+  [`docs/acceptance/p48-acceptance-iter.md`](docs/acceptance/p48-acceptance-iter.md)。
 - CLI 子命令示例校验（P48）：14 个 CLI 子命令的 `--help` 示例统一改用仓库内真实文件
   （`examples/demo/*`、`examples/tutorial/*`），新增 `tools/check_cli_examples.py` 校验示例
   可解析、子命令匹配、引用路径存在，并接入 `scripts/check.sh` / `scripts/check.ps1` / CI；

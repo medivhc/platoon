@@ -46,6 +46,9 @@ python scripts/journey_e2e.py --report docs/acceptance/p27-user-journey.md
 python scripts/members_e2e.py --source --report docs/acceptance/p46-members-e2e.md
 ```
 
+最近一次 GA 候选回归（安装 → 首次运行 → 三条验收脚本）记录在
+[`docs/acceptance/p49-ga-rc.md`](../../docs/acceptance/p49-ga-rc.md)。
+
 ## 发布前检查
 
 - [ ] 十七条验收路径全部通过

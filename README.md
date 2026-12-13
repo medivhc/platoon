@@ -7,7 +7,7 @@
 > 以及请求限流、崩溃自动恢复、滚动升级与回滚工具；多成员组织提供 owner/admin/member 权限矩阵、
 > token 邀请与浏览器接受页、成员分页筛选、移除/角色变更与可查询审计日志。
 
-> 仓库按 spec-driven TDD 推进，当前 `526 passed, 4 skipped`，MVP 功能点覆盖 `49/49`。
+> 仓库按 spec-driven TDD 推进，当前 `528 passed, 4 skipped`，MVP 功能点覆盖 `49/49`。
 
 **第一次使用按这个顺序走：**
 
@@ -23,7 +23,8 @@
 
 需要 Python 3.11+。先确认 `python3 --version`；如果系统自带的 `python3` 更旧，`install.sh`
 会自动尝试 `python3.13` / `python3.12` / `python3.11`，也可以用 `--python` 或
-`PLATOON_PYTHON` 显式指定。在仓库根目录执行：
+`PLATOON_PYTHON` 显式指定。若这三个版本化命令都不在 `PATH`，`install.sh` 会直接退出并提示，
+此时请用 `--python` 传解释器绝对路径（见下方示例）。在仓库根目录执行：
 
 ```bash
 ./install.sh          # 创建 .venv、安装包、验证入口并跑 init → turn → task → replay smoke

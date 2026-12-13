@@ -3,8 +3,8 @@
 本文件记录面向 GA 的后续工作。每个阶段先在分支写目标清单，实现完成后回填结果与验收证据，
 让“下一阶段做什么、做到什么程度算完成”保持可追溯。
 
-当前基线：`main` 已合并 P51 回放对比稳定性修复，版本定稿为 `1.1.0`，
-P52 稳定性扩展后全量测试 `541 passed, 4 skipped`。
+当前基线：`main` 已合并 P54 CLI 模块拆分，版本定稿为 `1.1.0`，
+P55 CLI 冒烟补齐后全量测试 `551 passed, 4 skipped`。
 
 ## P46 · GA 打磨（`p46-ga-polish`）
 
@@ -212,3 +212,28 @@ CLI、HTTP、持久化与文档之间的缝隙。
 - 全量测试：`541 passed, 4 skipped`；`ruff`、`ruff format --check`、`mypy`、构建、
   trace、文档/CLI 示例/版本检查全绿。
 - 验收记录：[`docs/acceptance/p54-refactor-iter.md`](acceptance/p54-refactor-iter.md)。
+
+## P55 · CLI 拆分回归与冒烟补齐（`p55-cli-polish`）
+
+**目标**：复核 P54 拆出的 CLI 模块，确认本地 import 无环、无残留死代码，并为
+每个 CLI 子命令补一条真实成功路径的集成冒烟。
+
+### 目标清单
+
+- [x] 静态扫描 `src/platoon` 的本地 import 图（32 个模块、99 条边），确认无循环。
+- [x] 用 AST 私有定义引用扫描与 vulture 检查 `cli_*` 拆分模块，无未引用函数/类；
+      清理 `next_turn` 中故意不用的 `observation` 参数命名。
+- [x] 新增 `tests/cli/test_cli_module_health.py`：固定无循环 import 与无残留私有定义。
+- [x] 新增 `tests/cli/test_cli_subcommand_smoke.py`：覆盖全部 14 个子命令的成功路径，
+      并断言冒烟矩阵与 parser 子命令集合一致。
+- [x] 隔离 P52 临时目录用例的全局 `/tmp` 扫描，消除全量并发的偶发失败。
+- [x] 同步 README、USER-GUIDE、CHANGELOG 与验收记录。
+
+### 执行结果（2026-12-13）
+
+- 全部 14 个子命令均有真实子进程冒烟：`validate`、`run`、`replay`、`compare`、
+  `serve`、`members`、`invitations`、`invite`、`accept`、`revoke`、`remove`、
+  `role`、`audit`、`permissions`。
+- 全量测试：`551 passed, 4 skipped`；`ruff`、`ruff format --check`、`mypy`、
+  trace、文档/CLI 示例/版本检查全绿。
+- 验收记录：[`docs/acceptance/p55-cli-polish.md`](acceptance/p55-cli-polish.md)。

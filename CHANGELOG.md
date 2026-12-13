@@ -7,6 +7,13 @@
 
 ### 变更
 
+- CLI 拆分回归与冒烟补齐（P55）：复核 P54 拆出的 `cli_parser` / `cli_common` /
+  `cli_commands` / `cli_shell`，静态确认 32 个模块的本地 import 图无环、无未引用的
+  私有定义；`next_turn` 中故意不用的 `observation` 参数按惯例改为 `_observation`。
+  新增 `tests/cli/test_cli_module_health.py` 与
+  `tests/cli/test_cli_subcommand_smoke.py`，后者用真实子进程覆盖全部 14 个 CLI
+  子命令的成功路径。见
+  [`docs/acceptance/p55-cli-polish.md`](docs/acceptance/p55-cli-polish.md)。
 - 最大模块拆分（P54）：`src/platoon/cli.py` 从 1277 行拆为入口/`run` 命令与
   `cli_parser`（参数解析）、`cli_common`（退出码、错误提示、渲染与共享工具）、
   `cli_commands`（其余子命令）、`cli_shell`（交互 shell）四个职责模块。`platoon.cli`
@@ -15,6 +22,9 @@
 
 ### 修复
 
+- 回放临时目录回归隔离（P55）：`tests/unit/test_replay_stability.py` 的
+  “回放/对比清理临时目录”用例改为用 `monkeypatch` 把 `tempfile.tempdir`
+  指向本用例目录，避免全量运行时受共享 `/tmp` 上其他测试/进程并发清理影响。
 - 回放稳定性扩展（P52）：识别系统时钟向前/向后跳变，不再把仍在推进的回放误判为
   “未在限定时间内到达终点”；超时改为按实际进展重置（真正卡住仍会失败）。回放与回放对比
   的临时目录改为在 `Org.stop()` 后清理，避免并发回放长期累积 `platoon-replay-*` /

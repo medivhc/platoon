@@ -1,0 +1,1063 @@
+#!/usr/bin/env python3
+"""P49 成员流端到端验收：邀请 → 接受 → 角色变更 → 分页筛选 → 审计查询。
+
+脚本以普通用户视角工作，只通过 ``platoon`` CLI 子进程和 HTTP 请求验证，不 import
+``platoon`` 内部模块：
+
+1. 写入含 owner / admin / member 的组织声明，并用 ``platoon validate`` 校验；
+2. 启动 ``platoon serve --port 0``，通过 ``/health`` 探活；
+3. admin 用 CLI 签发邀请，检查 ``token`` 与 ``accept_path``；
+4. 浏览器打开接受页并以表单接受，确认成员入册；
+5. owner 改角色，admin 越权改角色被拒；
+6. CLI 与 HTTP 的成员分页、按角色/关键字筛选；
+7. 查询 ``member.role`` 审计，确认成功与拒绝都能追溯；
+8. 停止服务并输出 Markdown 报告。
+
+默认报告路径是 ``docs/acceptance-latest.md``。任何阶段失败返回 ``1``，并尽量把已完成与失败
+阶段写入报告。
+
+用法::
+
+    python scripts/members_flow_e2e.py --source
+    python scripts/members_flow_e2e.py --install
+    python scripts/members_flow_e2e.py --platoon .venv/bin/platoon --json
+    python scripts/members_flow_e2e.py --report docs/acceptance-latest.md
+"""
+
+from __future__ import annotations
+
+import argparse
+import contextlib
+import json
+import os
+import platform
+import queue
+import signal
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+from dataclasses import dataclass, field
+from datetime import UTC, datetime
+from http.client import HTTPMessage
+from pathlib import Path
+from typing import Any
+from urllib.error import HTTPError
+from urllib.parse import urlencode
+from urllib.request import HTTPRedirectHandler, Request, build_opener, urlopen
+
+ROOT = Path(__file__).resolve().parents[1]
+DEFAULT_REPORT = ROOT / "docs" / "acceptance-latest.md"
+
+ORG_YAML = """\
+org: member-flow
+roles:
+  pm:
+    reports_to: null
+    budget: 1000
+    model: scripted
+members:
+  alice:
+    role: owner
+    display_name: Alice
+  bob:
+    role: admin
+  carol:
+    role: member
+    display_name: Carol Zhang
+  erin:
+    role: member
+  frank:
+    role: member
+"""
+
+PHASE_TITLES = {
+    "prepare": "写入组织声明并校验 owner/admin/member 名册",
+    "serve": "启动 HTTP 服务并通过 /health 探活",
+    "invite": "admin 签发邀请并检查 accept_path",
+    "accept": "浏览器打开接受页并以表单接受邀请",
+    "role": "owner 改角色、admin 越权被拒",
+    "paging": "成员列表按角色/关键字筛选与分页",
+    "audit": "查询 member.role 审计（成功/拒绝）",
+    "stop": "停止 HTTP 服务",
+}
+
+
+@dataclass
+class Phase:
+    name: str
+    title: str
+    ok: bool
+    detail: str
+    duration_s: float
+
+
+@dataclass
+class Context:
+    platoon: list[str]
+    env: dict[str, str]
+    work: Path
+    spec: Path
+    record_dir: Path
+    cli_source: str
+    invocation: str = "python scripts/members_flow_e2e.py --source"
+    url: str = ""
+    proc: subprocess.Popen[str] | None = None
+    stderr_lines: list[str] = field(default_factory=list)
+    stderr_thread: threading.Thread | None = None
+    invitations: dict[str, dict[str, Any]] = field(default_factory=dict)
+
+
+class Abort(Exception):
+    """阶段失败后停止后续依赖步骤。"""
+
+
+def _clean_env(*, source: bool = False) -> dict[str, str]:
+    env = os.environ.copy()
+    for name in ("PYTHONPATH", "PYTHONHOME"):
+        env.pop(name, None)
+    env["PYTHONNOUSERSITE"] = "1"
+    env["PYTHONUNBUFFERED"] = "1"
+    env.setdefault("PYTHONUTF8", "1")
+    env.setdefault("PYTHONIOENCODING", "utf-8")
+    if source:
+        env["PYTHONPATH"] = str(ROOT / "src")
+    return env
+
+
+def _run(ctx: Context, *args: str, timeout: float = 60) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(
+        [*ctx.platoon, *args],
+        cwd=ctx.work,
+        env=ctx.env,
+        text=True,
+        capture_output=True,
+        timeout=timeout,
+        check=False,
+    )
+
+
+def _output(result: subprocess.CompletedProcess[str]) -> str:
+    parts = []
+    if result.stdout.strip():
+        parts.append(f"stdout:\n{result.stdout.strip()}")
+    if result.stderr.strip():
+        parts.append(f"stderr:\n{result.stderr.strip()}")
+    return "\n".join(parts) or "无输出"
+
+
+def _json_result(result: subprocess.CompletedProcess[str], what: str) -> Any:
+    if result.returncode != 0:
+        raise AssertionError(f"{what} 退出码 {result.returncode}：{_output(result)}")
+    try:
+        return json.loads(result.stdout)
+    except json.JSONDecodeError as exc:
+        raise AssertionError(f"{what} 没有输出 JSON：{_output(result)}") from exc
+
+
+def _expect(condition: object, message: str) -> None:
+    if not condition:
+        raise AssertionError(message)
+
+
+def _redact(token: str) -> str:
+    return f"{token[:8]}..." if len(token) > 8 else "inv_..."
+
+
+def _short(text: object, limit: int = 400) -> str:
+    value = " ".join(str(text).split())
+    return value if len(value) <= limit else value[: limit - 1] + "…"
+
+
+class _NoRedirect(HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):  # type: ignore[override]
+        return None
+
+
+def _http(
+    url: str,
+    *,
+    method: str = "GET",
+    data: bytes | None = None,
+    headers: dict[str, str] | None = None,
+    follow_redirects: bool = True,
+    timeout: float = 10,
+) -> tuple[int, HTTPMessage, bytes]:
+    request = Request(url, data=data, method=method, headers=headers or {})
+    opener = urlopen if follow_redirects else build_opener(_NoRedirect).open
+    try:
+        with opener(request, timeout=timeout) as response:
+            return response.status, response.headers, response.read()
+    except HTTPError as exc:
+        return exc.code, exc.headers, exc.read()
+
+
+def _readline(stream: Any, *, timeout: float) -> str:
+    lines: queue.Queue[str] = queue.Queue(maxsize=1)
+    threading.Thread(target=lambda: lines.put(stream.readline()), daemon=True).start()
+    try:
+        return lines.get(timeout=timeout)
+    except queue.Empty:
+        return ""
+
+
+def _write_spec(work: Path) -> Path:
+    spec = work / "org.yaml"
+    spec.write_text(ORG_YAML, encoding="utf-8")
+    return spec
+
+
+def _prepare(ctx: Context) -> tuple[str, dict[str, Any]]:
+    summary = _json_result(_run(ctx, "validate", str(ctx.spec), "--json"), "validate")
+    _expect(summary.get("org") == "member-flow", f"组织名不符：{summary.get('org')!r}")
+    _expect(summary.get("roles") == ["pm"], f"角色列表不符：{summary.get('roles')!r}")
+    expected = ["alice", "bob", "carol", "erin", "frank"]
+    _expect(summary.get("members") == expected, f"成员列表不符：{summary.get('members')!r}")
+    detail = f"org=member-flow；roles=pm；成员={len(expected)}（owner/admin/member）"
+    return detail, {
+        "org": summary["org"],
+        "roles": summary["roles"],
+        "members": summary["members"],
+    }
+
+
+def _serve(ctx: Context) -> tuple[str, dict[str, Any]]:
+    ctx.proc = subprocess.Popen(
+        [
+            *ctx.platoon,
+            "serve",
+            str(ctx.spec),
+            "--record-dir",
+            str(ctx.record_dir),
+            "--port",
+            "0",
+            "--json",
+        ],
+        cwd=ctx.work,
+        env=ctx.env,
+        text=True,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+    )
+    _expect(ctx.proc.stdout is not None, "服务 stdout 不可用")
+    _expect(ctx.proc.stderr is not None, "服务 stderr 不可用")
+
+    def drain() -> None:
+        assert ctx.proc is not None
+        assert ctx.proc.stderr is not None
+        for line in ctx.proc.stderr:
+            ctx.stderr_lines.append(line)
+
+    ctx.stderr_thread = threading.Thread(target=drain, daemon=True)
+    ctx.stderr_thread.start()
+
+    line = _readline(ctx.proc.stdout, timeout=20)
+    _expect(line, "HTTP 服务启动超时：没有收到 listening 输出")
+    try:
+        info = json.loads(line)
+    except json.JSONDecodeError as exc:
+        raise AssertionError(f"启动输出不是 JSON：{line!r}") from exc
+    _expect(info.get("event") == "listening", f"启动事件不符：{info!r}")
+    ctx.url = str(info["url"])
+
+    deadline = time.monotonic() + 20
+    status = 0
+    health: dict[str, Any] = {}
+    while time.monotonic() < deadline:
+        try:
+            status, _, body = _http(f"{ctx.url}/health", timeout=2)
+        except OSError:
+            status = 0
+            body = b""
+        if status == 200:
+            try:
+                health = json.loads(body)
+            except json.JSONDecodeError:
+                health = {}
+            break
+        time.sleep(0.05)
+    _expect(status == 200, f"/health 未就绪：status={status}")
+    _expect(health.get("org") == "member-flow", f"/health 组织不符：{health!r}")
+    detail = f"{ctx.url}；/health 200；org=member-flow；roles={health.get('roles')}"
+    return detail, {"url": ctx.url, "health": health}
+
+
+def _invite_member(ctx: Context, name: str, *, role: str = "member") -> dict[str, Any]:
+    invitation = _json_result(
+        _run(
+            ctx,
+            "invite",
+            str(ctx.spec),
+            name,
+            "--role",
+            role,
+            "--as",
+            "bob",
+            "--record-dir",
+            str(ctx.record_dir),
+            "--json",
+        ),
+        f"invite {name}",
+    )
+    _expect(invitation.get("name") == name, f"邀请成员名不符：{invitation.get('name')!r}")
+    _expect(invitation.get("role") == role, f"邀请角色不符：{invitation.get('role')!r}")
+    _expect(invitation.get("status") == "pending", f"邀请状态不符：{invitation.get('status')!r}")
+    token = str(invitation.get("token", ""))
+    _expect(token.startswith("inv_"), f"邀请 token 格式不符：{token!r}")
+    _expect(
+        invitation.get("accept_path") == f"/invitations/{token}",
+        f"accept_path 不符：{invitation.get('accept_path')!r}",
+    )
+    ctx.invitations[name] = invitation
+    return invitation
+
+
+def _invite(ctx: Context) -> tuple[str, dict[str, Any]]:
+    dave = _invite_member(ctx, "dave")
+    grace = _invite_member(ctx, "grace")
+
+    pending = _json_result(
+        _run(
+            ctx,
+            "invitations",
+            str(ctx.spec),
+            "--status",
+            "pending",
+            "--as",
+            "alice",
+            "--record-dir",
+            str(ctx.record_dir),
+            "--json",
+        ),
+        "invitations --status pending",
+    )
+    names = {item.get("name") for item in pending}
+    _expect({"dave", "grace"} <= names, f"待接受邀请列表缺少新邀请：{pending!r}")
+
+    status, _, body = _http(
+        f"{ctx.url}{dave['accept_path']}",
+        headers={"Accept": "application/json"},
+    )
+    _expect(status == 200, f"JSON 查询邀请失败：status={status}")
+    queried = json.loads(body)
+    _expect(queried.get("status") == "pending", f"JSON 邀请状态不符：{queried!r}")
+    _expect(queried.get("name") == "dave", f"JSON 邀请成员不符：{queried!r}")
+
+    detail = "dave/grace 均 pending；JSON 查询 dave 为 pending，accept_path 可用"
+    return detail, {
+        "dave": {
+            "token": _redact(dave["token"]),
+            "accept_path": "/invitations/<token>",
+        },
+        "grace": {
+            "token": _redact(grace["token"]),
+            "accept_path": "/invitations/<token>",
+        },
+        "pending_total": len(pending),
+    }
+
+
+def _accept(ctx: Context) -> tuple[str, dict[str, Any]]:
+    dave = ctx.invitations["dave"]
+    page_url = f"{ctx.url}{dave['accept_path']}"
+    status, headers, body = _http(page_url)
+    text = body.decode("utf-8")
+    _expect(status == 200, f"接受页状态不符：{status}")
+    _expect(
+        headers.get("Content-Type", "").startswith("text/html"),
+        f"接受页 Content-Type 不符：{headers.get('Content-Type')!r}",
+    )
+    _expect(headers.get("Cache-Control") == "no-store", "接受页缺少 Cache-Control: no-store")
+    _expect("Platoon 组织邀请" in text, "接受页缺少标题")
+    _expect("dave" in text, "接受页缺少成员名")
+    _expect("member" in text, "接受页缺少角色")
+    _expect("bob" in text, "接受页缺少邀请人")
+    _expect("待接受" in text, "接受页缺少 pending 状态")
+    _expect(f'action="{dave["accept_path"]}/accept"' in text, "接受页表单 action 不符")
+
+    accept_url = f"{page_url}/accept"
+    status, headers, _ = _http(
+        accept_url,
+        method="POST",
+        data=b"",
+        headers={"Content-Type": "application/x-www-form-urlencoded"},
+        follow_redirects=False,
+    )
+    _expect(status == 303, f"表单接受状态不符：{status}")
+    _expect(headers.get("Location") == dave["accept_path"], "表单接受跳转地址不符")
+
+    status, _, body = _http(page_url)
+    text = body.decode("utf-8")
+    _expect(status == 200 and "已接受" in text, "接受后页面没有显示已接受")
+    _expect("接受邀请" not in text, "接受后页面仍显示接受按钮")
+
+    members = _json_result(
+        _run(
+            ctx,
+            "members",
+            str(ctx.spec),
+            "--query",
+            "dave",
+            "--record-dir",
+            str(ctx.record_dir),
+            "--json",
+        ),
+        "members --query dave",
+    )
+    _expect(members.get("total") == 1, f"dave 未入册：{members!r}")
+    member = members["items"][0]
+    _expect(member.get("role") == "member", f"dave 角色不符：{member!r}")
+    _expect(member.get("invited_by") == "bob", f"dave 邀请人不符：{member!r}")
+
+    detail = "接受页 200/HTML/no-store；表单接受 303 跳回页面；页面显示已接受；dave 入册"
+    return detail, {
+        "page_status": 200,
+        "content_type": "text/html",
+        "cache_control": "no-store",
+        "form_status": 303,
+        "redirect": "/invitations/<token>",
+        "member": {
+            "name": member["name"],
+            "role": member["role"],
+            "invited_by": member["invited_by"],
+        },
+    }
+
+
+def _role(ctx: Context) -> tuple[str, dict[str, Any]]:
+    promoted = _json_result(
+        _run(
+            ctx,
+            "role",
+            str(ctx.spec),
+            "dave",
+            "admin",
+            "--as",
+            "alice",
+            "--record-dir",
+            str(ctx.record_dir),
+            "--json",
+        ),
+        "role dave admin",
+    )
+    _expect(promoted.get("role") == "admin", f"dave 角色未更新：{promoted!r}")
+
+    denied = _run(
+        ctx,
+        "role",
+        str(ctx.spec),
+        "carol",
+        "owner",
+        "--as",
+        "bob",
+        "--record-dir",
+        str(ctx.record_dir),
+        "--json",
+    )
+    _expect(denied.returncode == 2, f"admin 越权改角色应退出 2：{_output(denied)}")
+    _expect("permission_denied" in denied.stderr, f"越权错误码不符：{denied.stderr!r}")
+
+    updated = _json_result(
+        _run(
+            ctx,
+            "members",
+            str(ctx.spec),
+            "--query",
+            "dave",
+            "--record-dir",
+            str(ctx.record_dir),
+            "--json",
+        ),
+        "members --query dave（改角色后）",
+    )
+    _expect(updated["items"][0].get("role") == "admin", f"dave 名册角色未更新：{updated!r}")
+
+    detail = "dave member→admin；bob 以 admin 身份把 carol 改成 owner 被拒（permission_denied）"
+    return detail, {
+        "promoted": {"target": "dave", "role": promoted["role"]},
+        "denied": {
+            "target": "carol",
+            "actor": "bob",
+            "exit_code": denied.returncode,
+            "error": "permission_denied",
+        },
+        "roster_role": updated["items"][0]["role"],
+    }
+
+
+def _paging(ctx: Context) -> tuple[str, dict[str, Any]]:
+    admins = _json_result(
+        _run(
+            ctx,
+            "members",
+            str(ctx.spec),
+            "--role",
+            "admin",
+            "--limit",
+            "2",
+            "--offset",
+            "0",
+            "--record-dir",
+            str(ctx.record_dir),
+            "--json",
+        ),
+        "members --role admin --limit 2 --offset 0",
+    )
+    _expect(admins.get("total") == 2, f"admin 总数不符：{admins!r}")
+    _expect(
+        [item["name"] for item in admins["items"]] == ["bob", "dave"],
+        f"admin 列表不符：{admins!r}",
+    )
+    _expect(admins.get("next_offset") is None, f"admin 单页 next_offset 应为 null：{admins!r}")
+
+    first = _json_result(
+        _run(
+            ctx,
+            "members",
+            str(ctx.spec),
+            "--limit",
+            "2",
+            "--offset",
+            "0",
+            "--record-dir",
+            str(ctx.record_dir),
+            "--json",
+        ),
+        "members --limit 2 --offset 0",
+    )
+    _expect(first.get("total") == 6, f"成员总数不符：{first!r}")
+    _expect([item["name"] for item in first["items"]] == ["alice", "bob"], f"第一页不符：{first!r}")
+    _expect(first.get("next_offset") == 2, f"第一页 next_offset 不符：{first!r}")
+
+    last = _json_result(
+        _run(
+            ctx,
+            "members",
+            str(ctx.spec),
+            "--limit",
+            "2",
+            "--offset",
+            "4",
+            "--record-dir",
+            str(ctx.record_dir),
+            "--json",
+        ),
+        "members --limit 2 --offset 4",
+    )
+    _expect([item["name"] for item in last["items"]] == ["erin", "frank"], f"末页不符：{last!r}")
+    _expect(last.get("next_offset") is None, f"末页 next_offset 应为 null：{last!r}")
+
+    by_display = _json_result(
+        _run(
+            ctx,
+            "members",
+            str(ctx.spec),
+            "--query",
+            "zhang",
+            "--record-dir",
+            str(ctx.record_dir),
+            "--json",
+        ),
+        "members --query zhang",
+    )
+    _expect(by_display.get("total") == 1, f"显示名筛选数量不符：{by_display!r}")
+    _expect(by_display["items"][0]["name"] == "carol", f"显示名筛选结果不符：{by_display!r}")
+
+    status, _, body = _http(f"{ctx.url}/members?{urlencode({'role': 'admin', 'limit': 1})}")
+    _expect(status == 200, f"HTTP /members 状态不符：{status}")
+    http_page = json.loads(body)
+    _expect(http_page.get("total") == 2, f"HTTP admin 总数不符：{http_page!r}")
+    _expect(
+        [item["name"] for item in http_page["items"]] == ["bob"],
+        f"HTTP 第一页不符：{http_page!r}",
+    )
+    _expect(http_page.get("next_offset") == 1, f"HTTP next_offset 不符：{http_page!r}")
+
+    status, _, body = _http(f"{ctx.url}/members?{urlencode({'query': 'ZHANG'})}")
+    _expect(status == 200, f"HTTP query 状态不符：{status}")
+    http_query = json.loads(body)
+    _expect(
+        http_query.get("total") == 1 and http_query["items"][0]["name"] == "carol",
+        f"HTTP query 不符：{http_query!r}",
+    )
+
+    status, _, body = _http(f"{ctx.url}/members?limit=0")
+    _expect(status == 400, f"HTTP 非法 limit 状态不符：{status}")
+    _expect(json.loads(body).get("error") == "invalid_request", f"HTTP 非法 limit 错误码不符：{body!r}")
+
+    detail = (
+        "role=admin 2 人；limit/offset 首页 next=2、末页 null；显示名 zhang 命中 carol；"
+        "HTTP 分页/筛选一致，非法 limit 返回 400"
+    )
+    return detail, {
+        "cli_role_total": admins["total"],
+        "cli_role_items": [item["name"] for item in admins["items"]],
+        "cli_first_page": [item["name"] for item in first["items"]],
+        "cli_next_offset": first["next_offset"],
+        "cli_last_page": [item["name"] for item in last["items"]],
+        "cli_query_total": by_display["total"],
+        "http_role_total": http_page["total"],
+        "http_next_offset": http_page["next_offset"],
+        "http_query_total": http_query["total"],
+        "invalid_limit_status": 400,
+    }
+
+
+def _audit_entry(entries: list[dict[str, Any]], *, target: str, outcome: str) -> dict[str, Any]:
+    for entry in entries:
+        if (
+            entry.get("action") == "member.role"
+            and entry.get("target") == target
+            and entry.get("outcome") == outcome
+        ):
+            return entry
+    raise AssertionError(f"没有找到 target={target} outcome={outcome} 的 member.role 审计：{entries!r}")
+
+
+def _audit(ctx: Context) -> tuple[str, dict[str, Any]]:
+    entries = _json_result(
+        _run(
+            ctx,
+            "audit",
+            str(ctx.spec),
+            "--as",
+            "alice",
+            "--action",
+            "member.role",
+            "--json",
+        ),
+        "audit --action member.role",
+    )
+    _expect(isinstance(entries, list) and entries, "member.role 审计为空")
+    ok_entry = _audit_entry(entries, target="dave", outcome="ok")
+    _expect(
+        ok_entry.get("detail") == {"from": "member", "to": "admin"},
+        f"成功审计细节不符：{ok_entry!r}",
+    )
+    denied_entry = _audit_entry(entries, target="carol", outcome="denied")
+    _expect(denied_entry.get("actor") == "bob", f"越权审计操作者不符：{denied_entry!r}")
+    _expect(
+        denied_entry.get("detail", {}).get("requested_role") == "owner",
+        f"越权审计缺少 requested_role：{denied_entry!r}",
+    )
+
+    filtered = _json_result(
+        _run(
+            ctx,
+            "audit",
+            str(ctx.spec),
+            "--as",
+            "alice",
+            "--action",
+            "member.role",
+            "--outcome",
+            "ok",
+            "--target",
+            "dave",
+            "--json",
+        ),
+        "audit --outcome ok --target dave",
+    )
+    _expect(
+        len(filtered) == 1 and filtered[0].get("target") == "dave",
+        f"审计过滤不符：{filtered!r}",
+    )
+
+    detail = (
+        "dave member→admin（ok）；bob 越权改 carol（denied，requested_role=owner）；可按 outcome/target 过滤"
+    )
+    return detail, {
+        "ok": {"target": "dave", "detail": ok_entry["detail"]},
+        "denied": {
+            "target": "carol",
+            "actor": denied_entry.get("actor"),
+            "requested_role": denied_entry.get("detail", {}).get("requested_role"),
+        },
+        "filtered_total": len(filtered),
+    }
+
+
+def _stop(ctx: Context) -> tuple[str, dict[str, Any]]:
+    proc = ctx.proc
+    if proc is None:
+        return "服务未启动", {"started": False}
+    if proc.poll() is None:
+        if os.name == "nt":
+            proc.terminate()
+        else:
+            proc.send_signal(signal.SIGINT)
+        try:
+            proc.wait(timeout=10)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+            proc.wait(timeout=10)
+    code = proc.returncode
+    if ctx.stderr_thread is not None:
+        ctx.stderr_thread.join(timeout=2)
+    for stream in (proc.stdout, proc.stderr):
+        if stream is not None:
+            with contextlib.suppress(OSError):
+                stream.close()
+    detail = f"退出码={code}；捕获 stderr {len(ctx.stderr_lines)} 行"
+    return detail, {
+        "started": True,
+        "exit_code": code,
+        "stderr_lines": len(ctx.stderr_lines),
+    }
+
+
+def _git(*args: str) -> str:
+    try:
+        result = subprocess.run(
+            ["git", *args],
+            cwd=ROOT,
+            text=True,
+            capture_output=True,
+            timeout=10,
+            check=False,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return "unknown"
+    return result.stdout.strip() or "unknown"
+
+
+def _sanitize(text: str, work: Path) -> str:
+    return text.replace(str(work), "<work>").replace(str(ROOT), ".").replace("|", "\\|").replace("\n", " ")
+
+
+def _render(
+    phases: list[Phase],
+    evidence: dict[str, Any],
+    *,
+    ctx: Context | None,
+    work: Path,
+    started: float,
+) -> str:
+    passed = sum(1 for phase in phases if phase.ok)
+    status = "通过" if passed == len(phases) else "失败"
+    now = datetime.now(UTC).astimezone().strftime("%Y-%m-%d %H:%M:%S %Z")
+    branch = _git("rev-parse", "--abbrev-ref", "HEAD")
+    commit = _git("rev-parse", "--short", "HEAD")
+    cli_source = ctx.cli_source if ctx is not None else "未确定"
+    serve = evidence.get("serve", {})
+    invite = evidence.get("invite", {})
+    accept = evidence.get("accept", {})
+    role = evidence.get("role", {})
+    paging = evidence.get("paging", {})
+    audit = evidence.get("audit", {})
+    stop = evidence.get("stop", {})
+    accepted_member = accept.get("member", {})
+    ok_role = role.get("promoted", {})
+    denied_role = role.get("denied", {})
+    ok_audit = audit.get("ok", {})
+    denied_audit = audit.get("denied", {})
+    ok_detail = ok_audit.get("detail", {})
+
+    lines = [
+        "# 成员流端到端验收：邀请 → 接受 → 角色变更 → 分页筛选 → 审计查询",
+        "",
+        f"> 生成时间：{now}",
+        f"> 分支 / 提交：`{branch}` / `{commit}`",
+        f"> 环境：Python {platform.python_version()}，{platform.system()} {platform.release()}",
+        f"> CLI：{cli_source}",
+        f"> 命令：`{ctx.invocation if ctx is not None else 'python scripts/members_flow_e2e.py --source'}`",
+        f"> 结论：**{status}**（{passed}/{len(phases)}）",
+        "",
+        "## 验收阶段",
+        "",
+        "| 阶段 | 用户操作 | 结果 | 证据 | 耗时 |",
+        "| --- | --- | --- | --- | --- |",
+    ]
+    for phase in phases:
+        outcome = "通过" if phase.ok else "失败"
+        lines.append(
+            f"| {phase.name} | {_sanitize(phase.title, work)} | {outcome} | "
+            f"{_sanitize(phase.detail, work)} | {phase.duration_s:.2f}s |"
+        )
+
+    evidence_rows = [
+        (
+            "服务与探活",
+            f"`{serve.get('url', '—')}`，`/health` 返回 `{serve.get('health', {}).get('org', '—')}`",
+        ),
+        (
+            "邀请",
+            f"dave/grace 均 `pending`，列表 `{invite.get('pending_total', '—')}` 条；"
+            f"dave token `{invite.get('dave', {}).get('token', '—')}`",
+        ),
+        (
+            "接受页",
+            f"`{accept.get('page_status', '—')}` `{accept.get('content_type', '—')}`，"
+            f"`{accept.get('cache_control', '—')}`",
+        ),
+        (
+            "表单接受",
+            f"`{accept.get('form_status', '—')}` 跳回 `{accept.get('redirect', '—')}`",
+        ),
+        (
+            "接受后成员",
+            f"`{accepted_member.get('name', '—')}` / `{accepted_member.get('role', '—')}` / "
+            f"invited_by `{accepted_member.get('invited_by', '—')}`",
+        ),
+        (
+            "角色变更",
+            f"`{ok_role.get('target', '—')}` → `{ok_role.get('role', '—')}`；"
+            f"名册同步 `{role.get('roster_role', '—')}`",
+        ),
+        (
+            "越权拒绝",
+            f"`{denied_role.get('target', '—')}` by `{denied_role.get('actor', '—')}`："
+            f"`{denied_role.get('error', '—')}`，退出码 `{denied_role.get('exit_code', '—')}`",
+        ),
+        (
+            "CLI 分页",
+            f"role=admin `{paging.get('cli_role_total', '—')}` 人；"
+            f"首页 `{paging.get('cli_first_page', '—')}`，next=`{paging.get('cli_next_offset', '—')}`；"
+            f"末页 `{paging.get('cli_last_page', '—')}`",
+        ),
+        (
+            "筛选",
+            f"CLI `zhang` 命中 `{paging.get('cli_query_total', '—')}` 人；"
+            f"HTTP 命中 `{paging.get('http_query_total', '—')}` 人",
+        ),
+        (
+            "HTTP 分页",
+            f"role=admin `{paging.get('http_role_total', '—')}` 人，"
+            f"next=`{paging.get('http_next_offset', '—')}`；"
+            f"非法 limit=`{paging.get('invalid_limit_status', '—')}`",
+        ),
+        (
+            "角色审计 ok",
+            f"`{ok_audit.get('target', '—')}`：`{ok_detail.get('from', '—')} → {ok_detail.get('to', '—')}`",
+        ),
+        (
+            "角色审计 denied",
+            f"`{denied_audit.get('target', '—')}`；"
+            f"`requested_role={denied_audit.get('requested_role', '—')}`；"
+            f"actor=`{denied_audit.get('actor', '—')}`",
+        ),
+        (
+            "审计过滤",
+            f"outcome=ok + target=dave 命中 `{audit.get('filtered_total', '—')}` 条",
+        ),
+        (
+            "停止服务",
+            f"退出码 `{stop.get('exit_code', '—')}`；stderr `{stop.get('stderr_lines', '—')}` 行",
+        ),
+    ]
+    lines.extend(
+        [
+            "",
+            "## 关键证据",
+            "",
+            "| 检查项 | 实际结果 |",
+            "| --- | --- |",
+            *(f"| {label} | {value} |" for label, value in evidence_rows),
+            "",
+            "## 用户路径",
+            "",
+            "以下是脚本实际执行的命令与服务地址（`<spec>` 为临时组织声明，"
+            "`<record-dir>` 为临时录制目录，`<token>` 为邀请返回的 token）：",
+            "",
+            "```bash",
+            "platoon validate <spec> --json",
+            "platoon serve <spec> --record-dir <record-dir> --port 0 --json",
+            "platoon invite <spec> dave --role member --as bob --record-dir <record-dir> --json",
+            "# 浏览器 GET http://127.0.0.1:<port>/invitations/<token>",
+            "# 浏览器 POST 表单 http://127.0.0.1:<port>/invitations/<token>/accept → 303",
+            "platoon members <spec> --query dave --record-dir <record-dir> --json",
+            "platoon role <spec> dave admin --as alice --record-dir <record-dir> --json",
+            "platoon role <spec> carol owner --as bob --record-dir <record-dir> --json  # 退出 2",
+            "platoon members <spec> --role admin --limit 2 --offset 0 --record-dir <record-dir> --json",
+            "platoon members <spec> --limit 2 --offset 4 --record-dir <record-dir> --json",
+            "platoon members <spec> --query zhang --record-dir <record-dir> --json",
+            "platoon audit <spec> --as alice --action member.role --json",
+            "platoon audit <spec> --as alice --action member.role --outcome ok --target dave --json",
+            "```",
+            "",
+            "用户可见结果：接受页显示 `待接受`，表单接受后变为 `已接受`；dave 以 `member` 入册，"
+            "改角色后名册变为 `admin`；admin 越权改 owner 返回 `permission_denied`；"
+            "分页首页 `next_offset=2`、末页 `null`；审计能读出 `member → admin` 与拒绝原因。",
+            "",
+            "## 复现",
+            "",
+            "```bash",
+            "python scripts/members_flow_e2e.py --source     # 源码树 CLI",
+            "python scripts/members_flow_e2e.py --install    # 临时 venv 执行 install.sh",
+            "python scripts/members_flow_e2e.py --platoon .venv/bin/platoon",
+            "```",
+            "",
+            "脚本在临时目录中创建 org.yaml、recordings 与服务进程，不会改写仓库里的示例或录制；",
+            "所有成员操作都通过真实 CLI 子进程完成，接受页通过 HTTP 请求验证。",
+            "",
+            f"本次验收总耗时：{time.monotonic() - started:.1f}s。",
+            "",
+            "## 结论",
+            "",
+            "- 邀请、浏览器接受与成员入册形成完整闭环，`invited_by` 能追溯到邀请人。",
+            "- 角色变更成功与越权拒绝都会写入 `member.role` 审计，可按 outcome/target 过滤。",
+            "- 成员列表在 CLI 与 HTTP 上使用同一份分页/筛选契约，非法 limit 返回 400。",
+            "- 报告生成在临时目录之外，不污染仓库示例；失败阶段也会保留在报告中。",
+            "",
+        ]
+    )
+    return "\n".join(lines)
+
+
+def _install_cli(work: Path, python: Path, timeout: float) -> tuple[list[str], str]:
+    venv = work / "venv"
+    result = subprocess.run(
+        [
+            str(ROOT / "install.sh"),
+            "--venv",
+            str(venv),
+            "--python",
+            str(python),
+            "--no-smoke",
+        ],
+        cwd=ROOT,
+        env=_clean_env(),
+        text=True,
+        capture_output=True,
+        timeout=timeout,
+        check=False,
+    )
+    if result.returncode != 0:
+        raise AssertionError(f"install.sh 失败（退出码 {result.returncode}）：{_output(result)}")
+    directory = "Scripts" if os.name == "nt" else "bin"
+    suffix = ".exe" if os.name == "nt" else ""
+    binary = venv / directory / f"platoon{suffix}"
+    _expect(binary.is_file(), f"安装后找不到 platoon：{binary}")
+    return [str(binary)], f"`install.sh` 安装（{venv}）"
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(
+        description="P49 成员流端到端验收：邀请 → 接受 → 角色变更 → 分页筛选 → 审计查询"
+    )
+    source = parser.add_mutually_exclusive_group()
+    source.add_argument("--source", action="store_true", help="用当前源码树的 python -m platoon（默认）")
+    source.add_argument("--install", action="store_true", help="在临时 venv 执行 install.sh 后验收")
+    parser.add_argument("--platoon", type=Path, help="复用已安装的 platoon，跳过源码/安装模式")
+    parser.add_argument("--python", type=Path, default=Path(sys.executable), help="--install 使用的 Python")
+    parser.add_argument("--workdir", type=Path, help="保留工作目录（org/recordings）；默认使用临时目录")
+    parser.add_argument("--report", type=Path, default=DEFAULT_REPORT, help="Markdown 报告路径")
+    parser.add_argument("--timeout", type=float, default=60, help="单步 CLI 超时秒数")
+    parser.add_argument("--json", action="store_true", help="向 stdout 输出 JSON 摘要")
+    args = parser.parse_args(argv)
+
+    started = time.monotonic()
+    work_dir: tempfile.TemporaryDirectory[str] | None = None
+    if args.workdir is not None:
+        work = args.workdir.resolve()
+        work.mkdir(parents=True, exist_ok=True)
+    else:
+        work_dir = tempfile.TemporaryDirectory(prefix="platoon-p49-members-")
+        work = Path(work_dir.name)
+
+    ctx: Context | None = None
+    phases: dict[str, Phase] = {}
+    evidence: dict[str, Any] = {}
+
+    def step(name: str, func: Any) -> None:
+        phase_started = time.monotonic()
+        try:
+            detail, values = func()
+        except Exception as exc:
+            phases[name] = Phase(
+                name, PHASE_TITLES[name], False, _short(exc), time.monotonic() - phase_started
+            )
+            raise Abort(name) from exc
+        phases[name] = Phase(name, PHASE_TITLES[name], True, detail, time.monotonic() - phase_started)
+        evidence[name] = values
+
+    try:
+        spec = _write_spec(work)
+        record_dir = work / "recordings"
+        if args.platoon is not None:
+            platoon = [str(args.platoon.resolve())]
+            env = _clean_env()
+            cli_source = f"复用已安装 CLI `{args.platoon.resolve()}`"
+            invocation = f"python scripts/members_flow_e2e.py --platoon {args.platoon.resolve()}"
+        elif args.install:
+            platoon, cli_source = _install_cli(work, args.python.resolve(), max(args.timeout * 3, 300))
+            env = _clean_env()
+            invocation = "python scripts/members_flow_e2e.py --install"
+        else:
+            platoon = [sys.executable, "-m", "platoon"]
+            env = _clean_env(source=True)
+            cli_source = "源码树 `python -m platoon`（PYTHONPATH=src）"
+            invocation = "python scripts/members_flow_e2e.py --source"
+
+        ctx = Context(
+            platoon=platoon,
+            env=env,
+            work=work,
+            spec=spec,
+            record_dir=record_dir,
+            cli_source=cli_source,
+            invocation=invocation,
+        )
+
+        step("prepare", lambda: _prepare(ctx))
+        step("serve", lambda: _serve(ctx))
+        step("invite", lambda: _invite(ctx))
+        step("accept", lambda: _accept(ctx))
+        step("role", lambda: _role(ctx))
+        step("paging", lambda: _paging(ctx))
+        step("audit", lambda: _audit(ctx))
+        step("stop", lambda: _stop(ctx))
+    except Abort:
+        pass
+    finally:
+        if "stop" not in phases and ctx is not None:
+            stop_started = time.monotonic()
+            try:
+                detail, values = _stop(ctx)
+            except Exception as exc:
+                phases["stop"] = Phase(
+                    "stop", PHASE_TITLES["stop"], False, _short(exc), time.monotonic() - stop_started
+                )
+            else:
+                phases["stop"] = Phase(
+                    "stop", PHASE_TITLES["stop"], True, detail, time.monotonic() - stop_started
+                )
+                evidence["stop"] = values
+        if work_dir is not None:
+            work_dir.cleanup()
+
+    ordered = [phases[name] for name in PHASE_TITLES if name in phases]
+    all_ok = all(phase.ok for phase in ordered) and len(ordered) == len(PHASE_TITLES)
+    report = _render(ordered, evidence, ctx=ctx, work=work, started=started)
+    report_path = args.report.resolve()
+    report_path.parent.mkdir(parents=True, exist_ok=True)
+    report_path.write_text(report, encoding="utf-8")
+
+    summary = {
+        "ok": all_ok,
+        "report": str(report_path),
+        "phases": [
+            {
+                "name": phase.name,
+                "title": phase.title,
+                "ok": phase.ok,
+                "detail": phase.detail,
+                "duration_s": round(phase.duration_s, 3),
+            }
+            for phase in ordered
+        ],
+        "evidence": evidence,
+    }
+    if args.json:
+        print(json.dumps(summary, ensure_ascii=False, indent=2))
+    else:
+        print(f"报告：{report_path}")
+        for phase in ordered:
+            print(f"  {'PASS' if phase.ok else 'FAIL'} {phase.name}: {phase.detail}")
+        print(f"结果：{'通过' if all_ok else '失败'}（{sum(p.ok for p in ordered)}/{len(PHASE_TITLES)}）")
+    return 0 if all_ok else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

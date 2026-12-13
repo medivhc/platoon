@@ -79,8 +79,8 @@ python tools/check_trace.py              # 可追溯性：每个 [MVP] 功能点
 在当前分支上的预期结果（与本指南编写时一致）：
 
 ```text
-526 passed, 4 skipped                   # 不设置 PLATOON_PENDING
-526 passed, 4 skipped                   # PLATOON_PENDING=xfail
+529 passed, 4 skipped                   # 不设置 PLATOON_PENDING
+529 passed, 4 skipped                   # PLATOON_PENDING=xfail
 功能点 83 个，其中 MVP 49 个；已有测试覆盖的 MVP：49/49
 ```
 
@@ -546,6 +546,17 @@ python scripts/members_e2e.py --platoon .venv/bin/platoon
 `410`/`409`/`404` 状态映射）与复现命令；任意阶段失败时脚本退出 `1`，仍会落盘已完成/失败阶段。
 `--json` 输出机器可读摘要，适合 CI 或发布检查单引用。
 
+只想覆盖“邀请 → 接受 → 角色变更 → 分页筛选 → 审计查询”这条核心链路时，用更短的
+`scripts/members_flow_e2e.py`；它默认更新 [`docs/acceptance-latest.md`](../docs/acceptance-latest.md)：
+
+```bash
+python scripts/members_flow_e2e.py --source
+python scripts/members_flow_e2e.py --install
+python scripts/members_flow_e2e.py --platoon .venv/bin/platoon --json
+```
+
+脚本同样只走真实 CLI 与 HTTP，报告包含 8 个阶段、成功/越权审计对照与复现命令。
+
 #### 越权与稳定错误码
 
 越权命令以退出码 `2` 失败，stderr 是稳定的 `<code>: <reason>`，且不产生业务副作用：
@@ -936,7 +947,7 @@ python tools/check_trace.py      # 确认你引用的功能点 ID 真实存在
 ## 10. 当前能力边界
 
 下表是当前代码的真实状态（1.0.0 发布包 + Unreleased 增量）。完整测试全绿：
-**526 passed / 4 skipped**（不设置 `PLATOON_PENDING` 也全绿，没有 xfailed；跳过项为 Windows 专用脚本用例与 API 已存在的自检）。
+**529 passed / 4 skipped**（不设置 `PLATOON_PENDING` 也全绿，没有 xfailed；跳过项为 Windows 专用脚本用例与 API 已存在的自检）。
 
 ### 已实现
 

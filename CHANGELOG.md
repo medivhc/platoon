@@ -7,6 +7,11 @@
 
 ### 新增
 
+- 成员流端到端验收（P49 并行线）：新增 `scripts/members_flow_e2e.py`，以普通用户视角串起
+  “写组织 → 启动服务 → admin 邀请 → 浏览器接受页 `303` → owner 改角色 / admin 越权被拒 →
+  CLI/HTTP 分页筛选 → `member.role` 审计查询”，默认生成
+  [`docs/acceptance-latest.md`](docs/acceptance-latest.md)；新增
+  `tests/acceptance/test_members_flow_e2e.py` 守住脚本与报告内容。
 - CLI 子命令示例校验（P48）：14 个 CLI 子命令的 `--help` 示例统一改用仓库内真实文件
   （`examples/demo/*`、`examples/tutorial/*`），新增 `tools/check_cli_examples.py` 校验示例
   可解析、子命令匹配、引用路径存在，并接入 `scripts/check.sh` / `scripts/check.ps1` / CI；

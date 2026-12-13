@@ -6,6 +6,7 @@ import copy
 import json
 import threading
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -323,6 +324,23 @@ def test_audit_sidecar_is_visible_across_registries(tmp_path: Path) -> None:
     entries = first.audit_log(actor="alice", action="task.submit")
     assert [entry["target"] for entry in entries] == ["t1", "t2"]
     assert [entry["seq"] for entry in entries] == [1, 2]
+
+
+def test_unchanged_audit_sidecar_is_not_reread(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    store = tmp_path / "members.json"
+    registry = _registry(store=store)
+    calls = 0
+    original = registry._read_audit_file_locked
+
+    def counting(*args: Any, **kwargs: Any) -> Any:
+        nonlocal calls
+        calls += 1
+        return original(*args, **kwargs)
+
+    monkeypatch.setattr(registry, "_read_audit_file_locked", counting)
+    for index in range(10):
+        registry.record("bob", "task.submit", f"t{index}")
+    assert calls == 0
 
 
 def test_concurrent_audit_appends_keep_sequence(tmp_path: Path) -> None:

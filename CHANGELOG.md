@@ -19,6 +19,17 @@
   `tests/unit/test_compare_drive.py`，见
   [`docs/acceptance/p51-replay-stability.md`](docs/acceptance/p51-replay-stability.md)。
 
+### 改进
+
+- 性能基准刷新与审计路径修复（P54）：在 `p54-bench-refresh` 上基于 `8d5d695` 复跑全量基准，
+  并与 P41 的 `a5225ea` 基线交替对照。修复成员审计持久化在并发/长会话下的回归：读取路径
+  不再为每次权限检查获取文件锁并刷新 sidecar；未变化的 sidecar 跳过重复读取；审计 flush
+  从尾部收集未落盘条目并使用追加式文件描述符，避免 O(N²) 历史扫描。审计追加中位约
+  5.3k → 46.7k records/s（约 8.9×），`task-direct` 中位 -23.1%、`task-pm` -14.0%、
+  吞吐 +24.5%，50 路并发同轮 A/B 方向一致更快。未发现超过 10% 的真实回归，任务计数同步为
+  `542 passed, 4 skipped`。见 [`docs/benchmarks.md`](docs/benchmarks.md) 第 8 节与
+  [`docs/acceptance/p54-bench-refresh.md`](docs/acceptance/p54-bench-refresh.md)。
+
 ## [1.1.0] - 2026-12-13
 
 对外发布说明见 [v1.1.0 release notes](docs/release-notes/v1.1.0.md)。

@@ -18,7 +18,7 @@ import os
 import secrets
 import threading
 from collections.abc import Iterator, Mapping
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
@@ -253,6 +253,28 @@ class Invitation:
         )
 
 
+class _Fd:
+    """可重复关闭的文件描述符持有者。
+
+    用 ``__del__`` 而不是 ``weakref.finalize`` 兜底释放：后者会为每个
+    ``MemberRegistry`` 注册一个 finalizer，在快照发布等高频路径上制造可观测的
+    GC 停顿（基准里表现为每隔一个样本多出约 60µs）。``_Fd`` 只持有整数，
+    不构成引用环，引用计数归零即可关闭。
+    """
+
+    def __init__(self, fd: int) -> None:
+        self.fd: int | None = fd
+
+    def close(self) -> None:
+        fd, self.fd = self.fd, None
+        if fd is not None:
+            with suppress(OSError):
+                os.close(fd)
+
+    def __del__(self) -> None:
+        self.close()
+
+
 class MemberRegistry:
     """成员、邀请与审计的唯一状态；可选保存到 ``record_dir``。
 
@@ -285,6 +307,7 @@ class MemberRegistry:
         self._audit_fingerprint: tuple[int, int, int] | None = None
         self._audit_written_seq = 0
         self._audit_loaded = False
+        self._audit_fd: _Fd | None = None
         self._state_dirty = False
         self._fingerprint = self._current_fingerprint()
         if self._store is not None:
@@ -438,6 +461,7 @@ class MemberRegistry:
                 raise PlatoonError(ERR_INVALID_REQUEST, reason=f"since 不是合法时间：{since}") from exc
 
         with self._read():
+            self._refresh_audit_locked()
             entries = [copy.deepcopy(entry) for entry in self._audit]
         selected: list[dict[str, Any]] = []
         for entry in entries:
@@ -919,8 +943,10 @@ class MemberRegistry:
     # ---- 内部：锁与文件 -------------------------------------------------
     @contextmanager
     def _read(self) -> Iterator[None]:
-        with self._lock, self._file_lock():
-            self._refresh_locked()
+        # 读取只依赖内存状态与原子替换后的快照；文件锁留给写入路径。
+        # 这样高频权限检查不必为每次 ``require`` 打开/加锁锁文件。
+        with self._lock:
+            self._refresh_members_locked()
             yield
 
     @contextmanager
@@ -962,10 +988,13 @@ class MemberRegistry:
         return self._fingerprint_for(self._store)
 
     def _refresh_locked(self) -> None:
+        self._refresh_members_locked()
+        self._refresh_audit_locked()
+
+    def _refresh_members_locked(self) -> None:
         fingerprint = self._current_fingerprint()
         if fingerprint is not None and fingerprint != self._fingerprint:
             self._load_store_locked()
-        self._refresh_audit_locked()
 
     def _save_locked(self) -> None:
         if self._store is None:
@@ -1069,6 +1098,7 @@ class MemberRegistry:
                 self._audit_offset = 0
                 self._audit_fingerprint = None
                 self._audit_written_seq = 0
+                self._close_audit_fd_locked()
             self._audit_loaded = True
             return
         if initial and fingerprint[1] == 0:
@@ -1086,6 +1116,7 @@ class MemberRegistry:
             fingerprint[2] != previous_fingerprint[2] or fingerprint[1] < self._audit_offset
         )
         if initial or replaced:
+            self._close_audit_fd_locked()
             entries, offset = self._read_audit_file_locked(0, previous_seq=0)
             merged = {entry["seq"]: entry for entry in self._audit}
             merged.update({entry["seq"]: entry for entry in entries})
@@ -1100,6 +1131,11 @@ class MemberRegistry:
                 self._rewrite_audit_locked()
             else:
                 self._flush_audit_locked()
+        elif fingerprint == previous_fingerprint:
+            # 文件仍是上次写入后的状态：没有其它进程追加，直接复用内存审计，
+            # 避免每次任务动作都重新打开并读取 sidecar。
+            self._audit_loaded = True
+            return
         else:
             entries, offset = self._read_audit_file_locked(
                 self._audit_offset,
@@ -1118,26 +1154,53 @@ class MemberRegistry:
     def _refresh_audit_locked(self) -> None:
         self._load_audit_locked()
 
+    def _close_audit_fd_locked(self) -> None:
+        if self._audit_fd is not None:
+            self._audit_fd.close()
+            self._audit_fd = None
+
+    def _ensure_audit_fd_locked(self) -> _Fd:
+        holder = self._audit_fd
+        if holder is not None and holder.fd is not None:
+            return holder
+        path = self._audit_path
+        if path is None:
+            raise RuntimeError("审计路径未配置")
+        path.parent.mkdir(parents=True, exist_ok=True)
+        holder = _Fd(os.open(path, os.O_APPEND | os.O_CREAT | os.O_WRONLY, 0o644))
+        self._audit_fd = holder
+        return holder
+
     def _flush_audit_locked(self) -> None:
         if self._audit_path is None:
             return
-        pending = sorted(
-            (entry for entry in self._audit if entry["seq"] > self._audit_written_seq),
-            key=lambda entry: entry["seq"],
-        )
+        # ``_audit`` 始终按 seq 升序，``_audit_written_seq`` 单调递增；
+        # 从尾部取未落盘条目即可，避免每次追加都扫描整份历史审计。
+        pending: list[dict[str, Any]] = []
+        for entry in reversed(self._audit):
+            if entry["seq"] <= self._audit_written_seq:
+                break
+            pending.append(entry)
+        pending.reverse()
         if not pending:
             return
-        self._audit_path.parent.mkdir(parents=True, exist_ok=True)
-        with self._audit_path.open("a+b") as handle:
-            handle.seek(0, os.SEEK_END)
-            if handle.tell() > self._audit_offset:
-                # 崩溃可能留下半行；只回退到最后一个完整条目，避免污染后续 JSONL。
-                handle.truncate(self._audit_offset)
-            for entry in pending:
-                line = json.dumps(entry, ensure_ascii=False, default=str, sort_keys=True)
-                handle.write(line.encode("utf-8") + b"\n")
-            handle.flush()
-            stat = os.fstat(handle.fileno())
+        holder = self._ensure_audit_fd_locked()
+        fd = holder.fd
+        assert fd is not None
+        stat = os.fstat(fd)
+        if stat.st_size > self._audit_offset:
+            # 崩溃可能留下半行；只回退到最后一个完整条目，避免污染后续 JSONL。
+            os.ftruncate(fd, self._audit_offset)
+        elif stat.st_size < self._audit_offset:
+            self._audit_offset = stat.st_size
+        payload = b"".join(
+            json.dumps(entry, ensure_ascii=False, default=str, sort_keys=True).encode("utf-8") + b"\n"
+            for entry in pending
+        )
+        written = 0
+        while written < len(payload):
+            written += os.write(fd, payload[written:])
+        stat = os.fstat(fd)
         self._audit_offset = stat.st_size
         self._audit_fingerprint = (stat.st_mtime_ns, stat.st_size, stat.st_ino)
         self._audit_written_seq = pending[-1]["seq"]
@@ -1145,6 +1208,7 @@ class MemberRegistry:
     def _rewrite_audit_locked(self) -> None:
         if self._audit_path is None:
             return
+        self._close_audit_fd_locked()
         self._audit_path.parent.mkdir(parents=True, exist_ok=True)
         tmp = self._audit_path.with_name(f".{self._audit_path.name}.{os.getpid()}.tmp")
         try:

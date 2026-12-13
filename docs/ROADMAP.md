@@ -3,8 +3,8 @@
 本文件记录面向 GA 的后续工作。每个阶段先在分支写目标清单，实现完成后回填结果与验收证据，
 让“下一阶段做什么、做到什么程度算完成”保持可追溯。
 
-当前基线：`main` 已合并 P51 回放对比稳定性修复，版本定稿为 `1.1.0`，
-P52 稳定性扩展后全量测试 `541 passed, 4 skipped`。
+当前基线：`main` 已合并 P52 稳定性扩展，版本定稿为 `1.1.0`，
+P54 基准刷新后全量测试 `542 passed, 4 skipped`。
 
 ## P46 · GA 打磨（`p46-ga-polish`）
 
@@ -190,3 +190,28 @@ CLI、HTTP、持久化与文档之间的缝隙。
 - 全量测试：`541 passed, 4 skipped`（跳过项为 3 条 Windows/PowerShell 用例 +
   1 条 `platoon.api` 自检）。
 - 验收记录：[`docs/acceptance/p52-stability-iter.md`](acceptance/p52-stability-iter.md)。
+
+## P54 · 性能基准刷新（`p54-bench-refresh`）
+
+**目标**：在 P52 合入后的 `origin/main` 上复跑全量性能基准，与 P41 第 7 节逐项对比，
+修复超过 10% 的回归，并刷新基准文档与验收记录。
+
+### 目标清单
+
+- [x] 用 `a5225ea` 的独立 worktree 作为基线，基线与分支交替采样。
+- [x] 复跑 e2e 任务/启动、独立任务、CLI、安装、并发会话、workspace 与 spec/decision/pipeline
+      分层基准。
+- [x] 定位并修复审计持久化路径在并发/长会话下的 O(N²) 与重复读取回归。
+- [x] 更新 `docs/benchmarks.md` 第 8 节，补充与 P41 的逐项对比、回归筛查与修复证据。
+- [x] 同步 README、USER-GUIDE、CHANGELOG 的测试计数与 P54 记录。
+
+### 执行结果（2026-12-13）
+
+- 审计追加中位约 5.3k → 46.7k records/s（约 8.9×）；`task-direct` 中位 -23.1%、
+  `task-pm` -14.0%、`task-throughput` +24.5%；50 路并发同轮 A/B 方向一致更快。
+- 启动、CLI、安装与 workspace 的差异全部小于 10%；5 轮时出现的
+  `launch-workspace roles=1` p95 表观 +11.6% 在 9 轮 × 100 下回落到中位 -14.6%、
+  p95all -47.7%。
+- 全量测试：`542 passed, 4 skipped`（跳过项为 3 条 Windows/PowerShell 用例 +
+  1 条 `platoon.api` 自检）。
+- 验收记录：[`docs/acceptance/p54-bench-refresh.md`](acceptance/p54-bench-refresh.md)。

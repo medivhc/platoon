@@ -17,14 +17,23 @@
 
 ### 新增
 
+- 监控指标 API 与面板（P66）：新增 `Org.metrics()` 聚合任务状态、终态失败率、审批积压与
+  打回次数、角色状态、预算用量与监督状态；`GET /metrics` 默认返回 JSON，
+  `?format=prometheus` 直接输出 Prometheus 文本，`GET /dashboard` 提供每 30 秒自动刷新的
+  HTML 监控页。两者与其它接口共享 Bearer 鉴权，非法 `format` 返回 `400 invalid_request`。
+  `docs/OPS.md`、README 与用户指南同步说明内置指标和外部时序库的边界。
 - 发布后监控指标（P64）：新增 [`docs/OPS.md`](docs/OPS.md)，把 `/health`、`/approvals`、
   `/usage`、`/tasks/<id>`、成员审计、录制与 tracekit 事件整理成可采集的指标清单，给出
   审批积压、预算利用率、任务失败率、回放分叉与性能基线的初始告警线、采集脚本、仪表盘布局
-  和发布后 0–1h / 1–24h / 7d 检查清单。当前版本没有内置 `/metrics`，指标由外部采集器从现有
-  端点与文件换算，边界在第 8 节明确列出。
+  和发布后 0–1h / 1–24h / 7d 检查清单。P64 先把指标清单化，P66 已把同类指标接入内置
+  API/UI。
 
 ### 测试
 
+- 监控产品旅程（P66）：新增 1 条 HTTP 契约测试与 2 条真实安装后的产品旅程：完成任务后
+  `/metrics`、Prometheus 文本与 `/dashboard` 状态一致；审批积压出现、面板展示原因、接管
+  取消后指标归零并记录终态。全量测试同步为 `680 passed, 4 skipped`。见
+  [`docs/acceptance/p66-monitoring-journey.md`](docs/acceptance/p66-monitoring-journey.md)。
 - 审批 HTTP 回归加固（P64）：新增 7 条用例覆盖空审批列表、`/approvals` 与接管路径鉴权、
   空/非法 JSON、非对象请求体、缺失或非法 `decision`、非字符串 `continue` payload、取消后
   审批清空、终态重复接管、deliver 标量 payload 包装，以及 PUT / PATCH / DELETE / OPTIONS

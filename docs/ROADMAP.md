@@ -6,8 +6,9 @@
 当前基线：`main` 已正式发布 v1.2.0，并完成 P58 验收边界、P59 发布定稿与 P60 新用户走查；
 P61 完成发布后验收与基准刷新，P62 把热路径阈值断言接入默认测试，P63 完成发布清单与
 安装/升级/回滚脚本一致性核验，P64 补齐审批 HTTP 回归与发布后监控指标，P65 完成 API
-全流程产品视角验收并修复录制污染、回放误报与成员任务终态问题，全量测试
-`678 passed, 4 skipped`，MVP 功能点覆盖 `50/50`。
+全流程产品视角验收并修复录制污染、回放误报与成员任务终态问题，P66 把监控指标接入
+用户可见 API/UI 并补两条产品旅程，全量测试 `680 passed, 4 skipped`，MVP 功能点覆盖
+`50/50`。
 
 ## P46 · GA 打磨（`p46-ga-polish`）
 
@@ -529,3 +530,39 @@ CHANGELOG 记录。
   抛 `InternalError`、公开 Python API 示例缺少模型协议说明、`export_recording` 路径错误
   未包装、`load_recording` 返回普通 dict。
 - 验收记录：[`docs/acceptance/p65-acceptance.md`](acceptance/p65-acceptance.md)。
+
+## P66 · 监控指标产品化与产品旅程回归（`main-dev`）
+
+**主题**：P64 把发布后监控整理成文档，但指标仍要靠外部脚本从多个端点换算。本轮把任务、
+审批、角色、预算与监督状态聚合为稳定的 `Org.metrics()`，通过 `GET /metrics`（JSON /
+Prometheus）与 `GET /dashboard`（HTML）直接暴露给用户，并用两条真实安装后的产品旅程
+固定“健康运行监控”和“审批积压处置”行为。
+
+### 目标清单
+
+- [x] 新增 `Org.metrics()`：任务状态计数、终态与失败率、审批积压与打回、角色状态、预算用量、
+      监督状态；只返回计数与摘要，不泄露任务目标和交付物。
+- [x] 新增 `GET /metrics`：默认 JSON；`?format=prometheus` 输出 Prometheus 文本；非法
+      `format` 返回 `400 invalid_request`，与其它接口共享 Bearer 鉴权。
+- [x] 新增 `GET /dashboard`：浏览器可读的任务、审批、预算、角色与监督概览，30 秒自动刷新；
+      所有动态内容 HTML 转义。
+- [x] 补 1 条 HTTP 契约测试与 2 条产品旅程测试：完成任务后的指标/面板一致性，以及审批
+      积压出现、接管取消、指标归零的完整链路。
+- [x] 同步 `docs/OPS.md`、README、用户指南、CHANGELOG 与验收记录，明确内置指标与外部
+      Prometheus/时序库的边界。
+
+### 非目标
+
+- 不引入时序数据库、持久化指标历史或内置告警引擎；`/metrics` 是进程内当前快照。
+- 不支持把令牌放进 URL 或查询参数；浏览器访问 `/dashboard` 需要反向代理注入
+  `Authorization`，本地无令牌环境可直接打开。
+- 不改变任务状态机、审批语义或录制格式；不创建 tag、不直接修改 `main`。
+
+### 执行结果（2026-12-14）
+
+- API/UI：`GET /metrics`、`GET /metrics?format=prometheus`、`GET /dashboard` 均有真实
+      子进程端到端覆盖；`tests/cli/test_http_api.py` 由 `17 passed` 增至 `18 passed`。
+- 产品旅程：`tests/acceptance/test_user_journey_pack.py` 新增 2 条，均通过真实
+      `install.sh` 安装后的 `platoon serve` 执行。
+- 全量 pytest：`680 passed, 4 skipped`；ruff、format、mypy、可追溯性、文档计数与 CLI 示例全绿。
+- 验收记录：[`docs/acceptance/p66-monitoring-journey.md`](acceptance/p66-monitoring-journey.md)。

@@ -5,9 +5,10 @@
 > 状态：**1.2.0 正式发布**。当前分支 MVP 50 个功能点全部实现；CLI 提供校验、运行、录制、确定性回放与回放对比；
 > 发布包包含一键安装、安装后 smoke、单命令脚本、示例回放、版本一致性检查与干净环境安装验证，
 > 以及请求限流、崩溃自动恢复、滚动升级与回滚工具；多成员组织提供 owner/admin/member 权限矩阵、
-> token 邀请与浏览器接受页、成员分页筛选、移除/角色变更与可查询审计日志。
+> token 邀请与浏览器接受页、成员分页筛选、移除/角色变更与可查询审计日志；
+> HTTP 渠道提供 `/metrics`（JSON/Prometheus）与 `/dashboard` 发布后监控视图。
 
-> 仓库按 spec-driven TDD 推进，当前 `678 passed, 4 skipped`，MVP 功能点覆盖 `50/50`。
+> 仓库按 spec-driven TDD 推进，当前 `680 passed, 4 skipped`，MVP 功能点覆盖 `50/50`。
 
 **第一次使用按这个顺序走：**
 
@@ -230,10 +231,17 @@ curl -s -X POST localhost:8080/tasks \
   -d '{"goal":"交付登录功能","acceptance":"可以登录","to":"pm"}'
 curl -s -H "Authorization: Bearer secret" localhost:8080/tasks/t1
 curl -s -H "Authorization: Bearer secret" localhost:8080/usage
+curl -s -H "Authorization: Bearer secret" localhost:8080/metrics
+curl -s -H "Authorization: Bearer secret" "localhost:8080/metrics?format=prometheus"
 ```
+
+浏览器打开 `http://127.0.0.1:8080/dashboard` 可以看到任务状态、待审批、预算与角色概览
+（同样需要令牌；本地未设置令牌时直接可访问）。
 
 - `POST /tasks` 与 `POST /webhook` 等价：提交 `goal`、`acceptance`、`to`，返回 `202` 与任务快照。
 - `GET /tasks/<id>` 查询任务；`GET /usage[?agent=pm]` 返回预算与用量明细；`GET /health` 无需鉴权。
+- `GET /metrics` 返回版本、运行时长、任务状态计数、审批积压、角色状态、预算与监督状态；
+  加 `?format=prometheus` 直接输出 Prometheus 文本。`GET /dashboard` 是同一份数据的 HTML 视图。
 - 设置 `--token` 或 `PLATOON_API_TOKEN` 后，除 `/health` 外的接口要求
   `Authorization: Bearer <token>` 或 `X-Platoon-Token`。两者都不设置时本地不鉴权；
   不要写成 `--token "$PLATOON_API_TOKEN"` 而变量为空，那会启用空令牌鉴权并让请求返回 `401`。
@@ -451,6 +459,7 @@ python scripts/rolling_upgrade.py status --root /srv/platoon --json  # 升级/�
 - [P63 发布加固与守卫整合](docs/acceptance/p63-release-hardening.md)：P61 基线与 P62 阈值整合、阈值边界守卫与安装/升级/回滚脚本一致性核验
 - [P64 审批 HTTP 回归与发布后监控](docs/acceptance/p64-monitor-metrics.md)：审批接管错误语义回归、发布后监控指标文档与 3×5 基准刷新
 - [P65 API 全流程产品验收](docs/acceptance/p65-acceptance.md)：Python/HTTP API 全旅程走查，修复录制污染、回放误报、成员任务终态与审批子任务唤醒
+- [P66 监控指标产品化与产品旅程](docs/acceptance/p66-monitoring-journey.md)：`/metrics` JSON/Prometheus、`/dashboard` 面板与两条安装后产品旅程
 - [发布后监控指标](docs/OPS.md)：健康、审批积压、预算、任务失败与性能基线的采集方式、告警线与排查入口
 - [性能基准](docs/benchmarks.md)：启动/任务延迟、spec / 决策 / pipeline 分层基准与回归观察
 - [发布工程](docs/RELEASE.md)：版本校验、构建、一键安装、安装后 smoke 与一键验收

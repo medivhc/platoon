@@ -105,6 +105,23 @@ def _request(
         return exc.code, body
 
 
+def _request_text(
+    url: str,
+    *,
+    method: str = "GET",
+    token: str | None = TOKEN,
+) -> tuple[int, str, dict[str, str]]:
+    headers = {}
+    if token is not None:
+        headers["Authorization"] = f"Bearer {token}"
+    request = Request(url, method=method, headers=headers)
+    try:
+        with urlopen(request, timeout=10) as response:
+            return response.status, response.read().decode("utf-8"), dict(response.headers)
+    except HTTPError as exc:
+        return exc.code, exc.read().decode("utf-8"), dict(exc.headers)
+
+
 def _serve(tmp_path: Path, spec_text: str, script_text: str):
     spec = tmp_path / "org.yaml"
     script = tmp_path / "script.yaml"
@@ -434,6 +451,64 @@ def test_F_COMM_004_empty_approvals_page_is_explicit(server: str):
     status, page = _request(f"{server}/approvals")
     assert status == 200
     assert page == {"org": "http-demo", "total": 0, "approvals": []}
+
+
+@pytest.mark.feature("F-COMM-004")
+def test_F_COMM_004_metrics_dashboard_and_prometheus_are_user_visible(server: str):
+    status, error = _request(f"{server}/metrics", token=None)
+    assert status == 401
+    assert error["error"] == "unauthorized"
+
+    status, metrics = _request(f"{server}/metrics")
+    assert status == 200
+    assert metrics["ok"] is True
+    assert metrics["up"] == 1
+    assert metrics["org"] == "http-demo"
+    assert metrics["version"]
+    assert metrics["uptime_seconds"] >= 0
+    assert metrics["tasks"] == {
+        "total": 0,
+        "non_terminal": 0,
+        "by_state": {},
+        "terminal": {"cancelled": 0, "failed": 0, "succeeded": 0},
+        "failure_ratio": 0.0,
+    }
+    assert metrics["approvals"] == {"pending": 0, "rejections": 0, "task_ids": []}
+    assert metrics["agents"] == {"total": 1, "by_state": {"standby": 1}}
+    assert metrics["budget"]["limit"] == 1000
+    assert metrics["supervisor"]["state"] == "normal"
+
+    status, text, headers = _request_text(f"{server}/metrics?format=prometheus")
+    assert status == 200
+    assert headers["Content-Type"].startswith("text/plain")
+    assert "platoon_up 1" in text
+    assert 'platoon_info{org="http-demo"' in text
+    assert "platoon_agents_total 1" in text
+    assert 'platoon_agents_state{state="standby"} 1' in text
+    assert "platoon_supervisor_awaiting_human 0" in text
+
+    status, page, headers = _request_text(f"{server}/dashboard")
+    assert status == 200
+    assert headers["Content-Type"].startswith("text/html")
+    assert "发布后监控" in page
+    assert "http-demo" in page
+    assert "任务状态" in page
+    assert "还没有任务" in page
+    assert "当前没有等待人工审批的任务" in page
+
+    status, error = _request(f"{server}/metrics?format=jsonx")
+    assert status == 400
+    assert error["error"] == "invalid_request"
+
+    status, error, headers = _request(
+        f"{server}/metrics",
+        method="POST",
+        payload={},
+        include_headers=True,
+    )
+    assert status == 405
+    assert error["error"] == "method_not_allowed"
+    assert headers["Allow"] == "GET"
 
 
 @pytest.mark.feature("F-COMM-004")

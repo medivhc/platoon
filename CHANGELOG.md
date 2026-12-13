@@ -79,6 +79,12 @@
 
 ### 修复
 
+- P36 健壮性收尾（P43）：复验 issue #49 / #50 / #51 后补齐剩余边界。`serve` 创建服务时
+  任何异常都会先停止已启动的组织且不打印 traceback；极端但有限的 `--ttl`（如 `1e18`）
+  在 argparse 阶段被拒绝，`--since` 改为 ISO 8601 参数校验，不再落到 HTTP 的
+  `invalid_request`；`replay` / `compare` / `--export` / `--record-dir` 的目录与上级路径
+  错误提示改为指向对应文件类型。新增 `tests/cli/test_p43_p36_regressions.py` 15 条回归。
+  见 [`docs/acceptance/p43-p36-robustness.md`](docs/acceptance/p43-p36-robustness.md)。
 - 安装器 pip 引导加固（P35）：`install.sh` 不再让 `python -m venv` 依赖 `ensurepip`，
   改用 `--without-pip` 创建 venv 后由新增的 `scripts/bootstrap_pip.sh` 引导 pip：
   优先 `uv pip install --python <venv-python> pip`，失败时回退 `get-pip.py`。

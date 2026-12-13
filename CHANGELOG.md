@@ -7,6 +7,15 @@
 
 ### 新增
 
+- 成员管理完整闭环（P45）：HTTP 渠道新增邀请接受页 `GET /invitations/<token>` 与
+  `POST /invitations/<token>/accept`，浏览器可查看组织/角色/有效期并接受邀请，过期、已接受、
+  已撤销分别返回 `410` / `409` / `409` 与下一步建议；`invite` / `invitations` 返回
+  `accept_path`，页面响应 `no-store`，服务日志自动脱敏 token。角色变更写入可查询的
+  `member.role` 审计（成功含 `from` / `to`，越权含 `requested_role`，最后 owner 保护为
+  `rejected`）。`members` 与 `GET /members` 支持按角色/关键字筛选和 `limit` / `offset` 分页，
+  返回 `items` / `total` / `next_offset`；CLI 新增 `--role` / `--query` / `--limit` / `--offset`。
+  新增 `tests/cli/test_p45_members_ux.py` 与成员/邀请单元回归，见
+  [`docs/acceptance/p45-members-ux.md`](docs/acceptance/p45-members-ux.md)。
 - CLI 退出码与 stderr 契约（P42）：新增 `tests/cli/test_cli_exit_contract.py`，按 14 个子命令
   覆盖 `--help`、缺参、非法枚举/数值、契约错误、本地 IO 错误与等待超时，固定退出码
   `0/1/2/3` 和 `<code>: <reason>` 加 `提示：...` 的 stderr 格式；所有失败路径都断言不打印

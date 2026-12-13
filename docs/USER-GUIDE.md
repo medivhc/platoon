@@ -79,8 +79,8 @@ python tools/check_trace.py              # 可追溯性：每个 [MVP] 功能点
 在当前分支上的预期结果（与本指南编写时一致）：
 
 ```text
-496 passed, 4 skipped                   # 不设置 PLATOON_PENDING
-496 passed, 4 skipped                   # PLATOON_PENDING=xfail
+520 passed, 4 skipped                   # 不设置 PLATOON_PENDING
+520 passed, 4 skipped                   # PLATOON_PENDING=xfail
 功能点 83 个，其中 MVP 49 个；已有测试覆盖的 MVP：49/49
 ```
 
@@ -233,7 +233,8 @@ finally:
 | `export_recording(path)` | 可用 | 在调度线程上取一致视图并导出 JSON 录制 |
 | `tasks_snapshot()` | 额外 | 返回全部任务快照，CLI 的 `tasks` 命令使用 |
 
-多成员组织额外提供：`members(actor=None)`、`member(name, actor=None)`、`whoami(actor=None)`、
+多成员组织额外提供：`members(actor=None)`、`members_page(actor=None, role=None, query=None, limit=None, offset=0)`、
+`member(name, actor=None)`、`whoami(actor=None)`、`invitation(token)`、
 `invite_member(name, role, actor=None, ttl_seconds=None)`、`accept_invitation(token, actor=None)`、
 `revoke_invitation(token, actor=None)`、`remove_member(name, actor=None)`、
 `set_member_role(name, role, actor=None)`、`invitations(actor=None, status=None)`、
@@ -428,6 +429,31 @@ $ platoon members org.yaml --record-dir recordings --json
 }
 ```
 
+需要筛选或分页时，`members` 返回统一的分页信封；不带筛选/分页参数时保持上面的成员映射，
+兼容既有脚本：
+
+```bash
+$ platoon members org.yaml --role member --limit 2 --offset 0 --json
+{
+  "items": [
+    {"name": "carol", "role": "member", "...": "..."},
+    {"name": "dave", "role": "member", "...": "..."}
+  ],
+  "total": 5,
+  "limit": 2,
+  "offset": 0,
+  "next_offset": 2
+}
+
+$ platoon members org.yaml --query ali --json
+{"items": [{"name": "alice", "...": "..."}], "total": 1,
+ "limit": null, "offset": 0, "next_offset": null}
+```
+
+`--role owner|admin|member` 按角色筛选，`--query <text>` 同时匹配成员名与 `display_name`（不区分大小写），
+`--limit` / `--offset` 控制分页；`next_offset` 为 `null` 表示已到末页。HTTP 渠道对应
+`GET /members?role=&query=&limit=&offset=`。
+
 成员与邀请持久化在 `<record-dir>/members.json` 快照，审计追加到
 `<record-dir>/members.audit.jsonl`；下一次命令会重新加载。
 
@@ -447,7 +473,8 @@ $ platoon invite org.yaml dave --role member --ttl 3600 --as bob \
   "expires_at": "2026-12-13T09:01:00+00:00",
   "status": "pending",
   "accepted_at": null,
-  "revoked_by": null
+  "revoked_by": null,
+  "accept_path": "/invitations/inv_sG13d63R5oKwkwfRM6SRlwIa"
 }
 
 $ platoon invitations org.yaml --status pending --record-dir recordings --json
@@ -471,6 +498,36 @@ $ platoon revoke org.yaml inv_... --as bob --record-dir recordings --json
 
 admin 可以邀请/移除非 owner、撤销邀请，但不能修改角色或邀请 owner；member 对成员管理只能查看名册。
 任何操作都不能移除或降级最后一个 owner。
+
+#### 邀请接受页（HTTP）
+
+`invite` 返回的 `accept_path` 可以直接拼到运行中的 HTTP 服务地址上，用浏览器完成“查看邀请 → 接受”：
+
+```bash
+$ platoon serve org.yaml --record-dir recordings --port 8080
+listening on http://127.0.0.1:8080（组织：demo）
+
+# 浏览器打开（token 本身就是凭证，接受页无需 Bearer 令牌）
+http://127.0.0.1:8080/invitations/inv_sG13d63R5oKwkwfRM6SRlwIa
+
+# 也可以直接用 curl；Accept: application/json 返回机器可读结果
+$ curl -H 'Accept: application/json' \
+    http://127.0.0.1:8080/invitations/inv_sG13d63R5oKwkwfRM6SRlwIa
+{"token": "inv_...", "name": "dave", "role": "member", "status": "pending", ...}
+
+$ curl -X POST -H 'Accept: application/json' \
+    http://127.0.0.1:8080/invitations/inv_sG13d63R5oKwkwfRM6SRlwIa/accept
+{"name": "dave", "role": "member", "joined_at": "...", "invited_by": "bob"}
+```
+
+接受页支持四种状态：`pending` 显示“接受邀请”按钮；`accepted` / `expired` / `revoked` 显示原因和下一步建议。
+表单提交成功返回 `303` 跳回接受页（浏览器看到“已接受”）；JSON 客户端直接返回成员对象。过期邀请
+`POST` 返回 `410 invitation_expired`，已接受/已撤销返回 `409 invitation_not_pending`，未知 token 返回
+`404 invitation_not_found`。页面响应带 `Cache-Control: no-store`，服务日志会把 URL 中的 token 脱敏为
+`/invitations/<redacted>`。
+
+> 邀请 token 等同于一次加入凭证：只通过可信渠道发送，不要贴到公开 issue 或聊天群。需要撤销时运行
+> `platoon revoke org.yaml <token> --as <owner|admin>`，接受页会立即显示“已撤销”。
 
 #### 越权与稳定错误码
 
@@ -517,12 +574,29 @@ $ platoon audit org.yaml --as bob --action member.invite --outcome denied \
 过滤器：`--action` / `--actor` / `--target` / `--outcome ok|denied|rejected` / `--since <ISO>` /
 `--limit N`（返回最近 N 条）。只有 owner / admin 能读审计，member 读取会得到 `permission_denied`。
 
+角色变更单独查询：`--action member.role`。成功条目带 `detail.from` / `detail.to`；越权尝试是
+`denied`，并记录 `detail.requested_role`；最后 owner 保护触发的是 `rejected`，同样记录尝试的
+`from` / `to`，因此“谁在什么时候试图把谁改成什么角色”都能追溯：
+
+```bash
+$ platoon audit org.yaml --as alice --action member.role --json
+[
+  {"actor": "alice", "action": "member.role", "target": "dave", "outcome": "ok",
+   "detail": {"from": "member", "to": "admin"}},
+  {"actor": "bob", "action": "member.role", "target": "carol", "outcome": "denied",
+   "detail": {"role": "admin", "owner": null, "requested_role": "owner"}},
+  {"actor": "alice", "action": "member.role", "target": "alice", "outcome": "rejected",
+   "detail": {"from": "owner", "to": "member"}}
+]
+```
+
 #### 交互式 shell 与 Python API
 
 `platoon run org.yaml --as alice` 以指定成员进入 shell；shell 支持 `whoami`、`members`、`member`、
 `invite`、`invitations`、`accept`、`revoke`、`remove`、`role`、`permissions`、`audit` 与
-`su <member>`。Python API 对应 6.2 中的 `members()` / `invite_member()` /
-`accept_invitation()` / `set_member_role()` / `audit_log()` / `permission_matrix()` 等。
+`su <member>`。Python API 对应 6.2 中的 `members()` / `members_page()` / `invitation()` /
+`invite_member()` / `accept_invitation()` / `set_member_role()` / `audit_log()` /
+`permission_matrix()` 等。
 
 功能点为 F-MEMBER-001 ～ F-MEMBER-005，CLI 旅程与验收证据见
 [`acceptance/w81-org-roles.md`](acceptance/w81-org-roles.md)、
@@ -586,8 +660,8 @@ invalid_org_spec: 无法读取组织声明：[Errno 2] No such file or directory
 | `last_owner` | 移除或降级唯一 owner | 先把其他成员提升为 owner |
 | `invitation_not_found` | token 不存在 | 用 `platoon invitations` 查看有效 token |
 | `invitation_exists` | 同一成员已有待接受邀请 | 查看 `--status pending`，或先 `revoke` |
-| `invitation_not_pending` | 邀请已接受/撤销/过期 | 需要时重新 `platoon invite` |
-| `invitation_expired` | 超过 `--ttl` | 重新 `platoon invite` 生成新 token |
+| `invitation_not_pending` | 邀请已接受/撤销/过期 | 接受页会显示原因；需要时重新 `platoon invite` |
+| `invitation_expired` | 超过 `--ttl` | 接受页显示“已过期”；重新 `platoon invite` 生成新 token |
 | `invalid_membership` | `record_dir/members.json` 或 `members.audit.jsonl` 损坏/字段非法 | 检查对应文件，必要时按组织声明重建 |
 
 **HTTP 渠道与本地错误**
@@ -770,10 +844,16 @@ PLATOON_API_TOKEN=secret platoon serve org.yaml --script turns.yaml --port 8080
 | `GET /tasks/<id>` | 查询任务；未知任务返回 `404 unknown_task` |
 | `GET /usage[?agent=pm]` | 预算与用量明细；未知角色返回 `400 unknown_agent` |
 | `GET /budget[?agent=pm]` | `/usage` 的兼容别名 |
+| `GET /members[?role=&query=&limit=&offset=]` | 成员名册分页与筛选；返回 `items` / `total` / `limit` / `offset` / `next_offset` |
+| `GET /invitations/<token>` | 邀请接受页；浏览器得到 HTML，`Accept: application/json` 得到 JSON；无需 Bearer 令牌 |
+| `POST /invitations/<token>/accept` | 接受邀请；HTML 表单返回 `303`，JSON 客户端返回成员对象 |
 
-鉴权在有令牌时启用：`Authorization: Bearer <token>` 或 `X-Platoon-Token: <token>`。错误统一返回
+鉴权在有令牌时启用：`Authorization: Bearer <token>` 或 `X-Platoon-Token: <token>`。邀请接受页只认
+URL 里的 token，不需要额外的 Bearer 令牌；`/members` 与任务接口一样需要令牌。错误统一返回
 `{"error": "<code>", "reason": "..."}`；请求体非法为 `400 invalid_request`，令牌缺失或错误为
 `401 unauthorized`，超过组织 `rate_limit` 为 `429 rate_limited`，未知路由为 `404 not_found`。
+邀请接受页额外使用 `410 invitation_expired`（已过期）、`409 invitation_not_pending`（已接受/已撤销）
+与 `404 invitation_not_found`（token 不存在）。
 服务默认只监听 `127.0.0.1`；要暴露到网络时请显式设置 `--host` 并配置令牌。
 
 ### 8.3 共享知识（已实现）
@@ -839,7 +919,7 @@ python tools/check_trace.py      # 确认你引用的功能点 ID 真实存在
 ## 10. 当前能力边界
 
 下表是当前代码的真实状态（1.0.0 发布包 + Unreleased 增量）。完整测试全绿：
-**496 passed / 4 skipped**（不设置 `PLATOON_PENDING` 也全绿，没有 xfailed；跳过项为 Windows 专用脚本用例与 API 已存在的自检）。
+**520 passed / 4 skipped**（不设置 `PLATOON_PENDING` 也全绿，没有 xfailed；跳过项为 Windows 专用脚本用例与 API 已存在的自检）。
 
 ### 已实现
 
@@ -874,8 +954,9 @@ python tools/check_trace.py      # 确认你引用的功能点 ID 真实存在
   健康检查、失败自动回滚与手动回滚
 - agent 生命周期：`standby` ↔ `active`，暂停 `suspended`，停止后 `exited`
 - 多成员组织：`members` 声明、owner/admin/member 权限矩阵、`inv_...` token 邀请/接受/撤销、
-  成员移除与角色变更、最后 owner 保护、按成员记录任务发起者，以及持久化审计日志
-  （`record_dir/members.json` 快照 + `members.audit.jsonl` 追加日志，重启与并发命令安全）
+  浏览器邀请接受页、成员列表分页与筛选、成员移除与角色变更、最后 owner 保护、按成员记录任务
+  发起者，以及持久化审计日志（`record_dir/members.json` 快照 + `members.audit.jsonl` 追加日志，
+  重启与并发命令安全；角色变更可按 `member.role` 查询）
 - CLI：`platoon validate`、`platoon run`、`platoon replay`、`platoon compare`、`platoon serve`、
   成员命令 `members` / `invitations` / `invite` / `accept` / `revoke` / `remove` / `role` / `audit` /
   `permissions`、交互式 shell、`--submit` / `--wait` / `--export` / `--json`，以及稳定退出码和 `Ctrl-C` 优雅收尾

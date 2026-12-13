@@ -5,9 +5,9 @@
 > 状态：**1.0.0 已发布**。当前分支 MVP 49 个功能点全部实现；CLI 提供校验、运行、录制、确定性回放与回放对比；
 > 发布包包含一键安装、安装后 smoke、单命令脚本、示例回放、版本一致性检查与干净环境安装验证，
 > 以及请求限流、崩溃自动恢复、滚动升级与回滚工具；多成员组织提供 owner/admin/member 权限矩阵、
-> token 邀请、成员移除/角色变更与可查询审计日志。
+> token 邀请与浏览器接受页、成员分页筛选、移除/角色变更与可查询审计日志。
 
-> 仓库按 spec-driven TDD 推进，当前 `496 passed, 4 skipped`，MVP 功能点覆盖 `49/49`。
+> 仓库按 spec-driven TDD 推进，当前 `520 passed, 4 skipped`，MVP 功能点覆盖 `49/49`。
 
 **第一次使用按这个顺序走：**
 
@@ -238,21 +238,23 @@ curl -s -H "Authorization: Bearer secret" localhost:8080/usage
 carol 是 member，可以直接跑下面的命令：
 
 ```bash
-# 名册与权限矩阵
+# 名册、筛选与权限矩阵
 platoon members examples/demo/team-org.yaml --record-dir recordings --json
+platoon members examples/demo/team-org.yaml --role admin --limit 20 --offset 0 --json
 platoon permissions examples/demo/team-org.yaml --json
 
-# 邀请 → 接受 → 改角色 → 审计
+# 邀请 → 接受页 → 改角色 → 审计
 platoon invite examples/demo/team-org.yaml dave --role member --as alice \
   --record-dir recordings --json
-platoon accept examples/demo/team-org.yaml inv_xxx --record-dir recordings --json
+platoon serve examples/demo/team-org.yaml --record-dir recordings --port 8080
+# 打开返回的 accept_path：http://127.0.0.1:8080/invitations/inv_xxx
 platoon role examples/demo/team-org.yaml dave admin --as alice \
   --record-dir recordings --json
-platoon audit examples/demo/team-org.yaml --as alice --limit 20 --json
+platoon audit examples/demo/team-org.yaml --as alice --action member.role --json
 ```
 
 邀请 token 本身就是接受凭证；`--ttl` 控制有效期。成员状态保存在
-`<record-dir>/members.json`，权限矩阵和审计查询见
+`<record-dir>/members.json`，权限矩阵、接受页、分页筛选与审计查询见
 [用户指南 6.4 组织角色与权限](docs/USER-GUIDE.md#64-组织角色与权限成员--邀请--审计)。
 任何操作都不能移除或降级最后一个 owner。
 
@@ -294,7 +296,7 @@ platoon permissions examples/demo/team-org.yaml --json
 | `replay` | 确定性回放录制 | `RECORDING`、`--task`、`--json` |
 | `compare` | 对比配置变更对同一录制的影响 | `--org`、`--script`、`--json` |
 | `serve` | 启动 HTTP / webhook 渠道 | `--host`、`--port`、`--token`、`--export` |
-| `members` | 列出组织成员 | `--as`、`--record-dir` |
+| `members` | 列出组织成员（支持筛选与分页） | `--role`、`--query`、`--limit`、`--offset`、`--as` |
 | `invitations` | 列出邀请 | `--status pending\|accepted\|revoked\|expired` |
 | `invite` | 邀请成员 | `NAME`、`--role`、`--ttl`、`--as` |
 | `accept` | 接受邀请 | `TOKEN`、`--record-dir` |

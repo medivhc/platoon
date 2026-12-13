@@ -12,6 +12,8 @@ import pytest
 from platoon.errors import (
     ERR_INVALID_MEMBERSHIP,
     ERR_INVALID_ORG_SPEC,
+    ERR_INVALID_REQUEST,
+    ERR_INVALID_ROLE,
     ERR_INVITATION_EXISTS,
     ERR_INVITATION_EXPIRED,
     ERR_INVITATION_NOT_FOUND,
@@ -67,6 +69,52 @@ def test_explicit_seed_and_permission_matrix() -> None:
     assert ACTION_READ_AUDIT not in matrix["roles"]["member"]
     assert ACTION_LIST_INVITATIONS in matrix["roles"]["admin"]
     assert matrix["own_only"] == [ACTION_CANCEL_TASK]
+
+
+def test_members_page_filters_and_paginates() -> None:
+    registry = _registry()
+    page = registry.members_page(actor="alice", role="member", limit=2, offset=0)
+    assert page["total"] == 1
+    assert [item["name"] for item in page["items"]] == ["carol"]
+    assert page["next_offset"] is None
+
+    all_members = registry.members_page(actor="alice", limit=2, offset=1)
+    assert all_members["total"] == 3
+    assert [item["name"] for item in all_members["items"]] == ["bob", "carol"]
+    assert all_members["next_offset"] is None
+
+    by_query = registry.members_page(actor="alice", query="ALI")
+    assert [item["name"] for item in by_query["items"]] == ["alice"]
+
+    _code(lambda: registry.members_page(actor="alice", role="root"), ERR_INVALID_REQUEST)
+    _code(lambda: registry.members_page(actor="alice", limit=0), ERR_INVALID_REQUEST)
+    _code(lambda: registry.members_page(actor="alice", offset=-1), ERR_INVALID_REQUEST)
+
+
+def test_invitation_lookup_reports_effective_status_and_accept_path() -> None:
+    now = ["2026-01-01T00:00:00+00:00"]
+
+    def clock() -> str:
+        return now[0]
+
+    registry = _registry(now=clock)
+    invitation = registry.invite("dave", actor="bob", ttl_seconds=10)
+    pending = registry.invitation(invitation["token"])
+    assert pending["status"] == "pending"
+    assert pending["accept_path"] == f"/invitations/{invitation['token']}"
+
+    now[0] = "2026-01-01T00:00:11+00:00"
+    expired = registry.invitation(invitation["token"])
+    assert expired["status"] == "expired"
+    _code(lambda: registry.invitation("inv_missing"), ERR_INVITATION_NOT_FOUND)
+
+
+def test_invalid_role_is_rejected_and_audited() -> None:
+    registry = _registry()
+    _code(lambda: registry.set_role("carol", "root", actor="alice"), ERR_INVALID_ROLE)
+    rejected = registry.audit_log(actor="alice", action=ACTION_SET_MEMBER_ROLE, outcome="rejected")
+    assert rejected[-1]["target"] == "carol"
+    assert rejected[-1]["detail"] == {"requested_role": "root", "from": "member"}
 
 
 def test_member_cannot_invite_and_denial_is_audited() -> None:

@@ -11,8 +11,10 @@ HTTP 层另外补充 ``invalid_request``、``unauthorized`` 与 ``not_found``。
 from __future__ import annotations
 
 import hmac
+import html
 import json
 import logging
+import re
 import threading
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -22,7 +24,16 @@ from urllib.parse import parse_qs, unquote, urlsplit
 from . import __version__
 from .errors import (
     ERR_INVALID_REQUEST,
+    ERR_INVALID_ROLE,
+    ERR_INVITATION_EXISTS,
+    ERR_INVITATION_EXPIRED,
+    ERR_INVITATION_NOT_FOUND,
+    ERR_INVITATION_NOT_PENDING,
+    ERR_LAST_OWNER,
+    ERR_MEMBER_EXISTS,
+    ERR_MEMBER_NOT_FOUND,
     ERR_NOT_FOUND,
+    ERR_PERMISSION_DENIED,
     ERR_RATE_LIMITED,
     ERR_UNAUTHORIZED,
     ERR_UNKNOWN_AGENT,
@@ -126,6 +137,10 @@ class _ApiHandler(BaseHTTPRequestHandler):
         if path == "/health":
             self._health()
             return
+        if path.startswith("/invitations/"):
+            # 邀请 token 本身就是凭证；接受页无需 Bearer 令牌。
+            self._invitation_page(unquote(path.removeprefix("/invitations/")), parsed.query)
+            return
         if not self._authorized():
             self._error(HTTPStatus.UNAUTHORIZED, ERR_UNAUTHORIZED, "缺少或无效的访问令牌")
             return
@@ -135,13 +150,21 @@ class _ApiHandler(BaseHTTPRequestHandler):
         if path == "/budget":
             self._usage(parsed.query)
             return
+        if path == "/members":
+            self._members(parsed.query)
+            return
         if path.startswith("/tasks/"):
             self._task(path.removeprefix("/tasks/"))
             return
         self._error(HTTPStatus.NOT_FOUND, ERR_NOT_FOUND, f"未知路由：{path}")
 
     def do_POST(self) -> None:
-        path = _normalize_path(urlsplit(self.path).path)
+        parsed = urlsplit(self.path)
+        path = _normalize_path(parsed.path)
+        if path.startswith("/invitations/") and path.endswith("/accept"):
+            token = path[len("/invitations/") : -len("/accept")].strip("/")
+            self._accept_invitation(unquote(token), parsed.query)
+            return
         if not self._authorized():
             self._error(HTTPStatus.UNAUTHORIZED, ERR_UNAUTHORIZED, "缺少或无效的访问令牌")
             return
@@ -185,6 +208,107 @@ class _ApiHandler(BaseHTTPRequestHandler):
             self._platoon_error(exc)
             return
         self._send_json(HTTPStatus.OK, snapshot)
+
+    def _members(self, query: str) -> None:
+        params = parse_qs(query)
+        role = params.get("role", [None])[0]
+        text = params.get("query", [None])[0]
+        limit, error = _query_int(params, "limit", minimum=1)
+        if error is not None:
+            self._error(HTTPStatus.BAD_REQUEST, ERR_INVALID_REQUEST, error)
+            return
+        offset, error = _query_int(params, "offset", minimum=0, default=0)
+        if error is not None:
+            self._error(HTTPStatus.BAD_REQUEST, ERR_INVALID_REQUEST, error)
+            return
+        try:
+            detail = self.org.members_page(
+                actor=None,
+                role=role,
+                query=text,
+                limit=limit,
+                offset=offset or 0,
+            )
+        except PlatoonError as exc:
+            self._platoon_error(exc)
+            return
+        self._send_json(HTTPStatus.OK, {"org": self.org.spec.name, **detail})
+
+    def _invitation_page(self, token: str, query: str) -> None:
+        wants_json = self._wants_json(query)
+        try:
+            invitation = self.org.invitation(token)
+        except PlatoonError as exc:
+            if wants_json:
+                self._platoon_error(exc)
+            else:
+                self._send_html(
+                    _status_for_code(exc.code),
+                    _render_message_page(
+                        title="邀请不可用",
+                        heading="邀请不可用",
+                        message=exc.reason or str(exc),
+                        hint="请向组织 owner/admin 索取新的邀请链接。",
+                    ),
+                )
+            return
+        if wants_json:
+            self._send_json(HTTPStatus.OK, invitation)
+            return
+        self._send_html(HTTPStatus.OK, _render_invitation_page(invitation, org=self.org.spec.name))
+
+    def _accept_invitation(self, token: str, query: str = "") -> None:
+        wants_json = self._wants_json(query)
+        actor: str | None = None
+        raw_length = self.headers.get("Content-Length")
+        try:
+            length = int(raw_length) if raw_length is not None else 0
+        except ValueError:
+            self._error(HTTPStatus.BAD_REQUEST, ERR_INVALID_REQUEST, "Content-Length 非法")
+            return
+        if length < 0 or length > _MAX_BODY_BYTES:
+            self._error(HTTPStatus.BAD_REQUEST, ERR_INVALID_REQUEST, "请求体超过 1 MiB")
+            return
+        if length > 0:
+            content_type = (self.headers.get("Content-Type") or "").split(";")[0].strip().lower()
+            raw = self.rfile.read(length)
+            if content_type == "application/json":
+                try:
+                    payload = json.loads(raw)
+                except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+                    self._error(HTTPStatus.BAD_REQUEST, ERR_INVALID_REQUEST, f"请求体不是合法 JSON：{exc}")
+                    return
+                if not isinstance(payload, dict):
+                    self._error(HTTPStatus.BAD_REQUEST, ERR_INVALID_REQUEST, "请求体必须是 JSON 对象")
+                    return
+                candidate = payload.get("actor")
+                if candidate is not None and not isinstance(candidate, str):
+                    self._error(HTTPStatus.BAD_REQUEST, ERR_INVALID_REQUEST, "actor 必须是字符串")
+                    return
+                actor = candidate
+            elif content_type == "application/x-www-form-urlencoded":
+                fields = parse_qs(raw.decode("utf-8", "replace"))
+                actor = fields.get("actor", [None])[0]
+        try:
+            member = self.org.accept_invitation(token, actor=actor or None)
+        except PlatoonError as exc:
+            if wants_json:
+                self._platoon_error(exc)
+            else:
+                self._send_html(
+                    _status_for_code(exc.code),
+                    _render_message_page(
+                        title="无法接受邀请",
+                        heading="无法接受邀请",
+                        message=exc.reason or str(exc),
+                        hint="如果邀请已过期或被撤销，请联系组织 owner/admin 重新生成邀请。",
+                    ),
+                )
+            return
+        if wants_json:
+            self._send_json(HTTPStatus.OK, member)
+            return
+        self._send_redirect(f"/invitations/{token}")
 
     def _submit(self, payload: dict[str, Any]) -> None:
         goal = payload.get("goal")
@@ -257,18 +381,167 @@ class _ApiHandler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
+    def _send_html(self, status: HTTPStatus, body: str) -> None:
+        payload = body.encode("utf-8")
+        self.send_response(int(status))
+        self.send_header("Content-Type", "text/html; charset=utf-8")
+        self.send_header("Content-Length", str(len(payload)))
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("Referrer-Policy", "no-referrer")
+        self.send_header(
+            "Content-Security-Policy",
+            "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; base-uri 'none'",
+        )
+        self.end_headers()
+        self.wfile.write(payload)
+
+    def _send_redirect(self, location: str) -> None:
+        self.send_response(HTTPStatus.SEE_OTHER)
+        self.send_header("Location", location)
+        self.send_header("Content-Length", "0")
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+
+    def _wants_json(self, query: str = "") -> bool:
+        if query and parse_qs(query).get("format", [""])[0].lower() == "json":
+            return True
+        return "application/json" in (self.headers.get("Accept") or "").lower()
+
     def log_message(self, format: str, *args: Any) -> None:
-        LOGGER.info("%s - %s", self.address_string(), format % args)
+        # 邀请 token 是凭证，日志里只保留路径形状，避免把 token 写进日志。
+        message = re.sub(r"/invitations/[^/\s]+", "/invitations/<redacted>", format % args)
+        LOGGER.info("%s - %s", self.address_string(), message)
 
 
 _STATUS_BY_CODE = {
     ERR_INVALID_REQUEST: HTTPStatus.BAD_REQUEST,
+    ERR_INVALID_ROLE: HTTPStatus.BAD_REQUEST,
     ERR_UNAUTHORIZED: HTTPStatus.UNAUTHORIZED,
+    ERR_PERMISSION_DENIED: HTTPStatus.FORBIDDEN,
     ERR_NOT_FOUND: HTTPStatus.NOT_FOUND,
+    ERR_MEMBER_NOT_FOUND: HTTPStatus.NOT_FOUND,
+    ERR_INVITATION_NOT_FOUND: HTTPStatus.NOT_FOUND,
     ERR_UNKNOWN_AGENT: HTTPStatus.BAD_REQUEST,
     ERR_UNKNOWN_TASK: HTTPStatus.NOT_FOUND,
     ERR_RATE_LIMITED: HTTPStatus.TOO_MANY_REQUESTS,
+    ERR_MEMBER_EXISTS: HTTPStatus.CONFLICT,
+    ERR_INVITATION_EXISTS: HTTPStatus.CONFLICT,
+    ERR_INVITATION_NOT_PENDING: HTTPStatus.CONFLICT,
+    ERR_LAST_OWNER: HTTPStatus.CONFLICT,
+    ERR_INVITATION_EXPIRED: HTTPStatus.GONE,
 }
+
+_INVITATION_STATUS_TEXT = {
+    "pending": ("待接受", "邀请有效；接受后即可加入组织。"),
+    "accepted": ("已接受", "该邀请已经使用；如果你已经是成员，可以直接使用组织。"),
+    "expired": ("已过期", "邀请已超过有效期；请联系邀请人重新生成。"),
+    "revoked": ("已撤销", "邀请已被组织管理员撤销；如需加入，请联系邀请人重新生成。"),
+}
+
+
+def _status_for_code(code: str) -> HTTPStatus:
+    return _STATUS_BY_CODE.get(code, HTTPStatus.BAD_REQUEST)
+
+
+def _query_int(
+    params: dict[str, list[str]],
+    name: str,
+    *,
+    minimum: int,
+    default: int | None = None,
+) -> tuple[int | None, str | None]:
+    raw = params.get(name, [None])[0]
+    if raw is None:
+        return default, None
+    try:
+        value = int(raw)
+    except ValueError:
+        return None, f"{name} 必须是整数"
+    if value < minimum:
+        if minimum == 1:
+            return None, f"{name} 必须是正整数"
+        return None, f"{name} 必须是非负整数"
+    return value, None
+
+
+def _render_page(*, title: str, body: str) -> str:
+    return f"""<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{html.escape(title)} · Platoon</title>
+<style>
+:root {{ color-scheme: light dark; }}
+body {{ margin: 0; min-height: 100vh; display: grid; place-items: center;
+  font-family: system-ui, -apple-system, "Segoe UI", sans-serif; background: #f5f6f8; color: #1f2933; }}
+.card {{ width: min(92vw, 34rem); margin: 2rem; padding: 2rem; border-radius: 1rem;
+  background: #fff; box-shadow: 0 12px 40px rgb(15 23 42 / 12%); }}
+.eyebrow {{ margin: 0 0 .5rem; color: #52606d; font-size: .8rem;
+  letter-spacing: .08em; text-transform: uppercase; }}
+h1 {{ margin: 0 0 .75rem; font-size: 1.6rem; }}
+.status {{ display: inline-block; margin: 0 0 1.25rem; padding: .35rem .7rem; border-radius: 999px;
+  background: #e4e7eb; font-size: .85rem; font-weight: 600; }}
+.status.pending {{ background: #e0f2fe; color: #075985; }}
+.status.accepted {{ background: #dcfce7; color: #166534; }}
+.status.expired {{ background: #fef3c7; color: #92400e; }}
+.status.revoked {{ background: #fee2e2; color: #991b1b; }}
+dl {{ display: grid; grid-template-columns: 6rem 1fr; gap: .55rem 1rem; margin: 0 0 1.5rem; }}
+dt {{ color: #52606d; }}
+dd {{ margin: 0; word-break: break-word; }}
+button {{ width: 100%; padding: .8rem 1rem; border: 0; border-radius: .6rem;
+  background: #0f62fe; color: #fff; font-size: 1rem; font-weight: 600; cursor: pointer; }}
+button:hover {{ background: #0043ce; }}
+.hint {{ margin: 1rem 0 0; color: #52606d; font-size: .9rem; line-height: 1.5; }}
+</style>
+</head>
+<body><main class="card">{body}</main></body>
+</html>
+"""
+
+
+def _render_invitation_page(invitation: dict[str, Any], *, org: str) -> str:
+    token = str(invitation["token"])
+    status = str(invitation["status"])
+    status_text, status_hint = _INVITATION_STATUS_TEXT.get(status, (status, ""))
+    rows = [
+        ("组织", org),
+        ("成员", invitation.get("name")),
+        ("角色", invitation.get("role")),
+        ("邀请人", invitation.get("invited_by")),
+        ("创建时间", invitation.get("created_at")),
+        ("过期时间", invitation.get("expires_at") or "永不过期"),
+    ]
+    if invitation.get("accepted_at"):
+        rows.append(("接受时间", invitation["accepted_at"]))
+    if invitation.get("revoked_by"):
+        rows.append(("撤销人", invitation["revoked_by"]))
+    details = "".join(
+        f"<dt>{html.escape(label)}</dt><dd>{html.escape(str(value))}</dd>" for label, value in rows
+    )
+    if status == "pending":
+        action = (
+            f'<form method="post" action="/invitations/{html.escape(token, quote=True)}/accept">'
+            '<button type="submit">接受邀请</button></form>'
+        )
+    else:
+        action = ""
+    body = (
+        '<p class="eyebrow">Platoon 组织邀请</p>'
+        f"<h1>{html.escape(str(invitation.get('name')))}</h1>"
+        f'<p class="status {html.escape(status, quote=True)}">{html.escape(status_text)}</p>'
+        f"<dl>{details}</dl>{action}"
+        f'<p class="hint">{html.escape(status_hint)}</p>'
+    )
+    return _render_page(title=f"邀请 · {invitation.get('name')}", body=body)
+
+
+def _render_message_page(*, title: str, heading: str, message: str, hint: str = "") -> str:
+    body = f'<p class="eyebrow">Platoon</p><h1>{html.escape(heading)}</h1><p>{html.escape(message)}</p>' + (
+        f'<p class="hint">{html.escape(hint)}</p>' if hint else ""
+    )
+    return _render_page(title=title, body=body)
 
 
 def _normalize_path(path: str) -> str:

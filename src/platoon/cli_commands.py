@@ -1,0 +1,252 @@
+"""CLI 子命令实现（除需要保留在 ``cli.py`` 的可打桩 ``run`` 外）。"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+from pathlib import Path
+from typing import TYPE_CHECKING, Any
+
+from .cli_common import (
+    EXIT_LOCAL_ERROR,
+    EXIT_OK,
+    ScriptedFileModel,
+    _emit,
+    _export_if_requested,
+    _load_scripts,
+    _print_error,
+)
+
+if TYPE_CHECKING:
+    from .org import Org
+
+
+def _cmd_validate(args: argparse.Namespace) -> int:
+    from .spec import load_spec
+
+    spec = load_spec(args.spec)
+    summary = {
+        "org": spec.name,
+        "roles": list(spec.roles),
+        "members": list(spec.members),
+        "knowledge": list(spec.knowledge),
+        "workspace": str(spec.workspace.repo) if spec.workspace is not None else None,
+    }
+    _emit(summary, as_json=args.json)
+    return EXIT_OK
+
+
+def _cmd_serve(args: argparse.Namespace) -> int:
+    from .api import launch
+    from .httpapi import create_server
+
+    scripts = _load_scripts(args.script) if args.script is not None else {}
+    model = ScriptedFileModel(scripts)
+    args.record_dir.mkdir(parents=True, exist_ok=True)
+    org = launch(args.spec, model=model, llm=None, record_dir=args.record_dir)
+    try:
+        server = create_server(org, host=args.host, port=args.port, token=args.token)
+    except Exception as exc:
+        # 绑定失败（含解析器/平台抛出的非 OSError 异常）时组织已经启动，
+        # 必须在这里收尾，避免后台线程泄漏；异常详情转成一行可操作提示。
+        org.stop()
+        _print_error("cli_error", f"无法启动 HTTP 服务：{exc}")
+        return EXIT_LOCAL_ERROR
+    info = {"event": "listening", "url": server.url, "org": org.spec.name}
+    if args.json:
+        print(json.dumps(info, ensure_ascii=False))
+    else:
+        print(f"listening on {server.url}（组织：{org.spec.name}）", file=sys.stderr)
+    sys.stdout.flush()
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        pass
+    finally:
+        server.stop()
+        try:
+            _export_if_requested(org, args)
+        finally:
+            org.stop()
+    return EXIT_OK
+
+
+def _membership_registry(spec_path: Path, record_dir: Path):
+    from .membership import MemberRegistry
+    from .spec import load_spec
+
+    spec = load_spec(spec_path)
+    seed = {
+        name: {"role": member.role, "display_name": member.display_name}
+        for name, member in spec.members.items()
+    }
+    return spec, MemberRegistry(seed, store=Path(record_dir) / "members.json")
+
+
+def _cmd_members(args: argparse.Namespace) -> int:
+    _, registry = _membership_registry(args.spec, args.record_dir)
+    if any(value is not None for value in (args.role, args.query, args.limit, args.offset)):
+        page = registry.members_page(
+            actor=args.actor,
+            role=args.role,
+            query=args.query,
+            limit=args.limit,
+            offset=args.offset or 0,
+        )
+        _emit(page, args.json)
+    else:
+        _emit(registry.members(actor=args.actor), args.json)
+    return 0
+
+
+def _cmd_invitations(args: argparse.Namespace) -> int:
+    _, registry = _membership_registry(args.spec, args.record_dir)
+    _emit(registry.list_invitations(actor=args.actor, status=args.status), args.json)
+    return 0
+
+
+def _cmd_invite(args: argparse.Namespace) -> int:
+    _, registry = _membership_registry(args.spec, args.record_dir)
+    invitation = registry.invite(
+        args.name,
+        args.role,
+        actor=args.actor,
+        ttl_seconds=args.ttl,
+    )
+    _emit(invitation, args.json)
+    return 0
+
+
+def _cmd_accept(args: argparse.Namespace) -> int:
+    _, registry = _membership_registry(args.spec, args.record_dir)
+    _emit(registry.accept_invitation(args.token, actor=args.actor), args.json)
+    return 0
+
+
+def _cmd_revoke(args: argparse.Namespace) -> int:
+    _, registry = _membership_registry(args.spec, args.record_dir)
+    _emit(registry.revoke_invitation(args.token, actor=args.actor), args.json)
+    return 0
+
+
+def _cmd_remove(args: argparse.Namespace) -> int:
+    _, registry = _membership_registry(args.spec, args.record_dir)
+    _emit(registry.remove(args.name, actor=args.actor), args.json)
+    return 0
+
+
+def _cmd_role(args: argparse.Namespace) -> int:
+    _, registry = _membership_registry(args.spec, args.record_dir)
+    _emit(registry.set_role(args.name, args.role, actor=args.actor), args.json)
+    return 0
+
+
+def _cmd_audit(args: argparse.Namespace) -> int:
+    _, registry = _membership_registry(args.spec, args.record_dir)
+    entries = registry.audit_log(
+        actor=args.actor,
+        action=args.action_filter,
+        actor_filter=args.actor_filter,
+        target=args.target,
+        outcome=args.outcome,
+        since=args.since,
+        limit=args.limit,
+    )
+    _emit(entries, args.json)
+    return 0
+
+
+def _cmd_permissions(args: argparse.Namespace) -> int:
+    _, registry = _membership_registry(args.spec, args.record_dir)
+    _emit(registry.permission_matrix(actor=args.actor), args.json)
+    return 0
+
+
+class _ReplayGuard:
+    """回放不应触碰真实模型；一旦被调用就说明回放路径出了问题。"""
+
+    def next_turn(self, role: str, observation: Any) -> Any:
+        raise AssertionError(f"回放不应调用模型：{role}")
+
+
+def _cmd_replay(args: argparse.Namespace) -> int:
+    from .api import load_recording
+    from .api import replay as replay_recording
+
+    try:
+        recorded = load_recording(args.recording)
+    except OSError as exc:
+        _print_error(
+            "cli_error",
+            str(exc),
+            hint=(
+                "路径指向目录或文件不可读；回放需要录制文件，例如 "
+                "`platoon replay recordings/run.json`，或先用 `platoon run --export <path>` 生成。"
+            ),
+        )
+        return EXIT_LOCAL_ERROR
+    org: Org | None = None
+    try:
+        org = replay_recording(args.recording, model=_ReplayGuard())
+        tasks = org.tasks_snapshot()
+        selected = {task_id: org.task(task_id) for task_id in args.task_ids} if args.task_ids else tasks
+        _emit(
+            {
+                "recording": str(args.recording),
+                "org": org.spec.name,
+                "verified": True,
+                "model_calls": len(recorded["model_calls"]),
+                "message_count": len(recorded["messages"]),
+                "task_event_count": len(recorded["task_events"]),
+                "human_action_count": len(recorded["human_actions"]),
+                "tasks": selected,
+            },
+            args.json,
+        )
+        return EXIT_OK
+    finally:
+        if org is not None:
+            org.stop()
+
+
+def _cmd_compare(args: argparse.Namespace) -> int:
+    from .api import compare
+
+    model = ScriptedFileModel(_load_scripts(args.script)) if args.script is not None else None
+    try:
+        result = {
+            "recording": str(args.recording),
+            **compare(args.recording, spec=args.spec, model=model),
+        }
+    except OSError as exc:
+        _print_error(
+            "cli_error",
+            str(exc),
+            hint=(
+                "路径指向目录或文件不可读；对比需要录制文件，例如 "
+                "`platoon compare recordings/run.json`，或先用 `platoon run --export <path>` 生成。"
+            ),
+        )
+        return EXIT_LOCAL_ERROR
+    if args.json:
+        print(json.dumps(result, ensure_ascii=False, indent=2))
+    else:
+        _print_comparison(result)
+    return EXIT_OK
+
+
+def _print_comparison(result: dict[str, Any]) -> None:
+    print(f"组织：{result['org']}")
+    if not result["changed"]:
+        print("对比结果：无差异")
+        return
+    print(f"对比结果：有差异（{len(result['differences'])} 项）")
+    for item in result["differences"]:
+        kind = item["kind"]
+        if kind == "task":
+            print(f"任务 {item['task']}.{item['field']}：{item['baseline']!r} -> {item['candidate']!r}")
+        elif kind == "budget":
+            print(f"预算 {item['agent']}.{item['field']}：{item['baseline']!r} -> {item['candidate']!r}")
+        else:
+            print(f"模型调用 {item['role']}：{item['baseline']!r} -> {item['candidate']!r}")

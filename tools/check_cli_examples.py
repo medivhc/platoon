@@ -1,4 +1,4 @@
-"""校验每个 CLI 子命令的 ``--help`` 示例：可解析、参数合法、引用真实文件。
+"""校验 CLI ``--help`` 示例（顶层与每个子命令）：可解析、参数合法、引用真实文件。
 
 用法：
     python tools/check_cli_examples.py
@@ -46,6 +46,35 @@ def examples(root: Path = ROOT) -> dict[str, list[str]]:
     return result
 
 
+def top_level_examples(root: Path = ROOT) -> list[str]:
+    """返回 ``platoon --help`` 末尾的示例命令行。"""
+    parser, _ = _parsers(root)
+    lines: list[str] = []
+    in_examples = False
+    for raw in (parser.epilog or "").splitlines():
+        line = raw.strip()
+        if line == "示例：":
+            in_examples = True
+            continue
+        if in_examples and line.startswith("退出码："):
+            break
+        if in_examples and line:
+            lines.append(line)
+    return lines
+
+
+def _check_top_level_line(line: str, sub: Any, root: Path) -> list[str]:
+    try:
+        tokens = shlex.split(line)
+    except ValueError as exc:
+        return [f"顶层示例无法拆分（{exc}）：{line}"]
+    if not tokens or tokens[0] != "platoon":
+        return [f"顶层示例必须以 platoon 开头：{line}"]
+    if len(tokens) < 2 or tokens[1] not in sub.choices:
+        return [f"顶层示例引用了未知子命令：{line}"]
+    return _check_line(tokens[1], line, sub.choices[tokens[1]], root)
+
+
 def _check_line(command: str, line: str, parser: Any, root: Path) -> list[str]:
     problems: list[str] = []
     try:
@@ -73,6 +102,11 @@ def problems(root: Path = ROOT) -> list[str]:
     """返回全部示例问题；空列表表示通过。"""
     _, sub = _parsers(root)
     result: list[str] = []
+    top_level = top_level_examples(root)
+    if not top_level:
+        result.append("顶层帮助: 缺少示例")
+    for line in top_level:
+        result.extend(_check_top_level_line(line, sub, root))
     for command, lines in examples(root).items():
         if not lines:
             result.append(f"{command}: 缺少 --help 示例")
@@ -83,12 +117,13 @@ def problems(root: Path = ROOT) -> list[str]:
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="检查 CLI 子命令帮助示例是否可解析、路径是否存在")
+    parser = argparse.ArgumentParser(description="检查 CLI 帮助示例是否可解析、路径是否存在")
     parser.add_argument("--root", type=Path, default=ROOT, help="仓库根目录")
     args = parser.parse_args(argv)
 
     issues = problems(args.root)
     all_examples = examples(args.root)
+    top_level = top_level_examples(args.root)
     if issues:
         print("CLI 示例检查失败：")
         for issue in issues:
@@ -96,7 +131,9 @@ def main(argv: list[str] | None = None) -> int:
         return 1
 
     total = sum(len(lines) for lines in all_examples.values())
-    print(f"CLI 示例检查通过：{len(all_examples)} 个子命令，{total} 条示例")
+    print(
+        f"CLI 示例检查通过：{len(all_examples)} 个子命令，{total} 条子命令示例，{len(top_level)} 条顶层示例"
+    )
     return 0
 
 

@@ -71,6 +71,16 @@ def test_help_examples_are_parseable_and_reference_existing_files() -> None:
     assert check_cli_examples.problems(REPO) == []
 
 
+def test_top_level_help_examples_are_parseable_and_reference_existing_files() -> None:
+    examples = check_cli_examples.top_level_examples(REPO)
+    _, sub = check_cli_examples._parsers(REPO)
+
+    assert examples
+    assert all(line.startswith("platoon ") for line in examples)
+    assert all(check_cli_examples._check_top_level_line(line, sub, REPO) == [] for line in examples)
+    assert any("examples/demo/org.yaml" in line for line in examples)
+
+
 def test_run_example_executes_end_to_end(tmp_path: Path) -> None:
     mapping = {
         "examples/demo/org.yaml": str(REPO / "examples/demo/org.yaml"),
@@ -96,6 +106,10 @@ def test_run_example_executes_end_to_end(tmp_path: Path) -> None:
 
 
 def test_readonly_examples_execute(tmp_path: Path) -> None:
+    validate_demo = _run(_cmd("validate"), cwd=REPO)
+    assert validate_demo.returncode == 0, validate_demo.stderr
+    assert "demo" in validate_demo.stdout
+
     validate = _run(_cmd("validate", index=1), cwd=REPO)
     assert validate.returncode == 0, validate.stderr
     assert '"org": "hello"' in validate.stdout
@@ -104,9 +118,17 @@ def test_readonly_examples_execute(tmp_path: Path) -> None:
     assert replay.returncode == 0, replay.stderr
     assert '"verified": true' in replay.stdout
 
+    replay_task = _run(_cmd("replay", index=1), cwd=REPO)
+    assert replay_task.returncode == 0, replay_task.stderr
+    assert "t1" in replay_task.stdout
+
     compare = _run(_cmd("compare"), cwd=REPO)
     assert compare.returncode == 0, compare.stderr
     assert '"changed": false' in compare.stdout
+
+    compare_org = _run(_cmd("compare", index=1), cwd=REPO)
+    assert compare_org.returncode == 0, compare_org.stderr
+    assert '"changed": false' in compare_org.stdout
 
     permissions = _run(
         _cmd("permissions", extra=("--record-dir", str(tmp_path / "recordings"))),
@@ -128,12 +150,40 @@ def test_member_examples_execute_in_sequence(tmp_path: Path) -> None:
     assert members.returncode == 0, members.stderr
     assert '"alice"' in members.stdout
 
+    members_plain = _run(
+        _cmd("members", mapping=mapping, extra=("--record-dir", str(record_dir))),
+        cwd=tmp_path,
+    )
+    assert members_plain.returncode == 0, members_plain.stderr
+    assert "name: alice" in members_plain.stdout
+
+    members_admin = _run(
+        _cmd("members", index=1, mapping=mapping, extra=("--record-dir", str(record_dir))),
+        cwd=tmp_path,
+    )
+    assert members_admin.returncode == 0, members_admin.stderr
+    assert '"bob"' in members_admin.stdout
+
     invite = _run(
         _cmd("invite", mapping=mapping, extra=("--record-dir", str(record_dir), "--json")),
         cwd=tmp_path,
     )
     assert invite.returncode == 0, invite.stderr
     token = json.loads(invite.stdout)["token"]
+
+    invitations = _run(
+        _cmd("invitations", mapping=mapping, extra=("--record-dir", str(record_dir))),
+        cwd=tmp_path,
+    )
+    assert invitations.returncode == 0, invitations.stderr
+    assert "dave" in invitations.stdout
+
+    invitations_json = _run(
+        _cmd("invitations", index=1, mapping=mapping, extra=("--record-dir", str(record_dir))),
+        cwd=tmp_path,
+    )
+    assert invitations_json.returncode == 0, invitations_json.stderr
+    assert "dave" in invitations_json.stdout
 
     accept = _run(
         _cmd(
@@ -162,6 +212,13 @@ def test_member_examples_execute_in_sequence(tmp_path: Path) -> None:
     )
     assert audit.returncode == 0, audit.stderr
     assert "member.role" in audit.stdout
+
+    audit_filtered = _run(
+        _cmd("audit", index=1, mapping=mapping, extra=("--record-dir", str(record_dir), "--json")),
+        cwd=tmp_path,
+    )
+    assert audit_filtered.returncode == 0, audit_filtered.stderr
+    assert "member.role" in audit_filtered.stdout
 
     second = _run(
         _cmd(

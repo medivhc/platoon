@@ -115,6 +115,7 @@ def takeover(
     decision: str,
     payload: Any = None,
     *,
+    actor: str | None = None,
     token: str | None = None,
     timeout: float = DEFAULT_TIMEOUT,
 ) -> dict[str, Any]:
@@ -122,6 +123,8 @@ def takeover(
     body: dict[str, Any] = {"decision": decision}
     if payload is not None:
         body["payload"] = payload
+    if actor is not None:
+        body["actor"] = actor
     snapshot = _request(
         base_url,
         f"/approvals/{quote(task_id, safe='')}/takeover",

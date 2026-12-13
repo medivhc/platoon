@@ -32,6 +32,13 @@ roles:
     reports_to: pm
     budget: 10000
     model: scripted
+members:
+  alice:
+    role: owner
+  bob:
+    role: admin
+  carol:
+    role: member
 supervision:
   max_rejections: 1
 """
@@ -346,6 +353,43 @@ def test_F_CLI_011_takeover_on_terminal_task_reports_already_ended(approval_serv
     assert repeated.returncode == 2
     assert "task_already_ended" in repeated.stderr
     assert "已结束" in repeated.stderr
+
+
+@pytest.mark.feature("F-CLI-011")
+def test_F_CLI_011_takeover_can_act_as_a_named_member(approval_server: str, tmp_path: Path):
+    _submit_and_wait_for_approval(approval_server)
+
+    result = _run(
+        ["takeover", "t2", "cancel", "--as", "bob", "--url", approval_server, "--token", TOKEN],
+        cwd=tmp_path,
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert "已接管 t2（cancel）：cancelled" in result.stdout
+
+
+@pytest.mark.feature("F-CLI-011")
+def test_F_CLI_011_takeover_reports_invalid_member_identity(approval_server: str, tmp_path: Path):
+    _submit_and_wait_for_approval(approval_server)
+
+    unknown = _run(
+        ["takeover", "t2", "cancel", "--as", "nobody", "--url", approval_server, "--token", TOKEN],
+        cwd=tmp_path,
+    )
+    assert unknown.returncode == 2
+    assert "member_not_found" in unknown.stderr
+    assert "Traceback" not in unknown.stderr
+
+    denied = _run(
+        ["takeover", "t2", "cancel", "--as", "carol", "--url", approval_server, "--token", TOKEN],
+        cwd=tmp_path,
+    )
+    assert denied.returncode == 2
+    assert "permission_denied" in denied.stderr
+
+    status, page = _request(f"{approval_server}/approvals")
+    assert status == 200
+    assert page["total"] == 1
 
 
 @pytest.mark.feature("F-CLI-011")

@@ -10,7 +10,7 @@ P61 完成发布后验收与基准刷新，P62 把热路径阈值断言接入默
 P64-par-docs 完成新用户上手路径与文档一致性复走，P65-par-ux 补齐顶层远程审批入口与
 用户文档检查，P65-par-board 刷新 Windows/Android 平台验收看板并补平台 smoke 契约边界，
 P69 复跑 API 套件关键路径基准并用同负载 A/B 筛查回归，
-全量测试 `734 passed, 4 skipped`，MVP 功能点覆盖 `51/51`。
+全量测试 `757 passed, 4 skipped`，MVP 功能点覆盖 `51/51`。
 
 ## P46 · GA 打磨（`p46-ga-polish`）
 
@@ -707,3 +707,39 @@ p50 / p95，并筛查相对上轮超过 10% 的回归。测量窗口受到其它
 - 全量测试：`734 passed, 4 skipped`（宿主机内存压力下单进程全量运行被中断，按目录分块复跑）；
   `tests/bench` 40 passed，`tests/acceptance` 36 passed / 3 skipped。
 - 验收记录：[`docs/acceptance/p69-perf-bench.md`](acceptance/p69-perf-bench.md)。
+
+## P70 · 指标告警与成员身份接管（`p70-alerts-ux`）
+
+**主题**：在 P64 监控指标与面板之上补齐可被运维直接消费的固定阈值告警，并让 HTTP 与
+远程 CLI 的人工接管可以声明具体成员身份；同时修复 P69 测试支撑合并遗留的导入问题，
+发布 v1.2.1。
+
+### 目标清单
+
+- [x] 新增 F-COMM-006：审批积压、预算利用率与终态任务失败率的固定阈值告警。
+- [x] `GET /metrics`、Prometheus 文本与 `/dashboard` 共用同一份告警判定。
+- [x] `docs/OPS.md` 记录阈值、语义、排查入口与外部持续时长边界。
+- [x] HTTP 接管接受可选 `actor`，按成员校验权限并写入审计。
+- [x] `platoon takeover ... --as <member>` 支持指定成员身份。
+- [x] 修复 P69 测试支撑合并后的导入与子进程参数错误。
+- [x] 版本提升到 v1.2.1，补齐 CHANGELOG、发布说明、README 与验收记录。
+- [x] 验收报告写入 [`docs/acceptance/p70-alerts-ux.md`](acceptance/p70-alerts-ux.md)。
+
+### 非目标
+
+- 不引入时序数据库、告警引擎、抑制或通知渠道；持续时长由外部 Prometheus 负责。
+- 不改变任务状态机、录制格式、既有错误码语义或成员权限矩阵。
+- 不验证真实 LLM、外部网络、工作区工具链或 Windows 整机。
+- 不创建 tag，不直接修改 `main`。
+
+### 执行结果（2026-12-14）
+
+- 新增 5 条告警单元测试、2 条告警 e2e、3 条 HTTP 成员身份用例与 2 条远程 CLI `--as` 用例；
+  全量测试 `757 passed, 4 skipped`。
+- 告警阈值：审批积压 1/5，预算利用率 90%/100%，失败率 20%/50%，失败率终态样本少于
+  5 个时只展示比例不升级。
+- 成员身份：HTTP `actor` 与 CLI `--as` 共用服务端权限校验与审计；省略时继续使用默认
+  owner，旧客户端兼容。
+- 版本与文档：`1.2.1`，新增 [`docs/release-notes/v1.2.1.md`](release-notes/v1.2.1.md)，
+  README、用户指南、OPS、CHANGELOG、路线图与验收记录同步。
+- 验收记录：[`docs/acceptance/p70-alerts-ux.md`](acceptance/p70-alerts-ux.md)。

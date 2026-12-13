@@ -1,14 +1,25 @@
-# Platoon 发布检查清单（v1.2 与后续候选）
+# Platoon 发布检查清单（v1.2.1 与后续候选）
 
-> 最近复验：2026-12-13，分支 `p63-release-hardening`（`origin/main@b5fb7a6`，P61/P62 合入后）
-> 验收环境：Linux x86_64；Python 3.12.16；pytest 9.2.0；ruff 0.17.7；mypy 2.4.1
-> 结论：**通过**。发布清单的安装/升级/回滚命令与 `install.sh` / `install.ps1` /
-> `rolling_upgrade.py` 的实际参数一致；P61 基准与 P62 守卫完成整合回归，新增 5 条边界用例；
-> 全量测试 `632 passed, 4 skipped`。完整证据见
-> [`docs/acceptance/p63-release-hardening.md`](acceptance/p63-release-hardening.md)。
+> 最近复验：2026-12-14，分支 `p70-alerts-ux`（基于 `origin/main@e59a77f`）
+> 验收环境：Linux x86_64；Python 3.13.5；pytest 9.2.0
+> 结论：**通过**。v1.2.1 版本一致性、指标告警、成员身份接管、文档计数与 CLI 示例
+> 全部通过；全量测试 `757 passed, 4 skipped`。完整证据见
+> [`docs/acceptance/p70-alerts-ux.md`](acceptance/p70-alerts-ux.md)。
 >
-> 历史记录：P59（`598 passed`）、W-82（`340 passed`）、W-80（`319 passed`）、W-80 初版（`268 passed`）、P25、P18、P15 与 p12 的数字
-> 保留为历史快照，不再代表当前 main；最新数字以本节 P63 与第 0 节为准。
+> 历史记录：P63（`632 passed`）、P59（`598 passed`）、W-82（`340 passed`）、W-80（`319 passed`）、W-80 初版（`268 passed`）、P25、P18、P15 与 p12 的数字
+> 保留为历史快照，不再代表当前 main；最新数字以本节 P70 与第 0 节为准。
+
+## P70 v1.2.1 复验（2026-12-14）
+
+| # | 检查项 | 命令 / 位置 | 实际结果 | 结论 |
+| --- | --- | --- | --- | --- |
+| P70.1 | 版本一致性 | `python tools/check_version.py` | `version: 1.2.1`，三处一致 | 通过 |
+| P70.2 | 指标告警 | `pytest tests/unit/test_alerts.py tests/e2e/test_monitoring.py` | 阈值、升级、样本不足与摘要边界通过 | 通过 |
+| P70.3 | HTTP 告警与面板 | `pytest tests/cli/test_http_api.py` | JSON `alerts`、Prometheus 指标与告警区块通过 | 通过 |
+| P70.4 | 成员身份接管 | `pytest tests/cli/test_http_api.py tests/cli/test_cli_remote_approval.py` | `actor` / `--as`、越权与审计通过 | 通过 |
+| P70.5 | 文档计数 | `python tools/check_docs.py --verify-count` | `757 passed / 4 skipped` | 通过 |
+| P70.6 | CLI 示例 | `python tools/check_cli_examples.py` | 17 个子命令、32 条子命令示例、8 条顶层示例 | 通过 |
+| P70.7 | 全量测试 | `PYTHONPATH=src python -m pytest -q` | `757 passed, 4 skipped` | 通过 |
 
 ## P63 发布加固复验（2026-12-13）
 

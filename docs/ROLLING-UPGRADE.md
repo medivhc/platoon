@@ -11,8 +11,8 @@
   node-a/
     releases/
       1.1.0/
-      1.2.0/
-    current -> releases/1.2.0
+      1.2.1/
+    current -> releases/1.2.1
     previous -> releases/1.1.0
   node-b/
     ...
@@ -35,8 +35,8 @@ python -m build
 ```bash
 python scripts/rolling_upgrade.py upgrade \
   --root /srv/platoon \
-  --version 1.2.0 \
-  --wheel dist/platoon-1.2.0-py3-none-any.whl \
+  --version 1.2.1 \
+  --wheel dist/platoon-1.2.1-py3-none-any.whl \
   --node node-a --node node-b
 ```
 
@@ -98,7 +98,7 @@ python scripts/rolling_upgrade.py status --root /srv/platoon --json
 
 ```bash
 python scripts/rolling_upgrade.py upgrade \
-  --root /tmp/deploy --version 1.2.0 --no-install \
+  --root /tmp/deploy --version 1.2.1 --no-install \
   --health-check "{release}/bin/platoon --version"
 ```
 

@@ -3,7 +3,7 @@
 #   .\install.ps1
 #   .\install.ps1 -Venv C:\opt\platoon-venv
 #   .\install.ps1 -Dev
-#   .\install.ps1 -Wheel dist\platoon-1.2.0-py3-none-any.whl
+#   .\install.ps1 -Wheel dist\platoon-1.2.1-py3-none-any.whl
 #   .\install.ps1 -NoSmoke
 #   .\install.ps1 -Report docs\acceptance\w17-install-smoke.md -Json
 

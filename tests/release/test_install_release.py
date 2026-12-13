@@ -20,7 +20,7 @@ REPO = Path(__file__).resolve().parents[2]
 SMOKE = REPO / "scripts" / "smoke_e2e.py"
 INSTALL = REPO / "install.sh"
 BOOTSTRAP = REPO / "scripts" / "bootstrap_pip.sh"
-EXPECTED_VERSION = "1.2.0"
+EXPECTED_VERSION = "1.2.1"
 RELEASE_NOTES = REPO / "docs" / "release-notes" / f"v{EXPECTED_VERSION}.md"
 EXPECTED_PHASES = ["init", "turn", "task", "replay"]
 

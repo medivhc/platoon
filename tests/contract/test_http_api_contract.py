@@ -270,7 +270,7 @@ def test_approval_actions_are_a_closed_enum_and_payload_contract() -> None:
 
 
 def test_snapshot_rejects_field_and_enum_drift() -> None:
-    health = {"ok": True, "version": "1.2.0", "org": "contract-demo", "roles": ["pm", "dev"]}
+    health = {"ok": True, "version": "1.2.1", "org": "contract-demo", "roles": ["pm", "dev"]}
     assert SNAPSHOT.validate(health, {"ref": "health"}) == []
 
     extra = {**health, "debug": True}

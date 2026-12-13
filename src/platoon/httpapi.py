@@ -350,6 +350,14 @@ class _ApiHandler(BaseHTTPRequestHandler):
 
     def _takeover(self, task_id: str, payload: dict[str, Any]) -> None:
         """通过 HTTP 执行一次人工接管，校验动作与 payload 形状。"""
+        actor = payload.get("actor")
+        if actor is not None and (not isinstance(actor, str) or not actor.strip()):
+            self._error(
+                HTTPStatus.BAD_REQUEST,
+                ERR_INVALID_REQUEST,
+                "actor 必须是非空字符串",
+            )
+            return
         decision = payload.get("decision")
         if not isinstance(decision, str) or decision not in {"continue", "deliver", "cancel"}:
             self._error(
@@ -374,7 +382,7 @@ class _ApiHandler(BaseHTTPRequestHandler):
             )
             return
         try:
-            self.org.takeover(task_id, decision, body)
+            self.org.takeover(task_id, decision, body, actor=actor)
             snapshot = self.org.task(task_id)
         except PlatoonError as exc:
             self._platoon_error(exc)
@@ -778,6 +786,23 @@ def _render_prometheus(payload: dict[str, Any]) -> str:
         "# TYPE platoon_supervisor_awaiting_human gauge",
         f"platoon_supervisor_awaiting_human {1 if supervisor.get('state') == 'awaiting_human' else 0}",
     ]
+    alerts = payload["alerts"]
+    lines += [
+        "# HELP platoon_alerts_firing 当前触发的内置告警数量。",
+        "# TYPE platoon_alerts_firing gauge",
+        f"platoon_alerts_firing {alerts['firing']}",
+        "# HELP platoon_alert_firing 单条内置告警是否触发（1 触发，0 正常）。",
+        "# TYPE platoon_alert_firing gauge",
+        "# HELP platoon_alert_value 单条内置告警的当前值。",
+        "# TYPE platoon_alert_value gauge",
+        "# HELP platoon_alert_threshold 单条内置告警命中的阈值；未触发时为警告阈值。",
+        "# TYPE platoon_alert_threshold gauge",
+    ]
+    for item in alerts["items"]:
+        name = _metric_label(item["name"])
+        lines.append(f'platoon_alert_firing{{alert="{name}"}} {1 if item["status"] == "firing" else 0}')
+        lines.append(f'platoon_alert_value{{alert="{name}"}} {item["value"]}')
+        lines.append(f'platoon_alert_threshold{{alert="{name}"}} {item["threshold"]}')
     return "\n".join(lines) + "\n"
 
 
@@ -785,7 +810,23 @@ def _render_dashboard_page(payload: dict[str, Any], approvals: list[dict[str, An
     tasks = payload["tasks"]
     agents = payload["agents"]
     budget = payload["budget"]
+    alerts = payload["alerts"]
     utilization = float(budget["utilization"])
+    firing_alerts = [item for item in alerts["items"] if item["status"] == "firing"]
+    if firing_alerts:
+        alert_rows = "".join(
+            "<tr>"
+            f"<td>{html.escape(str(item['name']))}</td>"
+            f"<td>{'严重' if item['severity'] == 'critical' else '警告'}</td>"
+            f"<td>{item['value']}</td>"
+            f"<td>{item['threshold']}</td>"
+            f"<td>{html.escape(str(item['summary']))}</td>"
+            f'<td><a href="{html.escape(str(item["runbook"]))}">排查</a></td>'
+            "</tr>"
+            for item in firing_alerts
+        )
+    else:
+        alert_rows = '<tr><td colspan="6">当前没有触发告警</td></tr>'
     state_rows = (
         "".join(
             f"<tr><td>{html.escape(str(state))}</td><td>{count}</td></tr>"
@@ -827,6 +868,11 @@ def _render_dashboard_page(payload: dict[str, Any], approvals: list[dict[str, An
   <div class="metric"><span>待审批</span><strong>{len(approvals)}</strong></div>
   <div class="metric"><span>活跃角色</span><strong>{agents["by_state"].get("active", 0)}</strong></div>
   <div class="metric"><span>预算利用率</span><strong>{utilization:.0%}</strong></div>
+</section>
+<section>
+  <h2>告警</h2>
+  <table><thead><tr><th>告警</th><th>级别</th><th>当前值</th><th>阈值</th><th>摘要</th><th>排查</th></tr></thead>
+  <tbody>{alert_rows}</tbody></table>
 </section>
 <section>
   <h2>任务状态</h2>

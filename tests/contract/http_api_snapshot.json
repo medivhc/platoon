@@ -1,0 +1,763 @@
+{
+  "snapshot_version": 1,
+  "enums": {
+    "task_state": [
+      "accepted",
+      "running",
+      "delivered",
+      "succeeded",
+      "failed",
+      "cancelled",
+      "degraded",
+      "awaiting_human"
+    ],
+    "approval_decision": [
+      "continue",
+      "deliver",
+      "cancel"
+    ],
+    "member_role": [
+      "owner",
+      "admin",
+      "member"
+    ],
+    "invitation_status": [
+      "pending",
+      "accepted",
+      "revoked",
+      "expired"
+    ],
+    "error_code": [
+      "file_not_found",
+      "internal_error",
+      "invalid_member",
+      "invalid_membership",
+      "invalid_org_spec",
+      "invalid_recording",
+      "invalid_request",
+      "invalid_role",
+      "invalid_state",
+      "invitation_exists",
+      "invitation_expired",
+      "invitation_not_found",
+      "invitation_not_pending",
+      "kb_not_found",
+      "kb_not_owner",
+      "last_owner",
+      "member_exists",
+      "member_not_found",
+      "method_not_allowed",
+      "model_unavailable",
+      "not_direct_subordinate",
+      "not_found",
+      "outside_workspace",
+      "permission_denied",
+      "rate_limited",
+      "replay_diverged",
+      "task_already_ended",
+      "tool_not_allowed",
+      "unauthorized",
+      "unknown_agent",
+      "unknown_task",
+      "workspace_not_configured"
+    ]
+  },
+  "definitions": {
+    "task": {
+      "kind": "object",
+      "required": [
+        "id",
+        "state",
+        "issuer",
+        "assignee",
+        "goal",
+        "acceptance",
+        "progress",
+        "result",
+        "failure_reason",
+        "rejections",
+        "children"
+      ],
+      "properties": {
+        "id": {
+          "kind": "string",
+          "min_length": 1
+        },
+        "state": {
+          "kind": "enum",
+          "enum": "task_state"
+        },
+        "issuer": {
+          "kind": "nullable",
+          "of": {
+            "kind": "string",
+            "min_length": 1
+          }
+        },
+        "assignee": {
+          "kind": "string",
+          "min_length": 1
+        },
+        "goal": {
+          "kind": "string",
+          "min_length": 1
+        },
+        "acceptance": {
+          "kind": "string"
+        },
+        "progress": {
+          "kind": "array",
+          "items": {
+            "kind": "string"
+          }
+        },
+        "result": {
+          "kind": "any"
+        },
+        "failure_reason": {
+          "kind": "nullable",
+          "of": {
+            "kind": "string"
+          }
+        },
+        "rejections": {
+          "kind": "integer",
+          "minimum": 0
+        },
+        "children": {
+          "kind": "array",
+          "items": {
+            "kind": "string",
+            "min_length": 1
+          }
+        }
+      },
+      "closed": true
+    },
+    "approval_action": {
+      "kind": "object",
+      "required": [
+        "decision",
+        "requires_payload",
+        "description"
+      ],
+      "properties": {
+        "decision": {
+          "kind": "enum",
+          "enum": "approval_decision"
+        },
+        "requires_payload": {
+          "kind": "boolean"
+        },
+        "description": {
+          "kind": "string",
+          "min_length": 1
+        }
+      },
+      "closed": true
+    },
+    "approval": {
+      "kind": "object",
+      "required": [
+        "reason",
+        "actions"
+      ],
+      "properties": {
+        "reason": {
+          "kind": "string",
+          "min_length": 1
+        },
+        "actions": {
+          "kind": "array",
+          "length": 3,
+          "items": {
+            "ref": "approval_action"
+          }
+        }
+      },
+      "closed": true
+    },
+    "approval_item": {
+      "kind": "object",
+      "extends": "task",
+      "required": [
+        "reason",
+        "actions"
+      ],
+      "properties": {
+        "reason": {
+          "kind": "string",
+          "min_length": 1
+        },
+        "actions": {
+          "kind": "array",
+          "length": 3,
+          "items": {
+            "ref": "approval_action"
+          }
+        }
+      },
+      "closed": true
+    },
+    "task_with_id": {
+      "kind": "object",
+      "extends": "task",
+      "required": [
+        "task"
+      ],
+      "properties": {
+        "task": {
+          "kind": "string",
+          "min_length": 1
+        }
+      },
+      "closed": true
+    },
+    "task_detail": {
+      "kind": "object",
+      "extends": "task",
+      "properties": {
+        "approval": {
+          "ref": "approval"
+        }
+      },
+      "closed": true
+    },
+    "usage": {
+      "kind": "object",
+      "required": [
+        "used",
+        "limit",
+        "remaining",
+        "model_calls",
+        "model_cost",
+        "spend",
+        "utilization"
+      ],
+      "properties": {
+        "used": {
+          "kind": "integer",
+          "minimum": 0
+        },
+        "limit": {
+          "kind": "integer",
+          "minimum": 0
+        },
+        "remaining": {
+          "kind": "integer",
+          "minimum": 0
+        },
+        "model_calls": {
+          "kind": "integer",
+          "minimum": 0
+        },
+        "model_cost": {
+          "kind": "number",
+          "minimum": 0
+        },
+        "spend": {
+          "kind": "number",
+          "minimum": 0
+        },
+        "utilization": {
+          "kind": "number",
+          "minimum": 0
+        }
+      },
+      "closed": true
+    },
+    "member": {
+      "kind": "object",
+      "required": [
+        "name",
+        "role",
+        "display_name",
+        "joined_at",
+        "invited_by"
+      ],
+      "properties": {
+        "name": {
+          "kind": "string",
+          "min_length": 1
+        },
+        "role": {
+          "kind": "enum",
+          "enum": "member_role"
+        },
+        "display_name": {
+          "kind": "nullable",
+          "of": {
+            "kind": "string"
+          }
+        },
+        "joined_at": {
+          "kind": "string",
+          "min_length": 1
+        },
+        "invited_by": {
+          "kind": "nullable",
+          "of": {
+            "kind": "string"
+          }
+        }
+      },
+      "closed": true
+    },
+    "invitation": {
+      "kind": "object",
+      "required": [
+        "token",
+        "name",
+        "role",
+        "invited_by",
+        "created_at",
+        "expires_at",
+        "status",
+        "accepted_at",
+        "revoked_by",
+        "accept_path"
+      ],
+      "properties": {
+        "token": {
+          "kind": "string",
+          "min_length": 1
+        },
+        "name": {
+          "kind": "string",
+          "min_length": 1
+        },
+        "role": {
+          "kind": "enum",
+          "enum": "member_role"
+        },
+        "invited_by": {
+          "kind": "nullable",
+          "of": {
+            "kind": "string"
+          }
+        },
+        "created_at": {
+          "kind": "string",
+          "min_length": 1
+        },
+        "expires_at": {
+          "kind": "nullable",
+          "of": {
+            "kind": "string"
+          }
+        },
+        "status": {
+          "kind": "enum",
+          "enum": "invitation_status"
+        },
+        "accepted_at": {
+          "kind": "nullable",
+          "of": {
+            "kind": "string"
+          }
+        },
+        "revoked_by": {
+          "kind": "nullable",
+          "of": {
+            "kind": "string"
+          }
+        },
+        "accept_path": {
+          "kind": "string",
+          "pattern": "^/invitations/"
+        }
+      },
+      "closed": true
+    },
+    "health": {
+      "kind": "object",
+      "required": [
+        "ok",
+        "version",
+        "org",
+        "roles"
+      ],
+      "properties": {
+        "ok": {
+          "kind": "boolean"
+        },
+        "version": {
+          "kind": "string",
+          "pattern": "^\\d+\\.\\d+\\.\\d+$"
+        },
+        "org": {
+          "kind": "string",
+          "min_length": 1
+        },
+        "roles": {
+          "kind": "array",
+          "unique": true,
+          "items": {
+            "kind": "string",
+            "min_length": 1
+          }
+        }
+      },
+      "closed": true
+    },
+    "usage_response": {
+      "kind": "object",
+      "extends": "usage",
+      "required": [
+        "org"
+      ],
+      "properties": {
+        "org": {
+          "kind": "string",
+          "min_length": 1
+        },
+        "agent": {
+          "kind": "string",
+          "min_length": 1
+        }
+      },
+      "closed": true
+    },
+    "approvals_page": {
+      "kind": "object",
+      "required": [
+        "org",
+        "total",
+        "approvals"
+      ],
+      "properties": {
+        "org": {
+          "kind": "string",
+          "min_length": 1
+        },
+        "total": {
+          "kind": "integer",
+          "minimum": 0
+        },
+        "approvals": {
+          "kind": "array",
+          "items": {
+            "ref": "approval_item"
+          }
+        }
+      },
+      "closed": true
+    },
+    "members_page": {
+      "kind": "object",
+      "required": [
+        "org",
+        "items",
+        "total",
+        "limit",
+        "offset",
+        "next_offset"
+      ],
+      "properties": {
+        "org": {
+          "kind": "string",
+          "min_length": 1
+        },
+        "items": {
+          "kind": "array",
+          "items": {
+            "ref": "member"
+          }
+        },
+        "total": {
+          "kind": "integer",
+          "minimum": 0
+        },
+        "limit": {
+          "kind": "nullable",
+          "of": {
+            "kind": "integer",
+            "minimum": 1
+          }
+        },
+        "offset": {
+          "kind": "integer",
+          "minimum": 0
+        },
+        "next_offset": {
+          "kind": "nullable",
+          "of": {
+            "kind": "integer",
+            "minimum": 0
+          }
+        }
+      },
+      "closed": true
+    },
+    "error": {
+      "kind": "object",
+      "required": [
+        "error",
+        "reason",
+        "status"
+      ],
+      "properties": {
+        "error": {
+          "kind": "enum",
+          "enum": "error_code"
+        },
+        "reason": {
+          "kind": "string",
+          "min_length": 1
+        },
+        "status": {
+          "kind": "integer",
+          "minimum": 400,
+          "maximum": 599
+        },
+        "hint": {
+          "kind": "string",
+          "min_length": 1
+        },
+        "location": {
+          "kind": "string",
+          "min_length": 1
+        }
+      },
+      "closed": true
+    }
+  },
+  "endpoints": {
+    "GET /health": {
+      "status": 200,
+      "request": {
+        "in": "query",
+        "schema": {
+          "kind": "object",
+          "properties": {},
+          "closed": false
+        }
+      },
+      "response": {
+        "ref": "health"
+      }
+    },
+    "POST /tasks": {
+      "status": 202,
+      "request": {
+        "in": "body",
+        "schema": {
+          "kind": "object",
+          "required": [
+            "goal",
+            "to"
+          ],
+          "properties": {
+            "goal": {
+              "kind": "string",
+              "min_length": 1
+            },
+            "acceptance": {
+              "kind": "string"
+            },
+            "to": {
+              "kind": "string",
+              "min_length": 1
+            }
+          },
+          "closed": false
+        }
+      },
+      "response": {
+        "ref": "task_with_id"
+      }
+    },
+    "POST /webhook": {
+      "status": 202,
+      "request": {
+        "in": "body",
+        "schema": {
+          "kind": "object",
+          "required": [
+            "goal",
+            "to"
+          ],
+          "properties": {
+            "goal": {
+              "kind": "string",
+              "min_length": 1
+            },
+            "acceptance": {
+              "kind": "string"
+            },
+            "to": {
+              "kind": "string",
+              "min_length": 1
+            }
+          },
+          "closed": false
+        }
+      },
+      "response": {
+        "ref": "task_with_id"
+      }
+    },
+    "GET /tasks/{task_id}": {
+      "status": 200,
+      "request": {
+        "in": "query",
+        "schema": {
+          "kind": "object",
+          "properties": {},
+          "closed": false
+        }
+      },
+      "response": {
+        "ref": "task_detail"
+      }
+    },
+    "GET /approvals": {
+      "status": 200,
+      "request": {
+        "in": "query",
+        "schema": {
+          "kind": "object",
+          "properties": {},
+          "closed": false
+        }
+      },
+      "response": {
+        "ref": "approvals_page"
+      }
+    },
+    "POST /approvals/{task_id}/takeover": {
+      "status": 200,
+      "request": {
+        "in": "body",
+        "schema": {
+          "kind": "object",
+          "required": [
+            "decision"
+          ],
+          "properties": {
+            "decision": {
+              "kind": "enum",
+              "enum": "approval_decision"
+            },
+            "payload": {
+              "kind": "any"
+            }
+          },
+          "closed": false
+        }
+      },
+      "response": {
+        "ref": "task_with_id"
+      }
+    },
+    "GET /usage": {
+      "status": 200,
+      "request": {
+        "in": "query",
+        "schema": {
+          "kind": "object",
+          "properties": {
+            "agent": {
+              "kind": "string",
+              "min_length": 1
+            }
+          },
+          "closed": false
+        }
+      },
+      "response": {
+        "ref": "usage_response"
+      }
+    },
+    "GET /budget": {
+      "status": 200,
+      "request": {
+        "in": "query",
+        "schema": {
+          "kind": "object",
+          "properties": {
+            "agent": {
+              "kind": "string",
+              "min_length": 1
+            }
+          },
+          "closed": false
+        }
+      },
+      "response": {
+        "ref": "usage_response"
+      }
+    },
+    "GET /members": {
+      "status": 200,
+      "request": {
+        "in": "query",
+        "schema": {
+          "kind": "object",
+          "properties": {
+            "role": {
+              "kind": "enum",
+              "enum": "member_role"
+            },
+            "query": {
+              "kind": "string"
+            },
+            "limit": {
+              "kind": "string",
+              "pattern": "^\\d+$"
+            },
+            "offset": {
+              "kind": "string",
+              "pattern": "^\\d+$"
+            }
+          },
+          "closed": false
+        }
+      },
+      "response": {
+        "ref": "members_page"
+      }
+    },
+    "GET /invitations/{token}": {
+      "status": 200,
+      "request": {
+        "in": "query",
+        "schema": {
+          "kind": "object",
+          "properties": {
+            "format": {
+              "kind": "enum",
+              "enum": [
+                "html",
+                "json"
+              ]
+            }
+          },
+          "closed": false
+        }
+      },
+      "response": {
+        "ref": "invitation"
+      }
+    },
+    "POST /invitations/{token}/accept": {
+      "status": 200,
+      "request": {
+        "in": "body",
+        "schema": {
+          "kind": "object",
+          "properties": {
+            "actor": {
+              "kind": "string",
+              "min_length": 1
+            }
+          },
+          "closed": false
+        }
+      },
+      "response": {
+        "ref": "member"
+      }
+    }
+  }
+}

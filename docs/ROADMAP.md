@@ -436,30 +436,29 @@ CHANGELOG 记录。
 - `tests/acceptance`：34 passed, 3 skipped；全量 pytest：`600 passed, 4 skipped`。
 - 验收记录：[`docs/acceptance/p62-ux-walkthrough.md`](acceptance/p62-ux-walkthrough.md)。
 
-## P62 · 热路径性能阈值断言（`p62-perf-guard`）
+## P63 · 审批 / 回放 HTTP API 契约审计（`p63-contract-audit`）
 
-**主题**：v1.2.0 已发布且 P61 刷新未发现回归，本轮把性能保护从“按需跑基准”推进到
-“默认测试即拦截数量级退化”，并补上 CLI 冷启动这一文档已列出的观察项。
+**主题**：HTTP 渠道已经有审批列表、人工接管与任务快照，但缺少可回放的契约快照。
+本轮把请求/响应结构与字段枚举固定下来，并用真实组织的审批与回放流程交叉验证。
 
 ### 目标清单
 
-- [x] 新增 `tests/bench/thresholds.json`，为 spec / decision / pipeline / e2e / cli 的
-      19 个关键场景记录中位数上限与排查提示。
-- [x] 新增 `tests/bench/test_bench_thresholds.py`，随默认 `pytest` 运行，逐场景断言中位数
-      不超过阈值；失败时输出场景、实际值、倍数与原因。
-- [x] 阈值相对当前同机中位数保留约 8–120 倍余量，只拦截数量级退化，不把正常抖动判成失败。
-- [x] 配置自身可测试：每个 budget 必须匹配且只匹配一个真实场景，错误断言必须真的抛错。
-- [x] 忽略明显的首样本冷启动，避免一次性预热污染中位数。
-- [x] 同步 `docs/benchmarks.md` 9.4、`tests/bench/README.md`、CHANGELOG 与测试计数。
+- [x] 新增 `tests/contract/http_api_snapshot.json`，记录 11 个端点的请求/响应 schema。
+- [x] 校验 `state` / `decision` / `role` / `invitation status` / 错误码等闭合枚举。
+- [x] 覆盖 13 条成功路径与 13 条错误路径，含 `401` / `404` / `405` / `400` / `500`。
+- [x] 用真实组织走通“审批 → 接管 → 导出录制 → 回放”，回放后的 task 快照复用同一 schema。
+- [x] 守护方法不允许时的 `Allow` 头、错误信封 `status` 与 `Cache-Control: no-store`。
 
 ### 非目标
 
-- 不修改业务行为、任务状态机、录制格式或错误码语义。
-- 不建立新的绝对性能承诺，也不替代 `tools/bench_gate.py` 的同机比例比较。
+- 不新增 HTTP 路由；仓库当前没有独立的 `/replay` 路由，“回放”通过录制导出/回放与
+  同一份 task schema 校验覆盖。
+- 不替代 `tests/cli/test_http_api.py` 的真实子进程 HTTP 行为测试。
 - 不创建 tag、不直接修改 `main`。
 
 ### 执行结果（2026-12-13）
 
-- 阈值测试：`22 passed`（19 个场景 + 3 条配置/断言自检）。
-- 全量 pytest：`622 passed, 4 skipped`；ruff、format、mypy、可追溯性、文档计数与 CLI 示例全绿。
-- 验收记录：[`docs/acceptance/p62-perf-guard.md`](acceptance/p62-perf-guard.md)。
+- 契约套件：`tests/contract` 34 passed；覆盖 11 个端点 / 13 条成功路径 / 13 条错误路径。
+- 全量 pytest：`655 passed, 4 skipped`；ruff、format、mypy、可追溯性、文档计数与 CLI
+  示例全绿。
+- 验收记录：[`docs/acceptance/p63-contract-audit.md`](acceptance/p63-contract-audit.md)。

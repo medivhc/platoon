@@ -295,7 +295,13 @@ def _call_differences(baseline: Mapping[str, Any], candidate: Mapping[str, Any])
 
 
 def _drive_to_rest(org: Org, *, timeout: float = 10.0) -> None:
-    """等待候选运行把能处理的事件都处理完；不要求到达录制终点。"""
+    """等待候选运行把能处理的事件都处理完；不要求到达录制终点。
+
+    调度器“空闲”只说明当前队列为空，不能说明回放已经注入录制中的人类操作：
+    首个 tick 可能在调度线程启动后的一个空闲窗口之后才执行。只要 ``after_seq``
+    已经到期（``<= current_seq``）的人类操作仍挂着，就必须继续等待，否则会把
+    “还没开始回放”误判成“回放完成”（W-73 复测中的 compare 偶发失败）。
+    """
     deadline = time.monotonic() + timeout
     idle_since: float | None = None
     while time.monotonic() < deadline:
@@ -304,7 +310,7 @@ def _drive_to_rest(org: Org, *, timeout: float = 10.0) -> None:
             if isinstance(error, PlatoonError):
                 raise error
             raise _diverged(f"对比运行失败：{error}") from error
-        if org.scheduler.is_idle():
+        if org.scheduler.is_idle() and not _replay_action_due(org):
             if idle_since is None:
                 idle_since = time.monotonic()
             elif time.monotonic() - idle_since >= 0.02:
@@ -313,6 +319,12 @@ def _drive_to_rest(org: Org, *, timeout: float = 10.0) -> None:
             idle_since = None
         time.sleep(0.005)
     raise _diverged("对比运行未在限定时间内到达静止点")
+
+
+def _replay_action_due(org: Org) -> bool:
+    """是否还有已到 ``after_seq`` 但尚未注入的人类操作。"""
+    next_seq = org.next_replay_action_seq()
+    return next_seq is not None and next_seq <= org.recorder.current_seq()
 
 
 def _invalid(reason: str) -> PlatoonError:

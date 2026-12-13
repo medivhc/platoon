@@ -81,12 +81,12 @@ after:  root=succeeded (artifact=done), t2=succeeded (artifact=human)
 supervisor events: task_degraded（无 scheduler_panic）
 ```
 
-### P2（已记录，未在本轮修改）
+### P2（记录与后续收敛）
 
 | ID | 问题 | 现状 | 建议 |
 | --- | --- | --- | --- |
-| P65-05 | Python 与 HTTP 的 takeover payload 校验不一致 | HTTP 拒绝空 `continue` / 缺失 `deliver` payload（`invalid_request`）；Python `Org.takeover` 仍接受空字符串并继续，`deliver(None)` 会包装成 `{"value": null}` | 在 `Org.takeover` 入口复用 HTTP 的校验规则，统一错误码（建议 `invalid_request` 或新增 `invalid_takeover_payload`），并同步 CLI shell |
-| P65-06 | `stop()` 后调用 `submit()` 抛 `InternalError` | `org.stop()` 后 `org.submit(...)` 报 `InternalError: 调度器未运行`，不是稳定 `PlatoonError` | 在 `Org.submit` 等入口检查 `_stopped`，返回稳定错误（如 `invalid_state` / `org_stopped`）并写入错误目录 |
+| P65-05 | Python 与 HTTP 的 takeover payload 校验不一致 | HTTP 拒绝空 `continue` / 缺失 `deliver` payload（`invalid_request`）；Python `Org.takeover` 仍接受空字符串并继续，`deliver(None)` 会包装成 `{"value": null}` | 已在 P69 修复：`Org.takeover` 复用同一套规则，`continue` 拒绝缺失、空串或非字符串，`deliver` 拒绝缺失 payload；`cancel` 仍忽略可选 payload |
+| P65-06 | `stop()` 后调用 `submit()` 抛 `InternalError` | `org.stop()` 后 `org.submit(...)` 报 `InternalError: 调度器未运行`，不是稳定 `PlatoonError` | 已在 P69 修复：`submit` / `cancel` / `takeover` / `publish` 在停止后返回 `invalid_state`（原因“组织已停止”），不再抛调度器内部错误 |
 | P65-07 | 公开 Python API 示例缺少模型协议 | 用户指南示例使用未定义的 `my_scripted_model`；`next_turn(role, observation)` 契约只在 `tests/e2e/harness` 中实现 | 在 `platoon.api` 导出最小 `ScriptedModel`（或文档给出完整实现），并在用户指南说明回合必须是 dict / `None`、`wait` 的写法 |
 | P65-08 | `export_recording` 路径错误未包装 | 目标是目录时报 `IsADirectoryError`；空路径报 `ValueError`；`record_dir` 是文件时报 `FileExistsError` | 在导出/启动入口把 OS 错误转成 `PlatoonError`（如 `invalid_recording_path`），并给出可操作提示 |
 | P65-09 | `load_recording` 返回普通 dict | 类型别名 `Recording` 容易让用户以为是对象，示例里需要 `recording["human_actions"]` | 文档明确返回 `dict`；如未来需要对象接口，再单独设计兼容层 |
@@ -138,5 +138,5 @@ supervisor events: task_degraded（无 scheduler_panic）
 ## 6. 结论
 
 成员与审批旅程的主要死胡同已消除：成员任务能进入终态，人工交付审批子任务能唤醒父任务，
-回放/对比不再把调度器异常报告为成功。剩余 P2 均为接口一致性与文档可用性问题，不阻塞
-本次验收；建议在后续小版本按表中建议逐项收敛。
+回放/对比不再把调度器异常报告为成功。P65-05 / P65-06 已在 P69 收敛；剩余 P2 均为接口
+一致性与文档可用性问题，不阻塞验收，建议在后续小版本按表中建议逐项处理。

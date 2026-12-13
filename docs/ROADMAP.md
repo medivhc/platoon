@@ -7,8 +7,9 @@
 P61 完成发布后验收与基准刷新，P62 把热路径阈值断言接入默认测试，P63 完成发布清单与
 安装/升级/回滚脚本一致性核验，P64 补齐审批 HTTP 回归与发布后监控指标，P65 完成 API
 全流程产品视角验收，P66 完成 CLI+API 成员到审批、回放的全链路走查并修复审批取消死锁，
-P64-par-docs 完成新用户上手路径与文档一致性复走，
-全量测试 `717 passed, 4 skipped`，MVP 功能点覆盖 `51/51`。
+P67 补齐顶层远程审批 CLI，P68 收口审批 / 回放边界并整理发布文档，
+P69 在真实安装产物上回归 CLI 完整旅程并收敛 P65-05 / P65-06，
+全量测试 `731 passed, 4 skipped`，MVP 功能点覆盖 `51/51`。
 
 ## P46 · GA 打磨（`p46-ga-polish`）
 
@@ -644,3 +645,32 @@ README、QUICKSTART 与五篇新手教程，修正合并后重新出现的帮助
 - 工具加强：`check_docs.py` 现在校验帮助分组完整性、用户文档中的 `platoon <命令>` 引用、
   教程索引、README / 用户指南 / 路线图 / CHANGELOG 的当前基线计数，以及全部用户文档的相对链接。
 - 验收记录：[`docs/acceptance/p65-par-ux.md`](acceptance/p65-par-ux.md)。
+
+## P69 · P68 发布闭环后的 CLI 端到端回归（`p69-mainline-iter`）
+
+**主题**：在 P68 收口审批 / 回放边界后，用真实安装产物复走 CLI 完整旅程（安装 → 运行 →
+错误路径），并清理 P65 已知 P2 中两项不改变产品语义的一致性缺口。
+
+### 目标清单
+
+- [x] 新增 3 条安装后 CLI 产品旅程：待审批回放、取消审批回放、声明/启动/回放/远程审批错误路径。
+- [x] 收敛 P65-05：Python `Org.takeover` 与 HTTP 共用 payload 规则。
+- [x] 收敛 P65-06：组织停止后的写操作返回稳定 `invalid_state`。
+- [x] 按 TDD 先确认新 e2e 用例为红，再实现至绿。
+- [x] 同步 README、用户指南、路线图、CHANGELOG 与验收记录。
+- [x] 验收报告写入 [`docs/acceptance/p69-mainline-iter.md`](acceptance/p69-mainline-iter.md)。
+
+### 非目标
+
+- 不改变任务状态机、HTTP 路由、录制格式或成员权限矩阵。
+- 不新增错误码，不调整发布版本号。
+- 不创建 tag、不直接修改 `main`。
+
+### 执行结果（2026-12-14）
+
+- 全量测试 `731 passed, 4 skipped`；新增 5 条用例（3 条安装后 CLI 旅程 + 2 条 e2e 回归）。
+- P65-05：`continue` 拒绝缺失、空串或非字符串，`deliver` 拒绝缺失 payload，`cancel` 忽略可选
+  payload；HTTP 侧同步收紧空串判断。
+- P65-06：`stop()` 后的 `submit` / `cancel` / `takeover` / `publish` 返回
+  `invalid_state`（“组织已停止”），查询与 `export_recording` 保持可用。
+- 验收记录：[`docs/acceptance/p69-mainline-iter.md`](acceptance/p69-mainline-iter.md)。

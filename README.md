@@ -8,7 +8,7 @@
 > token 邀请与浏览器接受页、成员分页筛选、移除/角色变更与可查询审计日志；
 > HTTP 渠道提供 `/metrics`（JSON/Prometheus）与 `/dashboard` 发布后监控视图。
 
-> 仓库按 spec-driven TDD 推进，当前 `717 passed, 4 skipped`，MVP 功能点覆盖 `51/51`。
+> 仓库按 spec-driven TDD 推进，当前 `731 passed, 4 skipped`，MVP 功能点覆盖 `51/51`。
 
 **第一次使用按这个顺序走：**
 
@@ -481,6 +481,7 @@ python scripts/rolling_upgrade.py status --root /srv/platoon --json  # 升级/�
 - [P65 API 全流程产品验收](docs/acceptance/p65-acceptance.md)：Python/HTTP API 全旅程走查，修复录制污染、回放误报、成员任务终态与审批子任务唤醒
 - [P66 CLI+API 全链路验收](docs/acceptance/p66-cli-api-acceptance.md)：成员邀请到审批、回放的 CLI/HTTP 走查，修复人工取消审批子任务后父任务死锁与 `--submit --wait` 误导提示
 - [P67 顶层远程审批命令](docs/acceptance/p67-remote-approval-cli.md)：`platoon approvals` / `platoon takeover` 直连运行中的 serve，补齐纯 CLI 审批路径
+- [P69 发布闭环后的 CLI 端到端回归](docs/acceptance/p69-mainline-iter.md)：安装后的待审批/取消审批回放与声明、启动、回放、远程审批错误路径，并收敛 P65-05 / P65-06
 - [P64-par-docs 新用户上手与文档一致性](docs/acceptance/p64-par-docs.md)：按 README / QUICKSTART / 教程复走安装、首跑、审批、成员、回放与 HTTP，修正文档与帮助偏差
 - [P65-par-ux 新用户图文教程与文档检查](docs/acceptance/p65-par-ux.md)：对照最新 main 复核顶层远程审批的可执行示例，修正帮助分组与教程漂移，并加强 `check_docs.py`
 - [发布后监控指标](docs/OPS.md)：健康、审批积压、预算、任务失败与性能基线的采集方式、告警线与排查入口

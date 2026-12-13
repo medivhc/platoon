@@ -7,6 +7,10 @@
 
 ### 新增
 
+- 主线端到端 CLI 回归（P69）：安装后的 CLI 新增 3 条产品旅程，覆盖待审批录制回放、
+  人工取消审批后的父子任务回放，以及声明、启动、回放与远程审批错误路径。错误路径统一
+  返回稳定错误码、给出下一步提示且不泄露 traceback。见
+  [`docs/acceptance/p69-mainline-iter.md`](docs/acceptance/p69-mainline-iter.md)。
 - 监控指标 API 与面板（P64）：新增 `Org.metrics()` 聚合任务状态、终态失败率、审批积压与
   打回次数、角色状态、预算用量与监督状态；`GET /metrics` 默认返回 JSON，
   `?format=prometheus` 直接输出 Prometheus 文本，`GET /dashboard` 提供每 30 秒自动刷新的
@@ -41,6 +45,11 @@
 
 ### 修复
 
+- 已知 TODO 收敛（P69）：`Org.takeover` 与 HTTP 渠道共用 payload 规则，`continue` 拒绝缺失、
+  空串或非字符串指示，`deliver` 拒绝缺失 payload；组织 `stop()` 后的 `submit` / `cancel` /
+  `takeover` / `publish` 返回稳定 `invalid_state`，不再把调度器内部错误抛给调用方。
+  全量测试 `731 passed, 4 skipped`，MVP `51/51`。
+  见 [`docs/acceptance/p69-mainline-iter.md`](docs/acceptance/p69-mainline-iter.md)。
 - 新用户上手图文教程与文档一致性（P65-par-ux）：恢复被合并覆盖的 `platoon --help`
   “远程审批”分组（`approvals` / `takeover`），修正用户指南中“远程审批必须在交互式 shell
   中执行”的过时说明，教程第 4 篇的远程审批示例改为先通过 `POST /tasks` 提交任务、显式

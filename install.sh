@@ -137,6 +137,54 @@ _python_is_supported() {
   "$1" -c 'import sys; raise SystemExit(0 if sys.version_info >= (3, 11) else 1)' >/dev/null 2>&1
 }
 
+_python_has_module() {
+  "$1" -c "import $2" >/dev/null 2>&1
+}
+
+# `python -m venv` 失败最常见的原因是系统把 venv/ensurepip 拆成了独立包
+# （Debian/Ubuntu 的 python3.x-venv）。这里按发行版给出可直接执行的修复命令，
+# 避免通用 ERR trap 把用户引向“检查网络”。
+_venv_failure_hint() {
+  python_version="$("$PYTHON_BIN" -c 'import sys; print("python%d.%d" % sys.version_info[:2])' 2>/dev/null || true)"
+  os_id=""
+  os_like=""
+  if [ -r /etc/os-release ]; then
+    os_id="$(. /etc/os-release 2>/dev/null && printf '%s' "${ID:-}" || true)"
+    os_like="$(. /etc/os-release 2>/dev/null && printf '%s' "${ID_LIKE:-}" || true)"
+  fi
+
+  printf '错误：无法创建 Python 虚拟环境（venv）。\n' >&2
+  printf '      解释器：%s\n' "$PYTHON_BIN" >&2
+  case " $os_id $os_like $(uname -s) " in
+    *debian*|*ubuntu*|*linuxmint*)
+      printf '      Debian/Ubuntu 缺少 python3-venv 时请安装：\n' >&2
+      if [ -n "$python_version" ]; then
+        printf '        sudo apt update && sudo apt install %s-venv\n' "$python_version" >&2
+      fi
+      printf '        sudo apt update && sudo apt install python3-venv\n' >&2
+      ;;
+    *fedora*|*rhel*|*centos*)
+      printf '      Fedora/RHEL/CentOS 请安装：sudo dnf install python3 python3-pip\n' >&2
+      ;;
+    *alpine*)
+      printf '      Alpine 请安装：sudo apk add python3 py3-pip\n' >&2
+      ;;
+    *arch*)
+      printf '      Arch 请安装：sudo pacman -S python\n' >&2
+      ;;
+    *suse*)
+      printf '      openSUSE 请安装：sudo zypper install python3\n' >&2
+      ;;
+    *darwin*)
+      printf '      macOS 请安装：brew install python（或 xcode-select --install）\n' >&2
+      ;;
+    *)
+      printf '      请安装发行版对应的 venv 包；Debian/Ubuntu 为 python3-venv。\n' >&2
+      ;;
+  esac
+  printf '      修复后重试 ./install.sh；已有完整 venv 时可用 --reuse 跳过创建。\n' >&2
+}
+
 # 默认 python3 可能仍是系统自带的 3.8/3.9。未显式指定解释器时，自动尝试常见版本化命令，
 # 让 README 里的 `./install.sh` 在 pyenv / 发行版并存多版本时也能直接跑通。
 # `--reuse` 复用已有 venv，不创建也不安装，因此不再要求外层系统 Python 满足版本要求。
@@ -154,6 +202,15 @@ if [ "$REUSE" = 0 ]; then
   command -v "$PYTHON_BIN" >/dev/null 2>&1 || die "找不到 Python：$PYTHON_BIN"
   _python_is_supported "$PYTHON_BIN" \
     || die "Platoon 需要 Python 3.11+，当前为 $("$PYTHON_BIN" --version 2>&1)；请用 --python python3.12 或 PLATOON_PYTHON=python3.12 指定解释器"
+
+  # 先探测 venv/ensurepip，缺 venv 时在创建目录前就给出可执行的修复命令。
+  if ! _python_has_module "$PYTHON_BIN" venv; then
+    _venv_failure_hint
+    exit 1
+  fi
+  if ! _python_has_module "$PYTHON_BIN" ensurepip; then
+    log "==> 当前 Python 没有 ensurepip；将用 --without-pip 创建 venv，再由 bootstrap_pip.sh 引导 pip"
+  fi
 fi
 
 case "$(uname -s)" in
@@ -190,11 +247,17 @@ else
     # 不调用 ensurepip：部分 uv 管理的 Python 3.12 环境里 `-m ensurepip`
     # 会直接退出 1，让 venv 创建与后续 pip 安装一起中断。pip 由下面的
     # bootstrap_pip.sh 引导（uv pip 优先，get-pip.py 回退）。
-    "$PYTHON_BIN" -m venv --without-pip "$VENV"
+    if ! "$PYTHON_BIN" -m venv --without-pip "$VENV"; then
+      _venv_failure_hint
+      exit 1
+    fi
   else
     log "==> 复用已有 venv"
   fi
-  [ -x "$VENV_PY" ] || die "venv 创建失败：$VENV_PY 不存在"
+  if [ ! -x "$VENV_PY" ]; then
+    _venv_failure_hint
+    exit 1
+  fi
 
   if ! "$VENV_PY" -m pip --version >/dev/null 2>&1; then
     log "==> 引导 pip（uv pip 优先，get-pip.py 回退）"

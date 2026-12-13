@@ -5,9 +5,11 @@
 
 ## [1.2.1] - 2026-12-14
 
+本版本对外说明见 [v1.2.1 发布说明](docs/release-notes/v1.2.1.md)。
+
 ### 当前基线
 
-- 全量测试 `739 passed, 4 skipped`，MVP 功能点覆盖 `51/51`；各迭代的历史计数保留在下方条目中。
+- 全量测试 `761 passed, 4 skipped`，MVP 功能点覆盖 `51/51`；各迭代的历史计数保留在下方条目中。
 
 ### 新增
 
@@ -27,6 +29,10 @@
 - 测试支撑合并回归（P70）：恢复被 P69 去重合并覆盖的 `tests/support` 共享入口与
   `serve_org` / `request_*` 调用点，修复 `test_http_api` 等模块的导入与 `Popen` 参数错误；
   对外行为不变。
+- 主线回归修复（P-iter A）：恢复 `test_http_api` 缺失的 `record_dir` 夹具，清理合并后
+  重复导入，把 Prometheus / 面板渲染拆到 `metrics_render.py`（`httpapi.py` 1037 → 790 行），
+  并同步当前测试计数与发布说明链接；对外行为不变。见
+  [`docs/acceptance/p-next-regression.md`](docs/acceptance/p-next-regression.md)。
 
 ### 重构
 

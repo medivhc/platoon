@@ -10,7 +10,7 @@ P61 完成发布后验收与基准刷新，P62 把热路径阈值断言接入默
 P64-par-docs 完成新用户上手路径与文档一致性复走，P65-par-ux 补齐顶层远程审批入口与
 用户文档检查，P65-par-board 刷新 Windows/Android 平台验收看板并补平台 smoke 契约边界，
 P69 复跑 API 套件关键路径基准并用同负载 A/B 筛查回归，
-全量测试 `749 passed, 4 skipped`，MVP 功能点覆盖 `51/51`。
+全量测试 `761 passed, 4 skipped`，MVP 功能点覆盖 `51/51`。
 
 ## P46 · GA 打磨（`p46-ga-polish`）
 
@@ -739,3 +739,33 @@ README、QUICKSTART 与五篇新手教程，修正合并后重新出现的帮助
 - 新增 `tests/tools/test_check_health.py` 的 4 条护栏；当前最大模块为 `httpapi.py`（991 行）。
 - 全量测试 `749 passed, 4 skipped`；MVP 功能点覆盖保持 `51/51`。
 - 验收记录：[`docs/acceptance/p75-refactor.md`](acceptance/p75-refactor.md)。
+
+## P-iter(A) · 主线回归与最小修复（`p-next-regression`）
+
+**主题**：以最新 `origin/main`（`0ad1bf8`）为基线复跑全量测试与 CLI 冒烟，恢复并行合并
+遗留的 HTTP 测试夹具、重复导入、文档计数与模块健康度问题。
+
+### 目标清单
+
+- [x] 全量 `pytest` 从 `3 failed, 20 errors` 恢复到 `761 passed, 4 skipped`。
+- [x] 修复 `test_http_api` 的 `record_dir` 夹具缺失。
+- [x] 统一 CHANGELOG、README、用户指南、路线图与发布检查清单的当前计数。
+- [x] 补上 CHANGELOG 到 v1.2.1 发布说明的链接。
+- [x] 把 Prometheus / 面板渲染拆到 `metrics_render.py`，`httpapi.py` 降到 790 行。
+- [x] 清理测试模块重复导入，`ruff check` 恢复绿色。
+- [x] CLI 冒烟 `init → turn → task → replay` 全部通过。
+- [x] 验收记录写入 [`docs/acceptance/p-next-regression.md`](acceptance/p-next-regression.md)。
+
+### 非目标
+
+- 不新增产品能力，不升级版本号，不创建 tag。
+- 不改变 HTTP 路由、指标字段、渲染内容、任务状态机、错误码或 CLI 行为。
+- 不直接修改或推送 `main`。
+
+### 执行结果（2026-12-14）
+
+- 全量测试 `761 passed, 4 skipped`；`ruff`、`format`、`mypy`、trace、docs、CLI 示例、
+  版本一致性与模块健康度全部通过。
+- `httpapi.py` 从 1037 行降到 790 行，当前最大模块为 `org.py`（855 行）。
+- CLI 冒烟 `init → turn → task → replay` 通过，回放 `verified: true`。
+- 验收记录：[`docs/acceptance/p-next-regression.md`](acceptance/p-next-regression.md)。

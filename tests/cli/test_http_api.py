@@ -6,19 +6,14 @@
 from __future__ import annotations
 
 import json
-import os
-import signal
-import subprocess
-import sys
 import time
 from pathlib import Path
 from typing import Any
 
 import pytest
 
-from tests.support import cli_env
-from tests.support import readline as _readline
-from tests.support import stderr_when_stopped as _stderr_when_stopped
+from tests.support import write_text
+from tests.support.http import request_json, request_text, serve_org
 
 TOKEN = "w18-secret"
 
@@ -117,30 +112,9 @@ def _request_text(url: str, *, token: str | None = TOKEN) -> tuple[int, str, dic
 
 
 def _serve(tmp_path: Path, spec_text: str, script_text: str):
-    spec = tmp_path / "org.yaml"
-    script = tmp_path / "script.yaml"
-    record_dir = tmp_path / "recordings"
-    spec.write_text(spec_text, encoding="utf-8")
-    script.write_text(script_text, encoding="utf-8")
-
-    env = cli_env()
-    proc = subprocess.Popen(
-        [
-            sys.executable,
-            "-m",
-            "platoon",
-            "serve",
-            str(spec),
-            "--script",
-            str(script),
-            "--record-dir",
-            str(record_dir),
-            "--port",
-            "0",
-            "--token",
-            TOKEN,
-            "--json",
-        ],
+    spec = write_text(tmp_path / "org.yaml", spec_text)
+    script = write_text(tmp_path / "script.yaml", script_text)
+    yield from serve_org(
         cwd=tmp_path,
         spec_path=spec,
         script_path=script,

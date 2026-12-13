@@ -7,6 +7,12 @@
 
 ### 重构
 
+- 测试工具合并冲突修复（P70）：`origin/main` 上 P69 三组重构分支各自改写 `tests/support/`
+  后合并冲突未完全消解，导致 12 个 collection error 与 40+ 个运行期失败（缺失导出、丢失导入、
+  `_serve` 被替换成带非法 `Popen` 关键字的半成品、`free_port` 未定义、`write_text`
+  不接受 `ensure_parent`）。本轮把 `tests/support/` 统一为 `cli` / `io` / `http` 的公共导出，
+  恢复兼容别名与缺失导入，`_serve` 统一委托 `serve_org()`，测试断言语义不变。
+  全量测试 `745 passed, 4 skipped`。
 - 测试基础设施去重（P69）：把 CLI 子进程运行、文本写入、管道读取与 `PYTHONPATH`
   构造从 14 个测试模块抽到 `tests/support/`，对外行为与测试语义不变。
   全量测试 `726 passed, 4 skipped`。

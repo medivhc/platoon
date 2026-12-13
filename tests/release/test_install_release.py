@@ -1,4 +1,4 @@
-"""W17 一键安装、安装后 smoke 与 1.0 release notes 守护。"""
+"""W17 一键安装、安装后 smoke 与 release notes 守护。"""
 
 from __future__ import annotations
 
@@ -10,6 +10,7 @@ import shutil
 import socket
 import subprocess
 import sys
+import tomllib
 from pathlib import Path
 
 import pytest
@@ -18,8 +19,13 @@ REPO = Path(__file__).resolve().parents[2]
 SMOKE = REPO / "scripts" / "smoke_e2e.py"
 INSTALL = REPO / "install.sh"
 BOOTSTRAP = REPO / "scripts" / "bootstrap_pip.sh"
-RELEASE_NOTES = REPO / "docs" / "release-notes" / "v1.0.0.md"
+RELEASE_NOTES = REPO / "docs" / "release-notes" / "v1.1.0.md"
 EXPECTED_PHASES = ["init", "turn", "task", "replay"]
+
+
+def _project_version() -> str:
+    data = tomllib.loads((REPO / "pyproject.toml").read_text(encoding="utf-8"))
+    return str(data["project"]["version"])
 
 
 @functools.lru_cache(maxsize=1)
@@ -294,7 +300,7 @@ exec {shlex.quote(sys.executable)} "$@"
 
     version = _run([str(venv / "bin" / "platoon"), "--version"])
     assert version.returncode == 0, version.stderr
-    assert version.stdout.strip() == "platoon 1.0.0"
+    assert version.stdout.strip() == f"platoon {_project_version()}"
 
 
 @pytest.mark.skipif(
@@ -394,12 +400,12 @@ def test_install_script_rejects_a_missing_wheel_path(tmp_path: Path) -> None:
 
 
 def test_release_notes_cover_install_highlights_and_boundaries() -> None:
-    assert RELEASE_NOTES.is_file(), "缺少 v1.0.0 release notes"
+    assert RELEASE_NOTES.is_file(), "缺少 v1.1.0 release notes"
     text = RELEASE_NOTES.read_text(encoding="utf-8")
 
     for fragment in (
-        "Platoon v1.0.0",
-        "v1.0.0",
+        "Platoon v1.1.0",
+        "v1.1.0",
         "./install.sh",
         "smoke",
         "Python 3.11",
@@ -443,7 +449,7 @@ def test_release_docs_link_the_one_command_install_and_notes() -> None:
     changelog = (REPO / "CHANGELOG.md").read_text(encoding="utf-8")
 
     assert "./install.sh" in readme
-    assert "release-notes/v1.0.0.md" in readme
+    assert "release-notes/v1.1.0.md" in readme
     assert "./install.sh" in release
     assert "smoke_e2e.py" in release
-    assert "release-notes/v1.0.0.md" in changelog
+    assert "release-notes/v1.1.0.md" in changelog

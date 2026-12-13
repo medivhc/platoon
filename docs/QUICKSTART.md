@@ -39,7 +39,7 @@ command -v python3.13 || command -v python3.12 || command -v python3.11
 # PLATOON_PYTHON=python3.12 ./install.sh
 source .venv/bin/activate          # Windows: .venv\Scripts\activate
 platoon --version
-# platoon 1.0.0
+# platoon 1.1.0
 ```
 
 `install.sh` 会依次验证 `init → turn → task → replay`：组织声明可校验、scripted 回合能运行、

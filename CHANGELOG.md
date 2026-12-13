@@ -5,8 +5,16 @@
 
 ## [Unreleased]
 
+## [1.1.0] - 2026-12-13
+
+对外发布说明见 [v1.1.0 release notes](docs/release-notes/v1.1.0.md)。
+
 ### 新增
 
+- 发布定稿（P50）：版本统一提升为 `1.1.0`，CHANGELOG 覆盖 P43～P49，新增
+  [`docs/release-notes/v1.1.0.md`](docs/release-notes/v1.1.0.md)；逐项核对安装器 smoke、
+  CLI 帮助与示例、README 安装→首次运行路径、sdist/wheel 构建与干净 venv 安装。见
+  [`docs/acceptance/p50-release-finalize.md`](docs/acceptance/p50-release-finalize.md)。
 - GA 候选回归（P49）：对 P45/P46/P48 的成员管理闭环做发布前回归，全量 `528 passed, 4 skipped`，
   `journey_e2e.py` 5/5、`smoke_e2e.py` 4/4、`members_e2e.py` 8/8 全部通过；按 README 实测
   `install.sh` → `platoon --version` → `demo.sh` → 最小 `run`/`replay` 路径。修复被 p46
@@ -96,6 +104,10 @@
   不在 PATH 时的绝对路径安装方式，并把成员章节拆成“原终端邀请 → 另开终端 serve → 回原终端
   审计”，避免新用户误以为 `serve` 卡死；用户指南同步说明接受页需要另开终端。已知边界与
   后续建议见 [`docs/acceptance/p47-parallel-docs.md`](docs/acceptance/p47-parallel-docs.md)。
+- 组织成员契约补测（P44）：在 W-81 基线上补齐过期邀请的查询语义（`invitations --status expired`
+  无需先接受即可看到），并新增旧组织默认 `human` owner、接受者身份校验、移除成员后历史保留、
+  审计按 `target` / `outcome` / `since` 过滤等回归用例，不重复实现成员模型。见
+  [`docs/acceptance/p44-org-roles.md`](docs/acceptance/p44-org-roles.md)。
 - 文档一致性巡检（P43）：恢复 README 被合并丢失的“2. 首次运行”章节，删除重复的手动安装引导，
   把 README / 用户指南的测试计数同步为实际的 `496 passed, 4 skipped`；新增
   `tools/check_docs.py`，检查用户旅程章节顺序、14 个子命令在命令速查表中的覆盖、两份文档的
@@ -276,4 +288,5 @@
 - 回放承诺纯组织行为；工作区/工具外部副作用的回放仍待设计。
 - PyPI 上传与 GitHub Release 页面由协调者在合入 `main` 后执行。
 
+[1.1.0]: https://github.com/medivhc/platoon/releases/tag/v1.1.0
 [1.0.0]: https://github.com/medivhc/platoon/releases/tag/v1.0.0

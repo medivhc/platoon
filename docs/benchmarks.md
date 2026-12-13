@@ -18,7 +18,9 @@
 > - 第 13 节是 P69 在 `1f765b3` 上的 API 套件 3×5 复跑与同负载配对 A/B，用于在高负载
 >   窗口下区分环境抖动与代码回归；
 > - 第 14 节是 P70 在 `e59a77f` 上的 3×5 复跑与双基线 A/B，确认 P69 三组重构没有拖慢
->   启动、任务与 CLI 冷启动。
+>   启动、任务与 CLI 冷启动；
+> - 第 15 节是 P71 在 `d7618fa` 上的小规模并发/异常边界压测，记录新增边界用例与
+>   `tools/bench.py` / `python -m tests.bench` 的单轮小样本观测。
 
 ## 1. 如何复现
 
@@ -1210,3 +1212,106 @@ CLI 冷启动是本轮唯一稳定为正的项：12 对 p50 单对比值为 1.03
   6% 增量集中在 P65–P67 新增的远程审批与提示表，不在本轮重构范围内。
 - 环境注记：本轮 3×5 与 A/B 的绝对毫秒数仍受共享容器负载影响，跨节对比只作为趋势参考；
   判定以同负载配对 A/B 为准（另见第 9 节 `tools/bench_gate.py`）。
+
+## 15. P71 小规模并发/异常边界压测（`p71-load-iter`）
+
+P71 在最新 `origin/main`（`d7618fa`）上新增一组并发与异常注入边界用例，并跑一轮小规模
+压测，确认新增保护没有改变启动、任务与并发吞吐的数量级。本文只记录同一台机器上的单轮
+小样本观测，样本量小于第 10–14 节的 3×5 矩阵，不作为跨机器或跨版本的绝对承诺。
+
+### 15.1 环境与方法
+
+| 项 | 值 |
+| --- | --- |
+| 机器 | Linux 5.15 x86_64，12th Gen Intel i7-12700，20 逻辑核（共享容器） |
+| Python | 3.13.5（CPython，`/home/appen/repos/platoon/.venv`） |
+| 基线 | `origin/main@d7618fa`（P75 与主线回归修复已合入） |
+| 分支 / 工作树 | `p71-load-iter`（独立 worktree，不占用共享主仓库） |
+| 测量时间 | 2026-12-14 07:23 +0800 |
+| 宿主机负载 | 启动时 `/proc/loadavg` 1 分钟值 9.37（随后约 5.8） |
+| 启动/任务采样 | `tools/bench.py` 每个场景 10 个样本；CLI 冷启动 5 个样本 |
+| 并发会话 | 8 个独立组织 × 3 轮，共 24 条单轮任务 |
+| API 小样本 | `python -m tests.bench` 每场景 5 个样本；吞吐 100 条 × 3 轮 |
+| 进程隔离 | `tools/bench.py` 与 `python -m tests.bench` 各自独立进程 |
+
+复现命令：
+
+```bash
+export PYTHONPATH="$PWD/src"
+python tools/bench.py --repeat 10 --agents 1 3 --tasks --cli \
+  --throughput --sessions 8 --rounds 3 --json > /tmp/opencode/p71-bench.json
+python -m tests.bench --suite all --repeat 5 --roles 1 8 \
+  --launch-roles 1 3 --snapshot-sizes 10 100 \
+  --throughput-tasks 100 --throughput-rounds 3 --json \
+  > /tmp/opencode/p71-api-bench.json
+```
+
+原始 JSON 保存在 `/tmp/opencode/`，不随仓库提交。
+
+### 15.2 `tools/bench.py` 单轮观测
+
+| 场景 | 样本 | 中位数 / p95（ms） | 备注 |
+| --- | ---: | ---: | --- |
+| launch roles=1 | 10 | 0.514 / 0.998 | min 0.487，max 0.998 |
+| launch roles=3 | 10 | 0.746 / 1.146 | min 0.679，max 1.146 |
+| task-direct-deliver | 10 | 0.222 / 0.411 | 人类直接下发，交付即成功 |
+| task-pm-acceptance | 10 | 0.370 / 0.468 | 人类 → PM → 验收 → 交回人类 |
+| cli-cold-start | 5 | 35.707 / 38.589 | 新解释器子进程，含模块导入 |
+| session-concurrent | 3 轮 × 8 会话 | 2.621 / 2.802 | 24 条任务，2992.71 tasks/s |
+
+`session-concurrent` 的中位数是“8 个组织同时完成各自一条任务”的轮次墙钟时间，
+不是单条任务延迟；吞吐按 24 条任务 / 总轮次时间计算。
+
+### 15.3 API 套件小样本
+
+| 套件 / 场景 | 参数 | 中位数 / p95（ms） |
+| --- | --- | ---: |
+| spec/load | roles=1 | 0.8856 / 1.0076 |
+| spec/load | roles=8 | 2.0848 / 2.5564 |
+| decision/build-messages | 大上下文 4296 字符 | 0.0196 / 0.0212 |
+| decision/decide | valid 79 字符 | 0.0017 / 0.0018 |
+| pipeline/action-delegate | delegate | 0.0107 / 0.0132 |
+| pipeline/action-deliver | deliver | 0.0096 / 0.0132 |
+| pipeline/scheduler-call | call | 0.0141 / 0.0170 |
+| pipeline/snapshot-publish | 100 任务，cold | 0.5203 / 1.3951 |
+| pipeline/snapshot-publish | 100 任务，warm | 0.0381 / 0.0422 |
+| pipeline/recorder-export | 200 条消息 | 1.9614 / 18.6323 |
+| e2e/launch | roles=1 | 2.3833 / 9.2960 |
+| e2e/launch | roles=3 | 2.2848 / 2.7489 |
+| e2e/task-direct | human → w1 | 0.2084 / 0.5130 |
+| e2e/task-pm | human → pm → w1 → pm | 0.5247 / 0.6269 |
+| e2e/task-throughput | 100 条 × 3 轮 | 0.2132 / 0.2142（4859.92 tasks/s） |
+
+两处长尾需要按原始样本理解：`e2e/launch roles=1` 的 p95 由单个 11.02ms 样本抬高，
+其余 4 个样本为 2.19–2.40ms；`pipeline/recorder-export` 的 5 个样本为 1.80、1.95、1.96、
+10.33、20.71ms，中位数 1.96ms，长尾来自共享容器的调度抖动而不是稳定的每步成本。
+`snapshot-publish cold 100` 同样有一个 1.612ms 样本，其余为 0.49–0.53ms。
+
+### 15.4 新增并发/异常边界用例
+
+本轮新增 9 条边界用例：`tests/unit/test_load_boundaries.py` 8 条，
+`tests/cli/test_http_api.py` 1 条并发 HTTP 用例。
+
+| 关注点 | 用例 |
+| --- | --- |
+| 限流并发窗口 | 16 个并发请求争 5 个配额，恰好 5 个成功、11 个 `rate_limited` |
+| 限流窗口边界 | 恰好落在 cutoff 上的记录被淘汰，窗口内记录仍会拒绝 |
+| 原子落盘并发 | 8 个写入者各自替换同一目标，读者只能看到完整 JSON |
+| 原子落盘异常 | 序列化失败时旧快照保持完整，不留下临时文件 |
+| 调度事件异常 | 单个事件崩溃被记录，后续事件与命令继续处理 |
+| 异常处理器崩溃 | 嵌套崩溃停止调度线程并通过 `error` 暴露 |
+| 停止后命令 | 停止后拒绝新命令，重复停止幂等 |
+| 邀请并发接受 | 8 个注册表并发接受同一 token，只加入一次成员 |
+| HTTP 并发限流 | 8 个并发 POST 只有一个 202，其余稳定返回 429 |
+
+`tests/unit/test_load_boundaries.py` 连续复跑 5 轮均为 `8 passed`；新增 HTTP 用例与全量
+套件一起通过。
+
+### 15.5 观察与结论
+
+- 本轮只新增测试与文档，没有修改 `src/` 产品代码；绝对数字与第 14 节处于同一数量级：
+  `task-direct` 0.222ms（第 14 节 0.221ms）、`task-pm` 0.370ms（0.335ms），
+  8 会话吞吐 2992.71 tasks/s（第 14 节 50 会话为约 4195 tasks/s，规模更小，符合预期）。
+- 启动与导出路径的 p95 在本轮共享容器负载下有明显长尾，中位数保持稳定；本节不做跨节
+  回归判定，回归门禁仍以第 9 节的同负载基准与第 14 节的配对 A/B 为准。
+- 全量测试 `770 passed, 4 skipped`；新增 9 条边界用例全部通过。

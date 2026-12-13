@@ -10,7 +10,8 @@ P61 完成发布后验收与基准刷新，P62 把热路径阈值断言接入默
 P64-par-docs 完成新用户上手路径与文档一致性复走，P65-par-ux 补齐顶层远程审批入口与
 用户文档检查，P65-par-board 刷新 Windows/Android 平台验收看板并补平台 smoke 契约边界，
 P69 复跑 API 套件关键路径基准并用同负载 A/B 筛查回归，
-全量测试 `761 passed, 4 skipped`，MVP 功能点覆盖 `51/51`。
+P71 新增并发/异常注入边界测试并完成一轮小规模压测，
+全量测试 `770 passed, 4 skipped`，MVP 功能点覆盖 `51/51`。
 
 ## P46 · GA 打磨（`p46-ga-polish`）
 
@@ -769,3 +770,34 @@ README、QUICKSTART 与五篇新手教程，修正合并后重新出现的帮助
 - `httpapi.py` 从 1037 行降到 790 行，当前最大模块为 `org.py`（855 行）。
 - CLI 冒烟 `init → turn → task → replay` 通过，回放 `verified: true`。
 - 验收记录：[`docs/acceptance/p-next-regression.md`](acceptance/p-next-regression.md)。
+
+## P71 · 并发/异常注入边界与小规模压测（`p71-load-iter`）
+
+**主题**：在最新 `origin/main`（`d7618fa`）上补一组并发与异常注入边界用例，覆盖限流
+窗口、原子落盘、调度线程和邀请接受，并用单轮小样本压测确认热路径没有数量级变化。
+
+### 目标清单
+
+- [x] 基于 `origin/main@d7618fa` 新建 `p71-load-iter`，不直接修改或推送 `main`。
+- [x] 新增 9 条边界用例：8 条 unit + 1 条并发 HTTP。
+- [x] 连续复跑 unit 边界用例 5 轮，均为 `8 passed`。
+- [x] 运行 `tools/bench.py` 与 `python -m tests.bench` 的小规模单轮观测。
+- [x] 把环境、样本数、p50/p95 与结论写入 `docs/benchmarks.md` 第 15 节。
+- [x] 同步 README、用户指南、CHANGELOG、路线图与验收记录。
+- [x] 全量测试、ruff、format、mypy、trace、docs、健康度与 CLI 示例检查全绿。
+
+### 非目标
+
+- 不改变任务状态机、限流阈值语义、HTTP 路由、录制格式、成员权限矩阵或 CLI 行为。
+- 不调整性能阈值，不把本轮小样本写成跨机器承诺。
+- 不升级版本号、不创建 tag、不直接修改或推送 `main`。
+
+### 执行结果（2026-12-14）
+
+- 新增 `tests/unit/test_load_boundaries.py` 8 条与 `tests/cli/test_http_api.py` 1 条并发
+  限流用例；`tests/unit/test_load_boundaries.py` 连续 5 轮 `8 passed`。
+- 小规模压测：`launch roles=1` 0.514ms、`task-direct` 0.222ms、`task-pm` 0.370ms
+  （p50）；8 会话 × 3 轮吞吐 2992.71 tasks/s；API e2e 吞吐 4859.92 tasks/s。
+- 本轮只改测试与文档，不修改 `src/`；绝对数字与第 14 节处于同一数量级。
+- 全量测试 `770 passed, 4 skipped`；MVP 功能点覆盖保持 `51/51`。
+- 验收记录：[`docs/acceptance/p71-load-iter.md`](acceptance/p71-load-iter.md)。

@@ -9,8 +9,16 @@
 
 ### 当前基线
 
-- 全量测试 `761 passed, 4 skipped`，MVP 功能点覆盖 `51/51`；各迭代的历史计数保留在下方条目中。
-  对外发布说明见 [v1.2.1 release notes](docs/release-notes/v1.2.1.md)。
+- 全量测试 `770 passed, 4 skipped`，MVP 功能点覆盖 `51/51`；各迭代的历史计数保留在下方条目中。
+
+### 测试
+
+- 并发/异常注入边界与压测（P71）：新增 9 条边界用例，覆盖限流并发配额与窗口 cutoff、
+  原子 JSON 并发写入与序列化失败、调度事件崩溃/异常处理器嵌套崩溃/停止后命令、并发接受
+  同一邀请只加入一次，以及 8 个并发 HTTP 请求在单配额下只有一个 202。小规模压测记录在
+  [`docs/benchmarks.md`](docs/benchmarks.md) 第 15 节：`task-direct` 0.222ms、
+  `task-pm` 0.370ms（p50），8 会话吞吐 2992.71 tasks/s；只新增测试与文档，不改产品代码。
+  验收记录见 [`docs/acceptance/p71-load-iter.md`](docs/acceptance/p71-load-iter.md)。
 
 ### 新增
 

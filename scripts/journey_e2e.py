@@ -98,15 +98,31 @@ def _clean_env() -> dict[str, str]:
 def _run(
     args: list[str], *, cwd: Path, env: dict[str, str], timeout: float
 ) -> subprocess.CompletedProcess[str]:
-    return subprocess.run(
-        args,
-        cwd=cwd,
-        env=env,
-        text=True,
-        capture_output=True,
-        timeout=timeout,
-        check=False,
-    )
+    """执行子进程；超时或入口不存在时返回可诊断的失败结果，而不是抛 traceback。
+
+    验收脚本本身也要能“失败得可读”：安装失败或 ``--platoon`` 指向不存在的文件时，
+    仍应完成报告并返回 1，而不是把 FileNotFoundError 抛给用户。
+    """
+    try:
+        return subprocess.run(
+            args,
+            cwd=cwd,
+            env=env,
+            text=True,
+            capture_output=True,
+            timeout=timeout,
+            check=False,
+        )
+    except subprocess.TimeoutExpired as exc:
+        stdout = exc.stdout or ""
+        stderr = exc.stderr or ""
+        if isinstance(stdout, bytes):
+            stdout = stdout.decode(errors="replace")
+        if isinstance(stderr, bytes):
+            stderr = stderr.decode(errors="replace")
+        return subprocess.CompletedProcess(args, 124, stdout, f"{stderr}\ntimeout after {timeout}s")
+    except OSError as exc:
+        return subprocess.CompletedProcess(args, 127, "", f"{type(exc).__name__}: {exc}")
 
 
 def _output(result: subprocess.CompletedProcess[str]) -> str:
@@ -486,8 +502,15 @@ def main(argv: list[str] | None = None) -> int:
         work = Path(tmp)
         if args.platoon is not None:
             platoon = args.platoon.resolve()
+            installed = platoon.is_file()
             phases.append(
-                Phase("install", "复用已安装 CLI（跳过 install.sh）", True, f"platoon={platoon}", 0.0)
+                Phase(
+                    "install",
+                    "复用已安装 CLI（跳过 install.sh）" if installed else "检查已安装 CLI",
+                    installed,
+                    f"platoon={platoon}" if installed else f"platoon 不存在：{platoon}",
+                    0.0,
+                )
             )
         else:
             venv = args.venv.resolve() if args.venv is not None else work / "venv"

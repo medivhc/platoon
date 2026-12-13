@@ -67,3 +67,20 @@ CLI、HTTP、持久化与文档之间的缝隙。
 - 安装/升级体验打磨：一键脚本幂等性、版本检查、失败回滚提示与离线安装路径。
 - 成员流可视化：把接受页与审计查询串成一张可分享的演练报告。
 - HTTP 渠道按成员身份鉴权，替代当前共享令牌的默认 owner 视角。
+
+## P48 · 产品验收迭代（`p48-acceptance-iter`）
+
+**目标**：站在产品验收视角跑一遍完整用户旅程（安装 → 配置 → 运行 → 报告），记录并修复
+发现的断点；为验收脚本补两条边界用例。
+
+### 执行结果（2026-12-13）
+
+- 完整旅程：`scripts/journey_e2e.py` 5/5 阶段通过（安装 → 校验 → 下发 → 审批 → 回放），
+  `replay.verified=true`。
+- 补充验收：`scripts/smoke_e2e.py` 4/4、`scripts/members_e2e.py` 8/8。
+- 修复断点：
+  - 安装失败时 `journey_e2e.py` 不再抛 `FileNotFoundError`，而是记录失败阶段并产出 0/5 报告；
+  - `--platoon` 入口不存在时 `smoke_e2e.py` 不再 traceback，而是记录 0/4 失败报告。
+- 新增 `tests/acceptance/test_acceptance_script_edges.py` 两条边界用例。
+- 全量测试：`523 passed, 4 skipped`；ruff / mypy / trace / version / docs 全绿。
+- 验收记录：[`docs/acceptance/p48-acceptance-iter.md`](acceptance/p48-acceptance-iter.md)。

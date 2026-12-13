@@ -8,6 +8,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, TypeAlias
 
+from ._jsonio import write_json_atomic
 from .errors import ERR_INVALID_RECORDING, TASK_STATES, PlatoonError
 
 Recording: TypeAlias = dict[str, Any]
@@ -145,9 +146,7 @@ class Recorder:
             for key in ("tasks", "budget"):
                 if key in metadata:
                     payload[key] = copy.deepcopy(metadata[key])
-        tmp = target.with_name(target.name + ".tmp")
-        tmp.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
-        tmp.replace(target)
+        write_json_atomic(target, payload)
         return target
 
 

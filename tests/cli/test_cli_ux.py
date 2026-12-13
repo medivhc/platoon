@@ -3,17 +3,12 @@
 from __future__ import annotations
 
 import json
-import os
-import subprocess
-import sys
 from pathlib import Path
 
 import pytest
 
 import platoon.cli as cli
-
-REPO = Path(__file__).resolve().parents[2]
-SRC = REPO / "src"
+from tests.support import run_cli, write_text
 
 SPEC = """\
 org: ux-demo
@@ -29,25 +24,8 @@ roles:
 """
 
 
-def _run(args: list[str], *, cwd: Path, input_text: str | None = None) -> subprocess.CompletedProcess[str]:
-    env = os.environ.copy()
-    existing = env.get("PYTHONPATH")
-    env["PYTHONPATH"] = str(SRC) + (os.pathsep + existing if existing else "")
-    return subprocess.run(
-        [sys.executable, "-m", "platoon", *args],
-        cwd=cwd,
-        env=env,
-        input=input_text,
-        text=True,
-        capture_output=True,
-        timeout=120,
-        check=False,
-    )
-
-
-def _write(path: Path, text: str) -> Path:
-    path.write_text(text, encoding="utf-8")
-    return path
+_run = run_cli
+_write = write_text
 
 
 def test_exit_codes_are_stable_contract_values() -> None:

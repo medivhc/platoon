@@ -11,21 +11,17 @@ traceback。本模块按子命令把这份承诺固定下来，而不是只验�
 from __future__ import annotations
 
 import json
-import os
 import re
 import socket
 import subprocess
-import sys
 from pathlib import Path
 
 import pytest
 
 import platoon.cli as cli
+from tests.support import REPO, run_cli, write_spec, write_text
 
 pytestmark = pytest.mark.feature("F-CLI-009")
-
-REPO = Path(__file__).resolve().parents[2]
-SRC = REPO / "src"
 
 SUBCOMMANDS = [
     "validate",
@@ -91,32 +87,18 @@ pm:
 def _run(
     args: list[str], *, cwd: Path, input_text: str | None = None, timeout: int = 60
 ) -> subprocess.CompletedProcess[str]:
-    env = os.environ.copy()
-    existing = env.get("PYTHONPATH")
-    env["PYTHONPATH"] = str(SRC) + (os.pathsep + existing if existing else "")
-    return subprocess.run(
-        [sys.executable, "-m", "platoon", *args],
-        cwd=cwd,
-        env=env,
-        input=input_text,
-        text=True,
-        capture_output=True,
-        timeout=timeout,
-        check=False,
-    )
+    return run_cli(args, cwd=cwd, input_text=input_text, timeout=timeout)
 
 
-def _write(path: Path, text: str) -> Path:
-    path.write_text(text, encoding="utf-8")
-    return path
+_write = write_text
 
 
 def _spec(tmp_path: Path) -> Path:
-    return _write(tmp_path / "org.yaml", GOOD_SPEC)
+    return write_spec(tmp_path, GOOD_SPEC)
 
 
 def _team_spec(tmp_path: Path) -> Path:
-    return _write(tmp_path / "team.yaml", TEAM_SPEC)
+    return write_spec(tmp_path, TEAM_SPEC, name="team.yaml")
 
 
 def _assert_no_traceback(result: subprocess.CompletedProcess[str]) -> None:

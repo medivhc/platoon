@@ -4,9 +4,6 @@ from __future__ import annotations
 
 import io
 import json
-import os
-import subprocess
-import sys
 import tomllib
 from pathlib import Path
 from typing import Any
@@ -14,9 +11,7 @@ from typing import Any
 import pytest
 
 import platoon.cli as cli
-
-REPO = Path(__file__).resolve().parents[2]
-SRC = REPO / "src"
+from tests.support import REPO, dump_json, load_json, run_cli, write_text
 
 SPEC = """\
 org: cli-demo
@@ -71,25 +66,8 @@ dev:
 """
 
 
-def _run(args: list[str], *, cwd: Path, input_text: str | None = None) -> subprocess.CompletedProcess[str]:
-    env = os.environ.copy()
-    existing = env.get("PYTHONPATH")
-    env["PYTHONPATH"] = str(SRC) + (os.pathsep + existing if existing else "")
-    return subprocess.run(
-        [sys.executable, "-m", "platoon", *args],
-        cwd=cwd,
-        env=env,
-        input=input_text,
-        text=True,
-        capture_output=True,
-        timeout=120,
-        check=False,
-    )
-
-
-def _write(path: Path, text: str) -> Path:
-    path.write_text(text, encoding="utf-8")
-    return path
+_run = run_cli
+_write = write_text
 
 
 def test_pyproject_declares_console_script() -> None:
@@ -165,7 +143,7 @@ def test_run_submits_a_task_and_queries_the_result(tmp_path: Path) -> None:
     assert task["result"]["artifact"] == "release-1"
     assert task["children"]
 
-    data = json.loads(recording.read_text(encoding="utf-8"))
+    data = load_json(recording)
     states = {(event["task"], event["state"]) for event in data["task_events"]}
     assert (task["id"], "succeeded") in states
     assert data["model_calls"]
@@ -296,7 +274,7 @@ def test_shell_quit_exports_unfinished_tasks_as_cancelled(tmp_path: Path) -> Non
     )
 
     assert result.returncode == 0, result.stderr
-    data = json.loads(recording.read_text(encoding="utf-8"))
+    data = load_json(recording)
     assert data["tasks"]["t1"]["state"] == "cancelled"
     assert data["tasks"]["t1"]["failure_reason"] == "org_stopped"
 
@@ -351,7 +329,7 @@ def test_replay_command_reproduces_an_exported_run(tmp_path: Path) -> None:
     assert summary["org"] == "cli-demo"
     assert summary["tasks"]
     assert {task["state"] for task in summary["tasks"].values()} == {"succeeded"}
-    recorded = json.loads(recording.read_text(encoding="utf-8"))
+    recorded = load_json(recording)
     assert summary["message_count"] == len(recorded["messages"])
     assert summary["task_event_count"] == len(recorded["task_events"])
     assert summary["human_action_count"] == len(recorded["human_actions"])
@@ -364,10 +342,10 @@ def test_replay_command_reproduces_an_exported_run(tmp_path: Path) -> None:
 @pytest.mark.feature("F-CLI-007")
 def test_replay_command_reports_a_diverged_recording(tmp_path: Path) -> None:
     recording = _exported_run(tmp_path)
-    data = json.loads(recording.read_text(encoding="utf-8"))
+    data = load_json(recording)
     data["task_events"].pop()
     tampered = tmp_path / "tampered.json"
-    tampered.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+    dump_json(tampered, data)
 
     result = _run(["replay", str(tampered)], cwd=tmp_path)
     assert result.returncode == 2
@@ -379,10 +357,10 @@ def test_replay_command_reports_a_diverged_recording(tmp_path: Path) -> None:
 def test_replay_command_reports_a_message_divergence(tmp_path: Path) -> None:
     """消息被裁剪或篡改时回放必须报分叉，而不是静默漏掉这层证据。"""
     recording = _exported_run(tmp_path)
-    data = json.loads(recording.read_text(encoding="utf-8"))
+    data = load_json(recording)
     data["messages"].pop()
     tampered = tmp_path / "tampered-message.json"
-    tampered.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+    dump_json(tampered, data)
 
     result = _run(["replay", str(tampered)], cwd=tmp_path)
     assert result.returncode == 2
@@ -436,7 +414,7 @@ def test_replay_command_recovers_after_a_schema_error_is_repaired(tmp_path: Path
     valid = recording.read_text(encoding="utf-8")
     data = json.loads(valid)
     data.pop("version")
-    recording.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+    dump_json(recording, data)
 
     broken = _run(["replay", str(recording)], cwd=tmp_path)
     assert broken.returncode == 2
@@ -454,10 +432,10 @@ def test_replay_command_recovers_after_a_schema_error_is_repaired(tmp_path: Path
 def test_replay_command_reports_a_malformed_model_call(tmp_path: Path) -> None:
     """模型调用元素字段损坏时指出 model_calls 下标，而不是降级成回放分叉。"""
     recording = _exported_run(tmp_path)
-    data = json.loads(recording.read_text(encoding="utf-8"))
+    data = load_json(recording)
     data["model_calls"][0]["observation"] = "not-an-object"
     tampered = tmp_path / "bad-model-call.json"
-    tampered.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+    dump_json(tampered, data)
 
     result = _run(["replay", str(tampered)], cwd=tmp_path)
     assert result.returncode == 2
@@ -470,10 +448,10 @@ def test_replay_command_reports_a_malformed_model_call(tmp_path: Path) -> None:
 def test_replay_command_reports_a_human_action_beyond_the_recording(tmp_path: Path) -> None:
     """人类操作 after_seq 越过录制终点时立即报分叉，不等待回放超时。"""
     recording = _exported_run(tmp_path)
-    data = json.loads(recording.read_text(encoding="utf-8"))
+    data = load_json(recording)
     data.setdefault("human_actions", []).append({"action": "stop", "payload": {}, "after_seq": 999})
     tampered = tmp_path / "beyond.json"
-    tampered.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+    dump_json(tampered, data)
 
     result = _run(["replay", str(tampered)], cwd=tmp_path)
     assert result.returncode == 2
@@ -622,10 +600,10 @@ def test_run_interrupt_exports_recording_and_exits_130(tmp_path: Path, monkeypat
 
 def test_replay_command_reports_an_unsupported_version(tmp_path: Path) -> None:
     recording = _exported_run(tmp_path)
-    data = json.loads(recording.read_text(encoding="utf-8"))
+    data = load_json(recording)
     data["version"] = 999
     tampered = tmp_path / "future.json"
-    tampered.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+    dump_json(tampered, data)
 
     result = _run(["replay", str(tampered)], cwd=tmp_path)
     assert result.returncode == 2
@@ -636,10 +614,10 @@ def test_replay_command_reports_an_unsupported_version(tmp_path: Path) -> None:
 
 def test_replay_command_reports_a_missing_required_list(tmp_path: Path) -> None:
     recording = _exported_run(tmp_path)
-    data = json.loads(recording.read_text(encoding="utf-8"))
+    data = load_json(recording)
     data.pop("task_events")
     tampered = tmp_path / "missing-list.json"
-    tampered.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+    dump_json(tampered, data)
 
     result = _run(["replay", str(tampered)], cwd=tmp_path)
     assert result.returncode == 2

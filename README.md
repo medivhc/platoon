@@ -7,7 +7,7 @@
 > 以及请求限流、崩溃自动恢复、滚动升级与回滚工具；多成员组织提供 owner/admin/member 权限矩阵、
 > token 邀请、成员移除/角色变更与可查询审计日志。
 
-> 仓库按 spec-driven TDD 推进，当前 `414 passed, 4 skipped`，MVP 功能点覆盖 `49/49`。
+> 仓库按 spec-driven TDD 推进，当前 `429 passed, 4 skipped`，MVP 功能点覆盖 `49/49`。
 
 **第一次使用按这个顺序走：**
 
@@ -42,6 +42,9 @@ platoon --version
 PLATOON_PYTHON=python3.12 ./install.sh
 ```
 
+`install.sh` 创建 venv 时跳过 `ensurepip`，优先用 `uv pip`、回退 `get-pip.py` 引导 pip；全新安装
+需要网络或 uv 缓存，完全离线时用 `--reuse` 复用已安装环境。
+
 Windows 10/11 使用 PowerShell 等价入口：
 
 ```powershell
@@ -54,61 +57,16 @@ Android/Termux（arm64）安装、路径差异与端口限制见 [跨平台支�
 
 只想手动安装时也可以执行：
 
+只想手动安装时也可以执行：
+
 ```bash
 python3 -m venv .venv
-source .venv/bin/activate
+source .venv/bin/activate          # Windows: .venv\Scripts\activate
 python -m pip install --upgrade pip
 python -m pip install -e ".[dev]"
-platoon --version
 ```
 
 完整安装选项见 [发布工程](docs/RELEASE.md)。
-
----
-
-## 2. 首次运行
-
-装好后先跑仓库自带 demo：
-
-```bash
-./scripts/demo.sh
-```
-
-demo 会用一个 PM + dev + qa 的示例组织跑完「人类下发目标 → 委派 → 交付 → 验收 → 交回人类」，
-导出录制后立即做确定性回放。预期根任务 `t1` 为 `succeeded`，回放输出 `verified: true`。
-
-想直接看最小闭环，可以手动执行：
-
-```bash
-platoon run examples/tutorial/hello-org.yaml \
-  --script examples/tutorial/hello-turns.yaml \
-  --submit "写一份 hello.txt" --acceptance "文件内容为 hello" --to dev \
-  --wait 5 --export run.json --json
-
-platoon replay run.json --json
-```
-
-`run` 负责启动组织、下发任务并等待；`replay` 不调用模型，按录制重放并校验结果一致。
-
-想自己敲命令、看状态，进入交互式 shell：
-
-```bash
-./scripts/launch.sh
-# 或：platoon run examples/demo/org.yaml --script examples/demo/turns.yaml
-```
-
-进入 shell 后可以试：
-
-```text
-agents                 # 查看 agent
-submit --to pm 交付登录功能
-tasks                  # 查看任务 ID 与状态
-task t1                # 查看任务详情
-export run.json        # 导出录制
-stop                   # 停止组织
-```
-
-`platoon --help` 查看命令分组，`platoon <命令> --help` 查看该命令的参数与示例。
 
 其他单命令：
 

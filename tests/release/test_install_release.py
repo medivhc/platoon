@@ -288,6 +288,85 @@ def test_install_script_reuse_without_a_venv_fails_with_an_actionable_message(tm
     assert "Traceback" not in result.stderr
 
 
+@pytest.mark.skipif(
+    os.name == "nt",
+    reason="检查 POSIX install.sh 的错误提示；Windows 使用 install.ps1",
+)
+def test_install_script_reuse_rejects_a_venv_without_the_platoon_entry(tmp_path: Path) -> None:
+    """``--reuse`` 只接受完整安装过的 venv；只有 python、没有入口时给出重装提示。"""
+    venv_python = _venv_without_pip(tmp_path)
+    venv = venv_python.parent.parent
+
+    result = _run(
+        [str(INSTALL), "--venv", str(venv), "--reuse", "--no-smoke", "--json"],
+        timeout=120,
+    )
+
+    assert result.returncode != 0
+    assert "无法复用 venv" in result.stderr
+    assert "platoon" in result.stderr
+    assert "--reuse" in result.stderr
+    assert "Traceback" not in result.stderr
+
+
+@pytest.mark.skipif(
+    os.name == "nt",
+    reason="检查 POSIX install.sh 的错误提示；Windows 使用 install.ps1",
+)
+@pytest.mark.parametrize("option", ["--venv", "--python", "--wheel", "--report"])
+def test_install_script_requires_a_value_for_path_options(tmp_path: Path, option: str) -> None:
+    """安装器选项缺少值时必须在创建 venv 前失败，而不是把它当成下一个参数。"""
+    result = _run([str(INSTALL), option], timeout=60)
+
+    assert result.returncode != 0
+    assert f"{option} 缺少" in result.stderr
+    assert "Traceback" not in result.stderr
+
+
+@pytest.mark.skipif(
+    os.name == "nt",
+    reason="检查 POSIX install.sh 的错误提示；Windows 使用 install.ps1",
+)
+@pytest.mark.parametrize(
+    ("extra", "message"),
+    [
+        (["--dev"], "--wheel 与 --dev 不能同时使用"),
+        (["--reuse"], "--reuse 与 --wheel 不能同时使用"),
+    ],
+)
+def test_install_script_rejects_conflicting_wheel_options(
+    tmp_path: Path, extra: list[str], message: str
+) -> None:
+    wheel = tmp_path / "platoon-1.0.0-py3-none-any.whl"
+    wheel.write_text("", encoding="utf-8")
+
+    result = _run(
+        [str(INSTALL), "--python", sys.executable, "--wheel", str(wheel), *extra, "--no-smoke"],
+        timeout=60,
+    )
+
+    assert result.returncode != 0
+    assert message in result.stderr
+    assert "Traceback" not in result.stderr
+
+
+@pytest.mark.skipif(
+    os.name == "nt",
+    reason="检查 POSIX install.sh 的错误提示；Windows 使用 install.ps1",
+)
+def test_install_script_rejects_a_missing_wheel_path(tmp_path: Path) -> None:
+    missing = tmp_path / "missing.whl"
+
+    result = _run(
+        [str(INSTALL), "--python", sys.executable, "--wheel", str(missing), "--no-smoke"],
+        timeout=60,
+    )
+
+    assert result.returncode != 0
+    assert "wheel 不存在" in result.stderr
+    assert "Traceback" not in result.stderr
+
+
 def test_release_notes_cover_install_highlights_and_boundaries() -> None:
     assert RELEASE_NOTES.is_file(), "缺少 v1.0.0 release notes"
     text = RELEASE_NOTES.read_text(encoding="utf-8")

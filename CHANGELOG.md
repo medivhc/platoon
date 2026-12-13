@@ -90,6 +90,12 @@
 
 ### 测试
 
+- P37 回归补测：为安装器补充 `--reuse` 只有 python 没有 `platoon` 入口、缺少选项值、
+  `--wheel` 与 `--dev` / `--reuse` 冲突、wheel 路径不存在等边界；为 CLI 错误旅程补充
+  `--script` 指向目录、空脚本、非数字 `--port` / `--ttl` / `--limit` / `--wait` 与
+  `--limit 1` 正向边界。同步修正 `--script` 目录提示优先级，并把 README 快速开始的手动安装
+  补上激活 venv 步骤、测试计数更新为实测 `429 passed, 4 skipped`。见
+  [`docs/acceptance/p37-robustness-iter.md`](docs/acceptance/p37-robustness-iter.md)。
 - P31 新增 5 条 Shell 发布演练守护：帮助与可执行性、`--dry-run` 不落盘、检查单生成、
   `--json` stdout 可解析、未知步骤返回 2。完整演练 11/11 通过，全量 `327 passed, 4 skipped`。
 - W-82 新增组织角色 E2E 旅程：通过安装后的 `platoon run --as carol` 下发任务，校验任务

@@ -7,6 +7,7 @@ P34 补齐了错误码到提示的映射，但没有覆盖“用户真的按错�
 
 from __future__ import annotations
 
+import json
 import os
 import socket
 import subprocess
@@ -305,4 +306,102 @@ def test_replay_directory_has_a_specific_hint(tmp_path: Path) -> None:
     assert result.returncode == cli.EXIT_LOCAL_ERROR
     assert "Is a directory" in result.stderr
     assert "路径指向目录" in result.stderr
+    _assert_no_traceback(result)
+
+
+def test_script_directory_has_a_directory_specific_hint(tmp_path: Path) -> None:
+    """``--script`` 指向目录时不能被泛化成“路径是否可读”，要直接提示换文件路径。"""
+    result = _run(
+        [
+            "run",
+            str(_spec(tmp_path)),
+            "--record-dir",
+            str(tmp_path / "rec"),
+            "--script",
+            str(tmp_path),
+        ],
+        cwd=tmp_path,
+    )
+
+    assert result.returncode == cli.EXIT_LOCAL_ERROR
+    assert "Is a directory" in result.stderr
+    assert "路径指向目录" in result.stderr
+    assert "--script" in result.stderr
+    _assert_no_traceback(result)
+
+
+def test_empty_script_file_reports_the_mapping_shape(tmp_path: Path) -> None:
+    script = tmp_path / "empty.yaml"
+    script.write_text("", encoding="utf-8")
+
+    result = _run(
+        [
+            "run",
+            str(_spec(tmp_path)),
+            "--record-dir",
+            str(tmp_path / "rec"),
+            "--script",
+            str(script),
+        ],
+        cwd=tmp_path,
+    )
+
+    assert result.returncode == cli.EXIT_LOCAL_ERROR
+    assert "脚本文件必须是角色到回合列表的映射" in result.stderr
+    assert "脚本格式是" in result.stderr
+    _assert_no_traceback(result)
+
+
+@pytest.mark.parametrize(
+    ("args", "expected"),
+    [
+        (["serve", "{spec}", "--port", "abc"], "端口必须是整数"),
+        (["invite", "{spec}", "dave", "--ttl", "abc", "--record-dir", "{rec}"], "必须是数字"),
+        (["audit", "{spec}", "--limit", "1.5", "--record-dir", "{rec}"], "必须是整数"),
+        (
+            [
+                "run",
+                "{spec}",
+                "--record-dir",
+                "{rec}",
+                "--submit",
+                "目标",
+                "--to",
+                "pm",
+                "--wait",
+                "soon",
+            ],
+            "必须是数字",
+        ),
+    ],
+)
+def test_numeric_options_reject_non_numeric_text(tmp_path: Path, args: list[str], expected: str) -> None:
+    spec = _spec(tmp_path)
+    record_dir = tmp_path / "rec"
+    resolved = [str(spec) if arg == "{spec}" else str(record_dir) if arg == "{rec}" else arg for arg in args]
+
+    result = _run(resolved, cwd=tmp_path)
+
+    assert result.returncode == cli.EXIT_CONTRACT_ERROR
+    assert "参数错误" in result.stderr
+    assert expected in result.stderr
+    _assert_no_traceback(result)
+
+
+def test_audit_limit_one_is_a_valid_boundary(tmp_path: Path) -> None:
+    result = _run(
+        [
+            "audit",
+            str(_spec(tmp_path)),
+            "--limit",
+            "1",
+            "--record-dir",
+            str(tmp_path / "rec"),
+            "--json",
+        ],
+        cwd=tmp_path,
+    )
+
+    assert result.returncode == cli.EXIT_OK, result.stderr
+    assert json.loads(result.stdout) == []
     _assert_no_traceback(result)

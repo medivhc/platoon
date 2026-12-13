@@ -126,6 +126,8 @@ def _hint_for(code: str, reason: str) -> str | None:
         return "在交互 shell 里运行 `help` 查看分组命令，或退出后用 `platoon --help`。"
     if "脚本 YAML 解析失败" in reason:
         return "检查 YAML 缩进、冒号与括号；脚本格式见 `platoon run --help` 的示例。"
+    if "Is a directory" in reason or "是一个目录" in reason:
+        return "路径指向目录；请提供具体文件路径，例如 `--script turns.yaml`。"
     if "无法读取脚本文件" in reason:
         return "检查 `--script` 路径是否存在、是否可读。"
     if "脚本" in reason:
@@ -143,8 +145,6 @@ def _hint_for(code: str, reason: str) -> str | None:
         return "检查 `--host` 是否可解析；本机调试建议使用默认的 127.0.0.1。"
     if "Permission denied" in reason:
         return "检查文件/目录权限；若监听 1024 以下端口，改用 1024 以上端口或提升权限。"
-    if "Is a directory" in reason or "是一个目录" in reason:
-        return "路径指向目录；请提供具体文件路径，例如 `--script turns.yaml`。"
     if "File exists" in reason:
         return "目标路径已存在且不是目录；换一个 `--record-dir`，或先移走同名文件。"
     if "用法" in reason or "需要" in reason:

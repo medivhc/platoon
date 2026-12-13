@@ -52,7 +52,7 @@
 - 已知 TODO 收敛（P69）：`Org.takeover` 与 HTTP 渠道共用 payload 规则，`continue` 拒绝缺失、
   空串或非字符串指示，`deliver` 拒绝缺失 payload；组织 `stop()` 后的 `submit` / `cancel` /
   `takeover` / `publish` 返回稳定 `invalid_state`，不再把调度器内部错误抛给调用方。
-  全量测试 `731 passed, 4 skipped`，MVP `51/51`。
+  全量测试 `737 passed, 4 skipped`，MVP `51/51`。
   见 [`docs/acceptance/p69-mainline-iter.md`](docs/acceptance/p69-mainline-iter.md)。
 - 新用户上手图文教程与文档一致性（P65-par-ux）：恢复被合并覆盖的 `platoon --help`
   “远程审批”分组（`approvals` / `takeover`），修正用户指南中“远程审批必须在交互式 shell

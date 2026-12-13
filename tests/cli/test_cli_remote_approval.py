@@ -7,23 +7,14 @@
 from __future__ import annotations
 
 import json
-import os
-import queue
-import signal
-import socket
-import subprocess
-import sys
-import threading
 import time
 from pathlib import Path
 from typing import Any
-from urllib.error import HTTPError
-from urllib.request import Request, urlopen
 
 import pytest
 
-from tests.support import run_cli as _run
-from tests.support import src_env
+from tests.support.cli import free_port, run_cli, write_text
+from tests.support.http import request_json, serve_org
 
 TOKEN = "p67-secret"
 
@@ -61,112 +52,33 @@ dev:
 pytestmark = pytest.mark.mvp
 
 
+_run = run_cli
+
+
 def _request(
     url: str,
     *,
     method: str = "GET",
     payload: dict[str, Any] | None = None,
 ) -> tuple[int, Any]:
-    data = None if payload is None else json.dumps(payload).encode("utf-8")
-    request = Request(
-        url,
-        data=data,
-        method=method,
-        headers={"Authorization": f"Bearer {TOKEN}", "Content-Type": "application/json"},
-    )
-    try:
-        with urlopen(request, timeout=10) as response:
-            return response.status, json.loads(response.read())
-    except HTTPError as exc:
-        return exc.code, json.loads(exc.read())
-
-
-def _readline(stream: Any, *, timeout: float) -> str:
-    lines: queue.Queue[str] = queue.Queue(maxsize=1)
-    threading.Thread(target=lambda: lines.put(stream.readline()), daemon=True).start()
-    try:
-        return lines.get(timeout=timeout)
-    except queue.Empty:
-        return ""
+    return request_json(url, token=TOKEN, method=method, payload=payload)
 
 
 def _serve(tmp_path: Path):
-    spec = tmp_path / "org.yaml"
-    script = tmp_path / "script.yaml"
-    spec.write_text(SPEC, encoding="utf-8")
-    script.write_text(SCRIPT, encoding="utf-8")
-
-    env = src_env()
-    proc = subprocess.Popen(
-        [
-            sys.executable,
-            "-m",
-            "platoon",
-            "serve",
-            str(spec),
-            "--script",
-            str(script),
-            "--record-dir",
-            str(tmp_path / "recordings"),
-            "--port",
-            "0",
-            "--token",
-            TOKEN,
-            "--json",
-        ],
+    spec = write_text(tmp_path / "org.yaml", SPEC)
+    script = write_text(tmp_path / "script.yaml", SCRIPT)
+    yield from serve_org(
         cwd=tmp_path,
-        env=env,
-        text=True,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
+        spec_path=spec,
+        script_path=script,
+        record_dir=tmp_path / "recordings",
+        token=TOKEN,
     )
-    try:
-        assert proc.stdout is not None
-        line = _readline(proc.stdout, timeout=20)
-        if not line:
-            detail = _stderr_when_stopped(proc)
-            raise AssertionError(f"HTTP 服务启动失败：{detail}")
-        info = json.loads(line)
-        assert info["event"] == "listening"
-        yield info["url"]
-    finally:
-        try:
-            if proc.poll() is None:
-                if os.name == "nt":
-                    proc.terminate()
-                else:
-                    proc.send_signal(signal.SIGINT)
-                try:
-                    proc.wait(timeout=10)
-                except subprocess.TimeoutExpired:
-                    proc.kill()
-                    proc.wait(timeout=10)
-        finally:
-            for stream in (proc.stdout, proc.stderr):
-                if stream is not None:
-                    stream.close()
-
-
-def _stderr_when_stopped(proc: subprocess.Popen[str]) -> str:
-    if proc.poll() is None:
-        proc.terminate()
-        try:
-            proc.wait(timeout=5)
-        except subprocess.TimeoutExpired:
-            proc.kill()
-    assert proc.stderr is not None
-    return proc.stderr.read()
 
 
 @pytest.fixture
 def approval_server(tmp_path: Path):
     yield from _serve(tmp_path)
-
-
-def _free_port() -> int:
-    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
-        sock.bind(("127.0.0.1", 0))
-        return int(sock.getsockname()[1])
 
 
 def _submit_and_wait_for_approval(url: str) -> str:
@@ -424,7 +336,7 @@ def test_F_CLI_011_takeover_on_terminal_task_reports_already_ended(approval_serv
 
 @pytest.mark.feature("F-CLI-011")
 def test_F_CLI_011_takeover_reports_an_unreachable_server(tmp_path: Path):
-    port = _free_port()
+    port = free_port()
     result = _run(
         ["takeover", "t2", "cancel", "--url", f"http://127.0.0.1:{port}", "--token", TOKEN],
         cwd=tmp_path,

@@ -14,8 +14,9 @@ from pathlib import Path
 
 import pytest
 
-from tests.support import REPO, project_version, run_command
+from tests.support.cli import project_version
 
+REPO = Path(__file__).resolve().parents[2]
 SMOKE = REPO / "scripts" / "smoke_e2e.py"
 INSTALL = REPO / "install.sh"
 BOOTSTRAP = REPO / "scripts" / "bootstrap_pip.sh"

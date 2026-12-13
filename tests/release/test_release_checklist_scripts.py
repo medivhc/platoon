@@ -9,8 +9,9 @@ from __future__ import annotations
 import re
 import subprocess
 import sys
-import tomllib
 from pathlib import Path
+
+from tests.support.cli import project_version
 
 REPO = Path(__file__).resolve().parents[2]
 RELEASE_DOC = REPO / "docs" / "RELEASE.md"
@@ -27,8 +28,7 @@ SCRIPT_PATH = re.compile(r"(?<![\w./-])((?:scripts|tools)/[\w./-]+\.(?:py|sh|ps1
 
 
 def _version() -> str:
-    data = tomllib.loads((REPO / "pyproject.toml").read_text(encoding="utf-8"))
-    return str(data["project"]["version"])
+    return project_version()
 
 
 def _text(path: Path) -> str:

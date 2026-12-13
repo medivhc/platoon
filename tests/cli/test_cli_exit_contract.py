@@ -19,11 +19,16 @@ from pathlib import Path
 import pytest
 
 import platoon.cli as cli
-from tests.support import REPO
-from tests.support import run_cli as _run
-from tests.support import write_text as _write
+from tests.support.cli import (
+    assert_no_traceback,
+    run_cli,
+    write_spec,
+    write_text,
+)
 
 pytestmark = pytest.mark.feature("F-CLI-009")
+
+REPO = Path(__file__).resolve().parents[2]
 
 SUBCOMMANDS = [
     "validate",
@@ -86,16 +91,21 @@ pm:
 """
 
 
+_run = run_cli
+
+
+_write = write_text
+
+
 def _spec(tmp_path: Path) -> Path:
-    return _write(tmp_path / "org.yaml", GOOD_SPEC)
+    return write_spec(tmp_path, GOOD_SPEC)
 
 
 def _team_spec(tmp_path: Path) -> Path:
     return _write(tmp_path / "team.yaml", TEAM_SPEC)
 
 
-def _assert_no_traceback(result: subprocess.CompletedProcess[str]) -> None:
-    assert "Traceback" not in result.stderr, result.stderr
+_assert_no_traceback = assert_no_traceback
 
 
 def _assert_success(result: subprocess.CompletedProcess[str]) -> None:

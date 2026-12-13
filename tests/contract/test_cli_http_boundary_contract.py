@@ -25,8 +25,6 @@ import re
 import subprocess
 from pathlib import Path
 from typing import Any
-from urllib.error import HTTPError
-from urllib.request import Request, urlopen
 
 import pytest
 
@@ -47,7 +45,8 @@ from platoon.errors import (
 )
 from tests.contract.conftest import INVITATION_TOKEN
 from tests.contract.schema_support import TOKEN
-from tests.support import run_cli as _run_cli
+from tests.support.cli import run_cli
+from tests.support.http import request_raw
 
 SNAPSHOT_PATH = Path(__file__).with_name("cli_http_boundary_snapshot.json")
 
@@ -116,22 +115,21 @@ def _request(
     token: str | None = TOKEN,
     headers: dict[str, str] | None = None,
 ) -> tuple[int, dict[str, str], bytes]:
-    data = json.dumps(payload).encode("utf-8") if payload is not None else None
     all_headers = {"Content-Type": "application/json", "Accept": "application/json"}
     if token is not None:
         all_headers["Authorization"] = f"Bearer {token}"
     all_headers.update(headers or {})
-    request = Request(url, data=data, method=method, headers=all_headers)
-    try:
-        with urlopen(request, timeout=10) as response:
-            return int(response.status), dict(response.headers), response.read()
-    except HTTPError as exc:
-        return int(exc.code), dict(exc.headers), exc.read()
+    data = json.dumps(payload).encode("utf-8") if payload is not None else None
+    status, response_headers, body = request_raw(url, method=method, data=data, headers=all_headers)
+    return status, dict(response_headers), body
 
 
 def _json_body(status: int, body: bytes) -> dict[str, Any]:
     assert body, f"HTTP {status} 的响应体为空"
     return json.loads(body)
+
+
+_run_cli = run_cli
 
 
 def _first_error_code(result: subprocess.CompletedProcess[str]) -> str:

@@ -8,8 +8,9 @@ import subprocess
 import sys
 from pathlib import Path
 
-from tests.support import REPO, project_version, repo_env, run_command
+from tests.support.cli import project_version
 
+REPO = Path(__file__).resolve().parents[2]
 EXPECTED_VERSION = "1.2.0"
 
 

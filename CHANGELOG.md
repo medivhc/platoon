@@ -7,13 +7,13 @@
 
 ### 测试
 
-- 发布加固与守卫整合（P63）：把 P61 发布后基准的 9 条关键路径中位数纳入 P62 阈值校验，
-  要求阈值不低于已发布观察线且至少保留 2× 余量；新增阈值闭区间、冷启动 3× 严格边界、
-  参数缺失/错误、重复与非有限阈值 5 条守卫边界用例。新增
-  `tests/release/test_release_checklist_scripts.py`，从 `install.sh` / `install.ps1` /
-  `rolling_upgrade.py --help` 读取真实选项，对照 RELEASE、ROLLING-UPGRADE 与发布检查单，
-  并修正安装/升级示例仍引用 `1.0.0` 的版本漂移。全量测试同步为
-  `632 passed, 4 skipped`。见 [`docs/acceptance/p63-release-hardening.md`](docs/acceptance/p63-release-hardening.md)。
+- HTTP 渠道契约快照（P63）：新增 [`tests/contract/http_api_snapshot.json`](tests/contract/http_api_snapshot.json)
+  与 [`tests/contract/test_http_api_contract.py`](tests/contract/test_http_api_contract.py)，
+  用请求/响应 schema 快照和字段枚举覆盖任务、审批、用量、成员与邀请共 11 个端点；
+  新增真实组织的“审批 → 接管 → 导出录制 → 回放”交叉验证，回放后的 task 快照仍满足
+  同一份契约。另用坏组织验证 `500 internal_error` 不泄露异常细节。全量测试同步为
+  `655 passed, 4 skipped`。见
+  [`docs/acceptance/p63-contract-audit.md`](docs/acceptance/p63-contract-audit.md)。
 - 热路径性能阈值断言（P62）：把基准观察线变成默认随 `pytest` 执行的回归保护。新增
   `tests/bench/test_bench_thresholds.py` 与 `tests/bench/thresholds.json`，覆盖 spec /
   decision / pipeline / e2e / CLI 共 19 个场景；阈值相对当前中位数保留约 8–120 倍余量，专门拦截

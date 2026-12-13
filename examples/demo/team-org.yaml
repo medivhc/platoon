@@ -1,0 +1,19 @@
+# 多成员示例：agent 岗位与管理人类成员并存，可直接用于 members / invite / audit 示例。
+org: team-demo
+roles:
+  pm:
+    reports_to: null
+    budget: 10000
+    model: scripted
+  dev:
+    reports_to: pm
+    budget: 10000
+    model: scripted
+members:
+  alice:
+    role: owner
+    display_name: Alice
+  bob:
+    role: admin
+  carol:
+    role: member

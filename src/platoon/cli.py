@@ -474,14 +474,38 @@ def _build_parser() -> argparse.ArgumentParser:
     serve.add_argument("--export", type=Path, help="退出前导出录制")
     serve.add_argument("--json", action="store_true", help="启动信息以 JSON 输出")
 
-    members = sub.add_parser("members", help="列出组织成员")
+    members = _add_command(
+        sub,
+        "members",
+        "列出组织成员",
+        [
+            "platoon members examples/demo/team-org.yaml --record-dir recordings",
+            "platoon members org.yaml --as alice --json",
+        ],
+    )
     _add_membership_args(members)
 
-    invitations = sub.add_parser("invitations", help="列出成员邀请")
+    invitations = _add_command(
+        sub,
+        "invitations",
+        "列出成员邀请",
+        [
+            "platoon invitations examples/demo/team-org.yaml --status pending",
+            "platoon invitations org.yaml --json",
+        ],
+    )
     _add_membership_args(invitations)
     invitations.add_argument("--status", choices=["pending", "accepted", "revoked", "expired"])
 
-    invite = sub.add_parser("invite", help="邀请一名成员")
+    invite = _add_command(
+        sub,
+        "invite",
+        "邀请一名成员",
+        [
+            "platoon invite examples/demo/team-org.yaml dave --role member --as alice",
+            "platoon invite org.yaml dave --ttl 3600 --record-dir recordings --json",
+        ],
+    )
     _add_membership_args(invite)
     invite.add_argument("name", help="被邀请成员名")
     invite.add_argument("--role", default="member", choices=["owner", "admin", "member"])
@@ -493,24 +517,52 @@ def _build_parser() -> argparse.ArgumentParser:
         help="邀请有效期秒数；必须是有限正数",
     )
 
-    accept = sub.add_parser("accept", help="接受成员邀请")
+    accept = _add_command(
+        sub,
+        "accept",
+        "接受成员邀请",
+        ["platoon accept examples/demo/team-org.yaml inv_xxx --record-dir recordings"],
+    )
     _add_membership_args(accept)
     accept.add_argument("token", help="邀请 token")
 
-    revoke = sub.add_parser("revoke", help="撤销成员邀请")
+    revoke = _add_command(
+        sub,
+        "revoke",
+        "撤销成员邀请",
+        ["platoon revoke examples/demo/team-org.yaml inv_xxx --as alice"],
+    )
     _add_membership_args(revoke)
     revoke.add_argument("token", help="邀请 token")
 
-    remove = sub.add_parser("remove", help="移除成员")
+    remove = _add_command(
+        sub,
+        "remove",
+        "移除成员",
+        ["platoon remove examples/demo/team-org.yaml dave --as alice"],
+    )
     _add_membership_args(remove)
     remove.add_argument("name", help="成员名")
 
-    role = sub.add_parser("role", help="修改成员角色（仅 owner）")
+    role = _add_command(
+        sub,
+        "role",
+        "修改成员角色（仅 owner）",
+        ["platoon role examples/demo/team-org.yaml dave admin --as alice"],
+    )
     _add_membership_args(role)
     role.add_argument("name", help="成员名")
     role.add_argument("role", choices=["owner", "admin", "member"])
 
-    audit = sub.add_parser("audit", help="查询审计日志（仅 owner/admin）")
+    audit = _add_command(
+        sub,
+        "audit",
+        "查询审计日志（仅 owner/admin）",
+        [
+            "platoon audit examples/demo/team-org.yaml --as alice --limit 20",
+            "platoon audit org.yaml --action member.invite --outcome denied",
+        ],
+    )
     _add_membership_args(audit)
     audit.add_argument("--action", dest="action_filter", help="按动作过滤")
     audit.add_argument("--actor", dest="actor_filter", help="按操作成员过滤")
@@ -519,7 +571,12 @@ def _build_parser() -> argparse.ArgumentParser:
     audit.add_argument("--since", help="只显示该 ISO 时间之后的条目")
     audit.add_argument("--limit", type=_positive_int, help="最多返回最近 N 条；必须是正整数")
 
-    permissions = sub.add_parser("permissions", help="显示角色权限矩阵")
+    permissions = _add_command(
+        sub,
+        "permissions",
+        "显示角色权限矩阵",
+        ["platoon permissions examples/demo/team-org.yaml --json"],
+    )
     _add_membership_args(permissions)
 
     return parser

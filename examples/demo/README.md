@@ -5,6 +5,7 @@
 - `org.yaml`：一个 PM 带开发（dev）与测试（qa）两条工作流。
 - `turns.yaml`：scripted 模型的预排回合，PM 先委派、收到交付后验收、最后把结果交回人类。
 - `run.json`：一次真实运行导出的录制，可直接用 `platoon replay` 回放，不需要先跑组织。
+- `team-org.yaml`：带 owner / admin / member 人类成员的示例组织，用于 `members` / `invite` / `audit` 等命令。
 
 从仓库根目录运行：
 

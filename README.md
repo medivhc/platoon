@@ -1,4 +1,3 @@
-
 # Platoon
 
 把 L4 智驾中间件的工程方法引入多 agent 协作，让一群 agent 像一家靠谱的公司一样工作：分工明确、协作灵活、越做越好，出了问题有人兜底。
@@ -8,9 +7,19 @@
 > 以及请求限流、崩溃自动恢复、滚动升级与回滚工具；多成员组织提供 owner/admin/member 权限矩阵、
 > token 邀请、成员移除/角色变更与可查询审计日志。
 
-> 仓库按 spec-driven TDD 推进，当前 `410 passed, 4 skipped`，MVP 功能点覆盖 `49/49`。
+> 仓库按 spec-driven TDD 推进，当前 `414 passed, 4 skipped`，MVP 功能点覆盖 `49/49`。
 
-## 5 分钟快速上手
+**第一次使用按这个顺序走：**
+
+1. [安装](#1-安装)：一条命令装好，确认 `platoon --version`。
+2. [首次运行](#2-首次运行)：跑 demo，看到任务完成与确定性回放。
+3. [核心场景](#3-核心场景)：校验组织、下发任务、回放/对比、交互接管、HTTP 渠道、成员与审计。
+4. [故障排查](#4-故障排查)：按错误码和退出码定位问题。
+5. [CLI 命令速查](#cli-命令速查)：每个子命令都有一行可复制示例。
+
+---
+
+## 1. 安装
 
 需要 Python 3.11+。先确认 `python3 --version`；如果系统自带的 `python3` 更旧，`install.sh`
 会自动尝试 `python3.13` / `python3.12` / `python3.11`，也可以用 `--python` 或
@@ -18,12 +27,19 @@
 
 ```bash
 ./install.sh          # 创建 .venv、安装包、验证入口并跑 init → turn → task → replay smoke
-# ./install.sh --reuse  # 复用已安装的 .venv，跳过 pip；离线或重复运行更快
-# 默认 python3 低于 3.11 且版本化命令不在 PATH 时，改用：
-# ./install.sh --python python3.12
-# PLATOON_PYTHON=python3.12 ./install.sh
 source .venv/bin/activate
-./scripts/demo.sh
+platoon --version
+```
+
+`install.sh` 会在临时目录校验组织声明、scripted 回合、根任务交付和确定性回放；装完即可进入首次运行。
+
+常用安装变体：
+
+```bash
+./install.sh --reuse              # 复用已安装的 .venv，跳过 pip；离线或重复运行更快
+./install.sh --dev                # 可编辑安装 + pytest / ruff / mypy / build
+./install.sh --python python3.12  # 显式指定解释器
+PLATOON_PYTHON=python3.12 ./install.sh
 ```
 
 Windows 10/11 使用 PowerShell 等价入口：
@@ -31,17 +47,68 @@ Windows 10/11 使用 PowerShell 等价入口：
 ```powershell
 .\install.ps1
 . .\.venv\Scripts\Activate.ps1
-.\scripts\demo.ps1
+platoon --version
 ```
 
 Android/Termux（arm64）安装、路径差异与端口限制见 [跨平台支持](docs/PLATFORMS.md)。
 
-`install.sh` 会在临时目录校验组织声明、scripted 回合、根任务交付和确定性回放；`demo.sh` 会用一个
-PM + dev + qa 的示例组织跑完「人类下发目标 → 委派 → 交付 → 验收 → 交回人类」，导出录制后立即做
-确定性回放。预期根任务 `t1` 为 `succeeded`，回放输出 `verified: true`。
+只想手动安装时也可以执行：
 
-只想手动安装时也可以执行 `python3 -m venv .venv`、`python -m pip install --upgrade pip`、
-`python -m pip install -e ".[dev]"`。完整安装选项见 [发布工程](docs/RELEASE.md)。
+```bash
+python3 -m venv .venv
+source .venv/bin/activate
+python -m pip install --upgrade pip
+python -m pip install -e ".[dev]"
+platoon --version
+```
+
+完整安装选项见 [发布工程](docs/RELEASE.md)。
+
+---
+
+## 2. 首次运行
+
+装好后先跑仓库自带 demo：
+
+```bash
+./scripts/demo.sh
+```
+
+demo 会用一个 PM + dev + qa 的示例组织跑完「人类下发目标 → 委派 → 交付 → 验收 → 交回人类」，
+导出录制后立即做确定性回放。预期根任务 `t1` 为 `succeeded`，回放输出 `verified: true`。
+
+想直接看最小闭环，可以手动执行：
+
+```bash
+platoon run examples/tutorial/hello-org.yaml \
+  --script examples/tutorial/hello-turns.yaml \
+  --submit "写一份 hello.txt" --acceptance "文件内容为 hello" --to dev \
+  --wait 5 --export run.json --json
+
+platoon replay run.json --json
+```
+
+`run` 负责启动组织、下发任务并等待；`replay` 不调用模型，按录制重放并校验结果一致。
+
+想自己敲命令、看状态，进入交互式 shell：
+
+```bash
+./scripts/launch.sh
+# 或：platoon run examples/demo/org.yaml --script examples/demo/turns.yaml
+```
+
+进入 shell 后可以试：
+
+```text
+agents                 # 查看 agent
+submit --to pm 交付登录功能
+tasks                  # 查看任务 ID 与状态
+task t1                # 查看任务详情
+export run.json        # 导出录制
+stop                   # 停止组织
+```
+
+`platoon --help` 查看命令分组，`platoon <命令> --help` 查看该命令的参数与示例。
 
 其他单命令：
 
@@ -53,9 +120,90 @@ PM + dev + qa 的示例组织跑完「人类下发目标 → 委派 → 交付 �
 
 完整步骤、取消任务、错误路径与检查清单见 [5 分钟快速上手](docs/QUICKSTART.md)。
 
-## HTTP / webhook 与用量明细
+---
 
-除了交互式 CLI，W18 提供进程内 HTTP 渠道，外部系统可以直接触发任务：
+## 3. 核心场景
+
+### 3.1 定义并校验组织
+
+组织声明是 YAML，至少包含 `org` 和 `roles`；`roles` 里用 `reports_to` 描述汇报关系。先校验再运行：
+
+```bash
+platoon validate examples/demo/org.yaml
+platoon validate examples/demo/org.yaml --json
+```
+
+校验失败会输出稳定错误码与 `提示：...`，例如缺字段、角色引用不存在或 YAML 格式错误。
+字段说明与错误码见 [用户指南 5. 定义组织](docs/USER-GUIDE.md#5-定义组织组织声明yaml)。
+
+### 3.2 下发任务并等待
+
+一条命令完成「下发 → 等待 → 导出」：
+
+```bash
+platoon run examples/demo/org.yaml \
+  --script examples/demo/turns.yaml \
+  --record-dir recordings \
+  --submit "交付登录功能" --acceptance "可以登录" --to pm \
+  --wait 10 --export run.json --json
+```
+
+- `--to` 是任务接收角色，使用 `--submit` 时必填。
+- `--wait` 是有限非负秒数；超时返回退出码 `3`，但已请求的录制仍会导出。
+- `--wait-state` 可以等待更早的状态，例如 `--wait-state delivered`，可重复传入。
+- `--as <member>` 以指定人类成员身份提交任务。
+
+### 3.3 录制、确定性回放与对比
+
+`run --export` 导出的录制可以在不调用模型的情况下重放：
+
+```bash
+# 回放并校验任务状态、消息、人类操作位置与录制一致
+platoon replay run.json --json
+
+# 只看某个任务
+platoon replay run.json --task t1
+
+# 用同一份录制、原配置重跑，确认无差异
+platoon compare run.json --json
+
+# 换一份组织声明，观察配置变更的影响
+platoon compare run.json --org candidate.yaml --json
+
+# 换一份回合脚本，模拟“换模型后再跑一次”
+platoon compare run.json --script candidate-turns.yaml
+```
+
+`compare` 的退出码 `0` 表示「对比完成」，不表示「没有差异」；是否有差异看输出里的 `changed`。
+录制非法是 `invalid_recording`，回放分叉是 `replay_diverged`，都会带修复建议。
+
+### 3.4 交互式 shell 与人工接管
+
+不带 `--submit` 启动 `run` 会进入 shell；shell 支持任务查询、人工操作、审批与导出：
+
+```text
+agents / tree / tasks / task <id>
+submit / cancel / takeover / publish
+approvals / supervisor / violations
+received / kb / budget / usage
+export / recording / stop / help
+```
+
+当任务进入 `awaiting_human`，用 `approvals` 找到任务，再接管：
+
+```text
+approvals
+takeover t2 continue
+# 或：takeover t2 deliver '{"artifact":"hotfix.py"}'
+export run.json
+stop
+```
+
+成员身份可以用 `run --as alice` 指定，进入 shell 后也可以用 `whoami` / `su <member>` 切换。
+
+### 3.5 HTTP / webhook 与用量明细
+
+除了交互式 CLI，还可以启动进程内 HTTP 渠道，让外部系统直接触发任务：
 
 ```bash
 # 默认只监听 127.0.0.1；--port 0 由系统分配端口
@@ -82,7 +230,124 @@ curl -s -H "Authorization: Bearer secret" localhost:8080/usage
 - `org.usage()` 与 CLI `usage [agent]` 增加 `remaining`、`model_calls`、`model_cost`、`spend`、
   `utilization`；原有 `org.budget()` / CLI `budget` 的 `{used, limit}` 形状保持兼容。
 
-## 1.0 发布与验收
+### 3.6 多成员组织与审计
+
+`roles` 是 agent 岗位，`members` 是人类成员。示例组织
+[`examples/demo/team-org.yaml`](examples/demo/team-org.yaml) 里 alice 是 owner、bob 是 admin、
+carol 是 member，可以直接跑下面的命令：
+
+```bash
+# 名册与权限矩阵
+platoon members examples/demo/team-org.yaml --record-dir recordings --json
+platoon permissions examples/demo/team-org.yaml --json
+
+# 邀请 → 接受 → 改角色 → 审计
+platoon invite examples/demo/team-org.yaml dave --role member --as alice \
+  --record-dir recordings --json
+platoon accept examples/demo/team-org.yaml inv_xxx --record-dir recordings --json
+platoon role examples/demo/team-org.yaml dave admin --as alice \
+  --record-dir recordings --json
+platoon audit examples/demo/team-org.yaml --as alice --limit 20 --json
+```
+
+邀请 token 本身就是接受凭证；`--ttl` 控制有效期。成员状态保存在
+`<record-dir>/members.json`，权限矩阵和审计查询见
+[用户指南 6.4 组织角色与权限](docs/USER-GUIDE.md#64-组织角色与权限成员--邀请--审计)。
+任何操作都不能移除或降级最后一个 owner。
+
+---
+
+## CLI 命令速查
+
+每个子命令都支持 `platoon <命令> --help`，帮助末尾有可直接运行的示例。下面是覆盖全部子命令的最小用法：
+
+```bash
+# 组织与任务
+platoon validate examples/demo/org.yaml --json
+platoon run examples/demo/org.yaml --script examples/demo/turns.yaml \
+  --submit "交付登录功能" --acceptance "可以登录" --to pm --wait 10 --export run.json
+
+# 录制与回放
+platoon replay run.json --task t1 --json
+platoon compare run.json --org examples/demo/org.yaml --json
+
+# 渠道
+platoon serve examples/demo/org.yaml --script examples/demo/turns.yaml --port 8080
+
+# 成员、邀请与审计
+platoon members examples/demo/team-org.yaml --record-dir recordings --json
+platoon invitations examples/demo/team-org.yaml --status pending --record-dir recordings
+platoon invite examples/demo/team-org.yaml dave --role member --as alice --record-dir recordings
+platoon accept examples/demo/team-org.yaml inv_xxx --record-dir recordings
+platoon revoke examples/demo/team-org.yaml inv_xxx --as alice --record-dir recordings
+platoon remove examples/demo/team-org.yaml dave --as alice --record-dir recordings
+platoon role examples/demo/team-org.yaml dave admin --as alice --record-dir recordings
+platoon audit examples/demo/team-org.yaml --as alice --action member.invite --outcome denied
+platoon permissions examples/demo/team-org.yaml --json
+```
+
+| 子命令 | 用途 | 关键参数 |
+| --- | --- | --- |
+| `validate` | 校验组织声明 | `SPEC`、`--json` |
+| `run` | 启动组织、可选下发任务并等待 | `--script`、`--submit`、`--to`、`--wait`、`--export`、`--as` |
+| `replay` | 确定性回放录制 | `RECORDING`、`--task`、`--json` |
+| `compare` | 对比配置变更对同一录制的影响 | `--org`、`--script`、`--json` |
+| `serve` | 启动 HTTP / webhook 渠道 | `--host`、`--port`、`--token`、`--export` |
+| `members` | 列出组织成员 | `--as`、`--record-dir` |
+| `invitations` | 列出邀请 | `--status pending\|accepted\|revoked\|expired` |
+| `invite` | 邀请成员 | `NAME`、`--role`、`--ttl`、`--as` |
+| `accept` | 接受邀请 | `TOKEN`、`--record-dir` |
+| `revoke` | 撤销邀请 | `TOKEN`、`--as` |
+| `remove` | 移除成员 | `NAME`、`--as` |
+| `role` | 修改成员角色 | `NAME`、`ROLE`、`--as` |
+| `audit` | 查询审计日志 | `--action`、`--actor`、`--outcome`、`--limit` |
+| `permissions` | 显示角色权限矩阵 | `--as`、`--json` |
+
+常用全局参数：`--version` 查看版本，`--help` 查看分组帮助；每个子命令的 `--help` 都有独立示例。
+
+---
+
+## 4. 故障排查
+
+CLI 错误固定为两行：`<错误码>: <原因>` 和 `提示：<下一步动作>`。错误码稳定，提示文案可能随版本改进；
+脚本应匹配错误码。`--json` 模式下 stdout 只输出成功结果，错误只写 stderr。
+
+| 退出码 | 含义 |
+| --- | --- |
+| `0` | 成功 |
+| `1` | 本地/IO 错误（文件不存在、脚本读取失败、网络/端口失败等） |
+| `2` | 契约/参数错误（非法声明、模型不可用、录制非法、参数缺失等） |
+| `3` | `--wait` 超时；仍会导出 `--export` 指定的录制 |
+| `130` | 用户中断（`Ctrl-C`） |
+
+常见问题：
+
+| 现象 | 处理 |
+| --- | --- |
+| `platoon: command not found` | 先 `source .venv/bin/activate`，或确认 `install.sh` 已完成 |
+| `invalid_org_spec` | 运行 `platoon validate <spec>`，检查路径、YAML 缩进与必填字段 |
+| `model_unavailable` | 把角色 `model` 改为 `scripted`，或通过 Python API 提供模型 provider |
+| `invalid_recording` / `replay_diverged` | 用导出时的同版本与配置回放；改过声明/脚本就重新 `--export` |
+| `timeout` | 增大 `--wait`，或用 `--wait-state` 等待更早状态 |
+| `permission_denied` / `last_owner` | 换 owner/admin 身份，或运行 `platoon permissions` 查看矩阵 |
+| `serve` 端口占用 | 换 `--port`，或用 `--port 0` 让系统分配空闲端口 |
+| `--script` YAML 解析失败 | 按提示检查行/列附近的缩进、冒号和括号 |
+| 测试/追溯失败 | `pytest`、`python tools/check_trace.py`、`python tools/check_version.py` |
+
+排查三步：
+
+```bash
+platoon validate org.yaml --json          # 1. 声明是否合法
+platoon <命令> --help                     # 2. 参数与示例
+platoon run org.yaml --json 2>error.log   # 3. 保留 stderr 的错误码与提示
+```
+
+完整错误码到提示的映射见 [用户指南 6.5 CLI 错误提示与排查](docs/USER-GUIDE.md#65-cli-错误提示与排查)，
+以及 [5 分钟快速上手](docs/QUICKSTART.md) 的错误路径与检查清单。
+
+---
+
+## 5. 发布与验收（维护者）
 
 下面的构建与端到端验收命令需要开发依赖（`build`、`pytest` 等）。先执行
 `./install.sh --dev`，或在已激活的 venv 里补装：
@@ -111,12 +376,15 @@ python scripts/rolling_upgrade.py status --root /srv/platoon --json  # 升级/�
 [v1.0.0 release notes](docs/release-notes/v1.0.0.md)；滚动升级用法见
 [滚动升级与回滚](docs/ROLLING-UPGRADE.md)。
 
+---
+
 ## 文档
 
 - [跨平台支持](docs/PLATFORMS.md)：Windows/PowerShell、Android/Termux、路径/shell/信号差异与 CI 矩阵
 - [跨平台冒烟（2026-12）](docs/cross-platform.md)：Linux / Termux arm64 实测，Windows/macOS 覆盖边界与复现命令
 - [新手教程](docs/tutorial/README.md)：安装 → 首个任务 → 验收闭环三篇，附 [FAQ](docs/tutorial/FAQ.md)
 - [5 分钟快速上手](docs/QUICKSTART.md)：安装、单命令 demo、回放、取消与清理
+- [用户指南](docs/USER-GUIDE.md)：组织声明、CLI、任务模型、频道/知识、错误码与排查
 - [tracekit 接入与埋点](docs/TRACING.md)：开启 NDJSON 事件、pipeline/派工/收工/验收事件与查询命令
 - [变更日志](CHANGELOG.md)：1.0.0 的对外变更、发布与已知边界
 - [v1.0.0 发布说明](docs/release-notes/v1.0.0.md)：亮点、一键安装、smoke、升级与已知边界
@@ -142,6 +410,8 @@ python scripts/rolling_upgrade.py status --root /srv/platoon --json  # 升级/�
 - [e2e 测试约定](tests/e2e/README.md)：测试边界、目录结构、写用例的规则
 - [AGENTS.md](AGENTS.md)：开发方法论与协作约定（agent 和人都适用）
 - [协调者手册](docs/coordinator/README.md)：多节点并行开发时的调度、协议与问题处理
+
+---
 
 ## 开发方式
 

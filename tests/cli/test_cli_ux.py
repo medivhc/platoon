@@ -86,6 +86,15 @@ def test_each_subcommand_help_has_a_runnable_example(tmp_path: Path) -> None:
         "replay": "platoon replay recordings/run.json",
         "compare": "platoon compare recordings/run.json",
         "serve": "platoon serve examples/org.yaml",
+        "members": "platoon members examples/demo/team-org.yaml",
+        "invitations": "platoon invitations examples/demo/team-org.yaml",
+        "invite": "platoon invite examples/demo/team-org.yaml dave",
+        "accept": "platoon accept examples/demo/team-org.yaml inv_xxx",
+        "revoke": "platoon revoke examples/demo/team-org.yaml inv_xxx",
+        "remove": "platoon remove examples/demo/team-org.yaml dave",
+        "role": "platoon role examples/demo/team-org.yaml dave admin",
+        "audit": "platoon audit examples/demo/team-org.yaml",
+        "permissions": "platoon permissions examples/demo/team-org.yaml",
     }
     for command, example in expectations.items():
         result = _run([command, "--help"], cwd=tmp_path)

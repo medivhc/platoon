@@ -5,6 +5,17 @@
 
 ## [Unreleased]
 
+### 修复
+
+- v1.2.0 发布候选产品验收（P58）：修复 P57 与 P33 合入后的语义回归。恢复
+  `cli_common` 的退出码 re-export，保留 `EXIT_*` 的既有导入路径；把 P57 新增的
+  `method_not_allowed` / `internal_error` 登记进 `ERROR_CATALOG`，让 HTTP 状态码继续由
+  错误码目录派生，避免回落为 `400`；`httpapi` 删除重复的手工状态映射。用户指南 6.6
+  补齐两个新错误码行，README / 用户指南计数同步为 `589 passed, 4 skipped`、MVP `50/50`。
+  见 [`docs/acceptance-p58.md`](docs/acceptance-p58.md)。
+
+## [1.2.0] - 2026-12-13
+
 ### 新增
 
 - GA 验收边界加固（P58）：成员流脚本补重复邀请 `member_exists`、非法角色/ttl、未知成员

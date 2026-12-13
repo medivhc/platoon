@@ -40,7 +40,8 @@ P33 的目标：
 
 ## 3. 错误码目录
 
-`platoon errors` 输出 33 个错误码，按固定分类顺序排列：
+`platoon errors` 输出 33 个错误码，按固定分类顺序排列（P57 合入后新增
+`method_not_allowed` / `internal_error` 两个 `channel` 码，v1.2.0 目录为 35 个）：
 
 | 分类 | 数量 | 示例 |
 | --- | --- | --- |

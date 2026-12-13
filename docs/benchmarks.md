@@ -541,3 +541,70 @@ python tools/bench.py --cli --repeat 10   # 取 5 个冷启动样本
   p95；当前共享容器的绝对数字不适合直接与第 6–7 节的历史表格逐格比较。
 
 完整验收记录见 [`docs/acceptance/p55-bench-refresh.md`](acceptance/p55-bench-refresh.md)。
+
+## 9. P32 常态化基准与回归门禁
+
+P32 不重新定义一套绝对性能目标，而是把第 5、8 节反复使用的判断方法固化成可重复流程：
+**同一台机器（或同一类 CI runner）上建立基线，之后按场景中位数比较，超过阈值就报告并
+阻断。** 绝对值仍只用于同机前后对比，跨机器只适合观察数量级异常。
+
+### 9.1 本地流程
+
+```bash
+# 1. 采样本轮结果（分层套件；也可换成 tools/bench.py --all）
+python -m tests.bench --suite all --repeat 10 \
+  --roles 1 8 --launch-roles 1 8 \
+  --throughput-tasks 200 --throughput-rounds 3 \
+  --json --output /tmp/bench.json
+
+# 2. 第一次运行：把这台机器的结果保存为基线
+python tools/bench_gate.py --current /tmp/bench.json --write-baseline /tmp/bench-baseline.json
+
+# 3. 之后每次改动：与基线比较；中位数慢超过 1.25 倍即返回 1
+python tools/bench_gate.py --current /tmp/bench.json \
+  --baseline /tmp/bench-baseline.json --max-ratio 1.25 --report /tmp/bench-gate.md
+
+# 观察期只报告、不阻断
+python tools/bench_gate.py --current /tmp/bench.json \
+  --baseline /tmp/bench-baseline.json --max-ratio 1.25 --warn-only --json
+```
+
+`tools/bench_gate.py` 同时接受两种 JSON：
+
+- `python -m tests.bench --json`：按 `suite/scenario` 加 `params`（如 `roles=8`）区分场景；
+- `python tools/bench.py --json`：按 `scenario` 加 `agents` / `sessions` / `rounds` 区分场景。
+
+只比较两边都存在的场景；只有当前结果的新场景标为“新增”，只有基线的标为“基线独有”，
+都不会被误判为回归。选 `--max-ratio 1.25` 表示允许 25% 的同机抖动；共享容器或首次接入
+可以先用 `--warn-only` 观察几轮，再把阈值收紧。
+
+### 9.2 每周 CI
+
+`.github/workflows/bench.yml` 每周一 19:10 UTC（北京时间周二 03:10）运行，也支持手动
+触发。流程是：
+
+1. 跑 `tests/bench` 自检，确认门禁与基准基础设施本身没有坏；
+2. 复跑分层套件（spec / decision / pipeline / e2e）与 `tools/bench.py --all`；
+3. 从 `actions/cache` 恢复上一次成功运行的分层结果，作为滚动基线；
+4. 用 `tools/bench_gate.py --max-ratio 2.5` 比较；首次运行只建立基线；
+5. 把结果写进 Job Summary，并上传 `bench-layered.json`、`bench-e2e.json` 与
+   `bench-gate.md` 三个 artifact。
+
+CI 阈值取 2.5×，明显宽于本地的 1.25×：GitHub 共享 runner 的调度噪声比固定开发机大，
+这一步主要拦“数量级退化”（例如误引入同步 I/O 或重复全量扫描），精确的 10%～25% 回归
+仍应在同机用 9.1 的流程判断。需要更严格的门禁时，把工作流里的 `--max-ratio` 调小即可。
+
+### 9.3 本轮冒烟
+
+P32 在开发机上用 spec 套件（roles=1/8，每场景 3 个样本，共 10 个场景）验证了
+“写基线 → 再比较”的闭环：
+
+| 步骤 | 命令 | 结果 |
+| --- | --- | --- |
+| 写基线 | `tests.bench --suite spec ... --write-baseline` | 10 个场景写入 |
+| 再比较 | `bench_gate --baseline ... --max-ratio 1.25` | 10 个场景全部“持平”，回归 0 |
+| 门禁单测 | `pytest tests/bench/test_bench_gate.py -q` | 5 passed |
+
+同一轮 spec 场景的中位数（毫秒）示例：`yaml-parse roles=1` 0.756、`load roles=1` 0.837、
+`load roles=8` 1.813、`validate roles=8` 0.010。它们只用于确认流程可执行，不作为新的
+性能承诺；正式回归仍以同机交替基线与 9.1 的阈值比较为准。

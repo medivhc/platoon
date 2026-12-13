@@ -79,8 +79,8 @@ python tools/check_trace.py              # 可追溯性：每个 [MVP] 功能点
 在当前分支上的预期结果（与本指南编写时一致）：
 
 ```text
-558 passed, 4 skipped                   # 不设置 PLATOON_PENDING
-558 passed, 4 skipped                   # PLATOON_PENDING=xfail
+573 passed, 4 skipped                   # 不设置 PLATOON_PENDING
+573 passed, 4 skipped                   # PLATOON_PENDING=xfail
 功能点 83 个，其中 MVP 49 个；已有测试覆盖的 MVP：49/49
 ```
 
@@ -937,7 +937,7 @@ python tools/check_trace.py      # 确认你引用的功能点 ID 真实存在
 ## 10. 当前能力边界
 
 下表是当前代码的真实状态（1.1.0 发布包）。完整测试全绿：
-**558 passed / 4 skipped**（不设置 `PLATOON_PENDING` 也全绿，没有 xfailed；跳过项为 Windows 专用脚本用例与 API 已存在的自检）。
+**573 passed / 4 skipped**（不设置 `PLATOON_PENDING` 也全绿，没有 xfailed；跳过项为 Windows 专用脚本用例与 API 已存在的自检）。
 
 ### 已实现
 
@@ -1015,6 +1015,10 @@ python tools/ci_summary.py report.xml   # 生成按模块统计的实现进度
 
 # 性能基准（启动、任务延迟、CLI 冷启动、50 路并发吞吐）
 python tools/bench.py --all --repeat 30 --agents 1 3 8 --sessions 50 --rounds 10
+python -m tests.bench --suite all --repeat 10 --json --output /tmp/bench.json
+python tools/bench_gate.py --current /tmp/bench.json --write-baseline /tmp/bench-baseline.json
+python tools/bench_gate.py --current /tmp/bench.json \
+  --baseline /tmp/bench-baseline.json --max-ratio 1.25 --report /tmp/bench-gate.md
 
 # Lint 与类型检查
 ruff check .

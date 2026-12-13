@@ -1,4 +1,4 @@
-"""harness 契约接口的回归契约测试（ORG / REC / AGENT）。
+"""harness 契约接口的回归契约测试（ORG / REC / AGENT / SUP / COMM / API）。
 
 这里只钉住 ``tests/e2e/harness/harness.py`` 里 `OrgHandle` / `PlatoonAPI`
 声明的外部可见形状：字段集合、类型与错误码。产品和测试基础设施重构时，只要
@@ -17,7 +17,12 @@ import pytest
 from tests.e2e.conftest import WORKSPACE_TEST
 from tests.e2e.flows import ACCEPT, GOAL, delegate_to_dev, deliver_ok
 from tests.e2e.harness import (
+    ERR_INVALID_ORG_SPEC,
+    ERR_INVALID_RECORDING,
+    ERR_KB_NOT_FOUND,
+    ERR_MODEL_UNAVAILABLE,
     LIFE_STATES,
+    SUPERVISOR_STATES,
     TASK_STATES,
     WAIT,
     ScriptedModel,
@@ -48,6 +53,21 @@ AGENT_FIELDS = {"role", "reports_to", "state", "model", "duty"}
 # 树节点（根节点没有 state）。
 TREE_NODE_FIELDS = {"name", "state", "children"}
 TREE_ROOT_FIELDS = {"name", "children"}
+
+# OrgHandle.supervisor() 的顶层字段与事件字段（事件可以带可选的 reason）。
+SUPERVISOR_FIELDS = {"state", "reason", "task", "events"}
+SUPERVISOR_EVENT_FIELDS = {"kind", "agent", "task"}
+
+# OrgHandle.usage() 的字段（agent 与组织总计共用同一形状）。
+USAGE_FIELDS = {
+    "used",
+    "limit",
+    "remaining",
+    "model_calls",
+    "model_cost",
+    "spend",
+    "utilization",
+}
 
 
 def _run_minimal_loop(launch, model):
@@ -82,6 +102,33 @@ def _assert_tree_node(node, agents):
     assert isinstance(node["children"], list)
     for child in node["children"]:
         _assert_tree_node(child, agents)
+
+
+def _assert_supervisor(snapshot):
+    assert set(snapshot) == SUPERVISOR_FIELDS, f"监督者快照字段漂移：{sorted(snapshot)}"
+    assert snapshot["state"] in SUPERVISOR_STATES, f"未知监督状态：{snapshot['state']!r}"
+    assert snapshot["reason"] is None or isinstance(snapshot["reason"], str)
+    assert snapshot["task"] is None or isinstance(snapshot["task"], str)
+    assert isinstance(snapshot["events"], list)
+    for event in snapshot["events"]:
+        assert set(event) >= SUPERVISOR_EVENT_FIELDS, f"监督事件字段漂移：{sorted(event)}"
+        assert isinstance(event["kind"], str)
+        assert event["agent"] is None or isinstance(event["agent"], str)
+        assert event["task"] is None or isinstance(event["task"], str)
+        if "reason" in event:
+            assert isinstance(event["reason"], str)
+
+
+def _reject_three_times(org, model):
+    """dev 交付 3 次、pm 打回 3 次，把任务推进到 awaiting_human。"""
+    reject = turn("reject", reason="还是不行")
+    _, child = delegate_to_dev(
+        org,
+        model,
+        dev=[deliver_ok(), deliver_ok(), deliver_ok()],
+        pm_after=[reject, reject, reject],
+    )
+    return org.wait_task(child["id"], "awaiting_human")
 
 
 # ---------------------------------------------------------------- ORG ----
@@ -165,6 +212,94 @@ def test_contract_org_unknown_lookups_raise_stable_error_codes(launch):
     expect_error(lambda: org.usage("nobody"), "unknown_agent")
 
 
+# ---------------------------------------------------------------- SUP ----
+@pytest.mark.mvp
+@pytest.mark.feature("F-SUP-005")
+def test_contract_org_supervisor_snapshot_has_the_documented_shape(launch, model):
+    org = launch()
+    _assert_supervisor(org.supervisor())
+    assert org.supervisor()["state"] == "normal"
+    assert org.supervisor()["events"] == []
+
+    task = _reject_three_times(org, model)
+    snapshot = org.wait_supervisor("awaiting_human")
+    _assert_supervisor(snapshot)
+    assert snapshot["task"] == task["id"]
+    assert isinstance(snapshot["reason"], str)
+    assert snapshot["reason"]
+    # 等待人工接管会留下一条可解释的事件，事件里的任务必须指回原任务。
+    assert any(event["task"] == task["id"] for event in snapshot["events"])
+
+
+@pytest.mark.mvp
+@pytest.mark.feature("F-SUP-003")
+def test_contract_org_takeover_reports_stable_error_codes(launch, model):
+    org = launch()
+    task = _reject_three_times(org, model)
+
+    org.takeover(task["id"], "deliver", {"artifact": "human_login.py"})
+    done = org.wait_task(task["id"], "succeeded")
+    assert done["result"] == {"artifact": "human_login.py"}
+
+    expect_error(lambda: org.takeover(task["id"], "cancel"), "task_already_ended")
+    expect_error(lambda: org.takeover("t-does-not-exist", "cancel"), "unknown_task")
+
+
+@pytest.mark.mvp
+@pytest.mark.feature("F-SUP-004")
+def test_contract_org_violations_returns_an_integer_for_known_agents(launch):
+    org = launch()
+    for agent in org.agents():
+        count = org.violations(agent)
+        assert isinstance(count, int)
+        assert not isinstance(count, bool)
+        assert count == 0
+
+
+# --------------------------------------------------------------- COMM ----
+@pytest.mark.mvp
+@pytest.mark.feature("F-COMM-001")
+def test_contract_org_publish_and_received_have_the_documented_shape(launch):
+    org = launch()
+    org.publish("org/eng/dev/build", {"ok": True, "n": 1})
+
+    [message] = wait_until(
+        lambda: org.received("dev"),
+        lambda messages: len(messages) == 1,
+        what="dev 收到一条频道消息",
+    )
+    assert set(message) == {"channel", "body"}
+    assert message["channel"] == "org/eng/dev/build"
+    assert message["body"] == {"ok": True, "n": 1}
+    # 未订阅的 agent 仍然返回列表，而不是抛错或返回 None。
+    assert org.received("qa") == []
+
+
+@pytest.mark.mvp
+@pytest.mark.feature("F-STATE-001")
+def test_contract_org_kb_get_shape_and_missing_key_error(launch):
+    org = launch()
+    kb = org.kb_get("policy/code-style")
+
+    assert set(kb) == {"value", "version", "owner"}
+    assert isinstance(kb["version"], int)
+    assert isinstance(kb["owner"], str)
+    assert isinstance(kb["value"], (str, int, float, bool, dict, list)) or kb["value"] is None
+
+    err = expect_error(lambda: org.kb_get("policy/missing"), ERR_KB_NOT_FOUND)
+    assert isinstance(err.reason, str)
+    assert "policy/missing" in err.reason
+
+
+@pytest.mark.mvp
+@pytest.mark.feature("F-TASK-006")
+def test_contract_org_cancel_reports_stable_error_codes(launch, model):
+    org, root = _run_minimal_loop(launch, model)
+
+    expect_error(lambda: org.cancel(root), "task_already_ended")
+    expect_error(lambda: org.cancel("t-does-not-exist"), "unknown_task")
+
+
 # ---------------------------------------------------------------- REC ----
 @pytest.mark.mvp
 @pytest.mark.feature("F-REC-001")
@@ -186,6 +321,17 @@ def test_contract_recording_document_exposes_the_documented_lists(api, launch, m
         assert isinstance(rec[key], list), f"{key} 必须是列表"
     assert isinstance(rec["version"], int)
     assert (root, "succeeded") in {(e["task"], e["state"]) for e in rec["task_events"]}
+
+    # 人类操作条目只需要稳定的最小字段；actor 是可选的成员身份。
+    assert rec["human_actions"], "闭环里没有录到人类操作"
+    for action in rec["human_actions"]:
+        assert {"action", "payload", "after_seq"} <= set(action)
+        assert isinstance(action["action"], str)
+        assert isinstance(action["payload"], dict)
+        assert isinstance(action["after_seq"], int)
+        assert not isinstance(action["after_seq"], bool)
+        if "actor" in action:
+            assert isinstance(action["actor"], str)
 
 
 @pytest.mark.mvp
@@ -360,15 +506,7 @@ def test_contract_agent_budget_and_usage_have_the_documented_shape(spec, launch,
     assert total["limit"] >= 50
 
     detail = org.usage("dev")
-    assert set(detail) == {
-        "used",
-        "limit",
-        "remaining",
-        "model_calls",
-        "model_cost",
-        "spend",
-        "utilization",
-    }
+    assert set(detail) == USAGE_FIELDS
     assert detail["used"] == 5
     assert detail["limit"] == 50
     assert detail["remaining"] == 45
@@ -376,3 +514,60 @@ def test_contract_agent_budget_and_usage_have_the_documented_shape(spec, launch,
     assert isinstance(detail["model_calls"], int)
     assert isinstance(detail["model_cost"], int)
     assert isinstance(detail["utilization"], float)
+
+    total_usage = org.usage()
+    assert set(total_usage) == USAGE_FIELDS
+    assert total_usage["used"] >= 5
+    assert total_usage["limit"] >= 50
+    assert isinstance(total_usage["remaining"], int)
+    assert isinstance(total_usage["model_calls"], int)
+    assert isinstance(total_usage["model_cost"], int)
+    assert isinstance(total_usage["spend"], int)
+    assert isinstance(total_usage["utilization"], float)
+
+
+# ---------------------------------------------------------------- API ----
+@pytest.mark.mvp
+@pytest.mark.feature("F-ORG-002")
+def test_contract_api_launch_reports_invalid_spec_location_and_reason(api, spec, model, record_dir, tmp_path):
+    spec.roles["dev"]["reports_to"] = "ghost"
+    path = spec.write(tmp_path / "bad-org.yaml")
+
+    err = expect_error(
+        lambda: api.launch(path, model=model, record_dir=record_dir),
+        ERR_INVALID_ORG_SPEC,
+    )
+    assert isinstance(err.location, str)
+    assert err.location
+    assert isinstance(err.reason, str)
+    assert "ghost" in err.reason
+
+
+@pytest.mark.mvp
+@pytest.mark.feature("F-AGENT-001")
+def test_contract_api_launch_reports_unavailable_model(api, spec, llm, model, record_dir, tmp_path):
+    spec.roles["qa"]["model"] = "gpt-x"
+    llm.unavailable("gpt-x")
+    path = spec.write(tmp_path / "org.yaml")
+
+    err = expect_error(
+        lambda: api.launch(path, model=model, llm=llm, record_dir=record_dir),
+        ERR_MODEL_UNAVAILABLE,
+    )
+    assert isinstance(err.reason, str)
+    assert "gpt-x" in err.reason
+
+
+@pytest.mark.mvp
+@pytest.mark.feature("F-REC-001")
+def test_contract_api_load_recording_rejects_malformed_documents(api, tmp_path):
+    corrupt = tmp_path / "corrupt.rec"
+    corrupt.write_text("{not json", encoding="utf-8")
+    err = expect_error(lambda: api.load_recording(corrupt), ERR_INVALID_RECORDING)
+    assert isinstance(err.reason, str)
+    assert err.reason
+
+    incomplete = tmp_path / "incomplete.rec"
+    incomplete.write_text('{"messages": [], "task_events": [], "model_calls": []}', encoding="utf-8")
+    err = expect_error(lambda: api.load_recording(incomplete), ERR_INVALID_RECORDING)
+    assert "version" in (err.reason or "")

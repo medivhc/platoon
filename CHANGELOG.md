@@ -11,6 +11,16 @@
 
 - 全量测试 `770 passed, 4 skipped`，MVP 功能点覆盖 `51/51`；各迭代的历史计数保留在下方条目中。
 
+### 性能
+
+- API 套件基准复跑（P76）：在 `c906eb6` 上重跑 spec / decision / pipeline / e2e 与 CLI
+  冷启动的 3×5 矩阵，并对照第 14 节 `e59a77f` 做同负载交替 A/B（e2e 5 对、CLI 12 对）。
+  e2e p50 比值 0.97–1.05、p95 0.94–1.05，CLI 0.997 / 0.988，均低于 1.10 回归线；
+  CLI 不存在可复现回归。另清理重复的 HTTP 渲染模块（`_http_views.py` 与
+  `metrics_render.py`），恢复 ruff 与模块健康度门禁。
+  见 [`docs/benchmarks.md`](docs/benchmarks.md) 第 16 节与
+  [`docs/acceptance/p76-perf.md`](docs/acceptance/p76-perf.md)。
+
 ### 测试
 
 - 并发/异常注入边界与压测（P71）：新增 9 条边界用例，覆盖限流并发配额与窗口 cutoff、

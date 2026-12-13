@@ -21,6 +21,8 @@
 >   启动、任务与 CLI 冷启动；
 > - 第 15 节是 P71 在 `d7618fa` 上的小规模并发/异常边界压测，记录新增边界用例与
 >   `tools/bench.py` / `python -m tests.bench` 的单轮小样本观测。
+> - 第 16 节是 P76 在 `c906eb6` 上的 API 套件 3×5 复跑与同负载 A/B，对照第 14 节
+>   确认 P70 告警、成员拆分与 P71 边界用例合入后没有性能回归。
 
 ## 1. 如何复现
 
@@ -1315,3 +1317,160 @@ python -m tests.bench --suite all --repeat 5 --roles 1 8 \
 - 启动与导出路径的 p95 在本轮共享容器负载下有明显长尾，中位数保持稳定；本节不做跨节
   回归判定，回归门禁仍以第 9 节的同负载基准与第 14 节的配对 A/B 为准。
 - 全量测试 `770 passed, 4 skipped`；新增 9 条边界用例全部通过。
+
+## 16. P76 API 套件基准复跑：P70 / P71 合入后的 p50 / p95（3×5 + 同负载 A/B）
+
+P76 在最新 `origin/main`（`c906eb6`，P70 告警、P75 成员拆分、P70-alerts 与 P71 边界用例
+均已合入）上重跑第 14 节的 API 套件矩阵与 CLI 冷启动，确认这些改动没有把启动、任务链、
+吞吐或冷启动拖慢。判定口径与第 13 / 14 节一致：跨时段绝对值只作趋势，回归判定以同负载
+交替 A/B 为准，比值超过 1.10 才视为需要修复的代码回归。
+
+**结论：相对第 14 节 `e59a77f` 的 5 对 e2e A/B，p50 比值 0.97–1.05、p95 比值 0.94–1.05；
+12 对 CLI 冷启动 A/B 为 0.997 / 0.988。全部低于 1.10，未发现需要修复的性能回归，本轮
+不修改热路径产品代码。**
+
+### 16.1 环境与方法
+
+| 项 | 值 |
+| --- | --- |
+| 机器 | Linux 5.15 x86_64，12th Gen Intel i7-12700，20 逻辑核（共享容器） |
+| Python | 3.13.5（CPython，`/home/appen/repos/platoon/.venv`） |
+| 当前 | `c906eb6`（P70 告警、P75 成员拆分、P71 边界用例已合入），另清理一个重复渲染模块 |
+| 对照 | 第 14 节 P70（`e59a77f`），独立 worktree |
+| 分支 / 工作树 | `p76-perf`（独立 worktree，不占用共享主仓库） |
+| 测量时间 | 2026-12-14 07:30–07:41 +0800 |
+| 采样 | 3 轮 × 每场景 5 个样本；每轮前先跑一次完整预热不计入样本 |
+| 汇总 | 每场景先取单轮中位数 / p95，再取 3 轮的中位数 / p95 |
+| 宿主机负载 | 3×5 窗口约 2–7；A/B 主窗口约 2–9（`/proc/loadavg` 1 分钟值） |
+| 进程隔离 | spec / decision / pipeline / e2e / CLI 各自独立进程 |
+
+3×5 复现命令（预热一轮后跑 3 轮）：
+
+```bash
+export PYTHONPATH="$PWD/src"
+for suite in spec decision pipeline e2e; do
+  python -m tests.bench --suite "$suite" --repeat 5 \
+    --throughput-tasks 500 --throughput-rounds 5 \
+    --json --output "/tmp/p76-warmup-$suite.json"
+done
+python tools/bench.py --cli --repeat 10 --json > /tmp/p76-warmup-cli.json
+for round in 1 2 3; do
+  for suite in spec decision pipeline e2e; do
+    python -m tests.bench --suite "$suite" --repeat 5 \
+      --throughput-tasks 500 --throughput-rounds 5 \
+      --json --output "/tmp/p76-$suite-r$round.json"
+  done
+  python tools/bench.py --cli --repeat 10 --json > "/tmp/p76-cli-r$round.json"
+done
+```
+
+同负载 A/B 复现命令（对照组为 `e59a77f` 的独立 worktree，奇数对先跑对照、偶数对先跑当前）：
+
+```bash
+for pair in 1 2 3 4 5; do
+  # 交替顺序，避免总让一侧先跑
+  (cd ../platoon-e59-base && PYTHONPATH="$PWD/src" python -m tests.bench --suite e2e \
+     --repeat 5 --throughput-tasks 500 --throughput-rounds 5 --json --output "/tmp/base-e2e-$pair.json")
+  (cd . && PYTHONPATH="$PWD/src" python -m tests.bench --suite e2e \
+     --repeat 5 --throughput-tasks 500 --throughput-rounds 5 --json --output "/tmp/cur-e2e-$pair.json")
+done
+for pair in $(seq 1 12); do
+  (cd ../platoon-e59-base && PYTHONPATH="$PWD/src" python tools/bench.py --cli --repeat 10 --json > "/tmp/base-cli-$pair.json")
+  (cd . && PYTHONPATH="$PWD/src" python tools/bench.py --cli --repeat 10 --json > "/tmp/cur-cli-$pair.json")
+done
+```
+
+`tools/bench.py --cli --repeat 10` 仍取 5 个冷启动样本；每个样本都是新的
+`python -m platoon --version` 子进程，包含解释器启动与模块导入。原始 JSON 保存在
+`/tmp/opencode/p76-perf/`，不随仓库提交。A/B 主窗口之后又跑过一次复核，但宿主机
+load average 升到 16 以上，单对比值出现 0.15–15 的极端离散，已整体丢弃，不参与判定。
+
+### 16.2 3×5 绝对观测
+
+端到端与 CLI（中位数 / p95，毫秒）：
+
+| 场景 | 第 14 节 P70（`e59a77f`） | P76（`c906eb6`） | 相对第 14 节 |
+| --- | ---: | ---: | ---: |
+| launch roles=1 | 2.199 / 2.601 | 1.973 / 2.337 | -10.3% / -10.1% |
+| launch roles=8 | 3.736 / 3.937 | 3.418 / 3.672 | -8.5% / -6.7% |
+| task-direct | 0.221 / 0.328 | 0.189 / 0.304 | -14.5% / -7.3% |
+| task-pm | 0.335 / 0.420 | 0.351 / 0.432 | +4.8% / +2.9% |
+| task-throughput | 0.238ms（约 4195/s） | 0.234ms（约 4274/s） | -1.7%（+1.9%） |
+| cli-cold-start | 33.732 / 33.968 | 32.777 / 33.494 | -2.8% / -1.4% |
+
+分层微基准（中位数，毫秒）：
+
+| 场景 | 参数 | 第 14 节 P70 | P76 | 相对第 14 节 |
+| --- | --- | ---: | ---: | ---: |
+| spec/load | roles=1 | 0.8430 | 0.8697 | +3.2% |
+| spec/load | roles=8 | 1.8394 | 1.8520 | +0.7% |
+| spec/load | roles=50 | 7.6798 | 7.6369 | -0.6% |
+| decision/build-messages | 大上下文 4296 字符 | 0.0194 | 0.0191 | -1.5% |
+| decision/decide | valid 79 字符 | 0.0017 | 0.0017 | 0.0% |
+| pipeline/action-delegate | delegate | 0.0097 | 0.0098 | +1.0% |
+| pipeline/action-deliver | deliver | 0.0061 | 0.0061 | 0.0% |
+| pipeline/scheduler-call | call | 0.0176 | 0.0142 | -19.3% |
+| pipeline/snapshot-publish | warm, 1000 任务 | 0.1474 | 0.1483 | +0.6% |
+| pipeline/snapshot-publish | cold, 1000 任务 | 5.2004 | 4.9335 | -5.1% |
+| pipeline/recorder-export | 200 条消息 | 1.9324 | 1.9329 | 0.0% |
+
+绝对数字与第 14 节处于同一数量级：启动、直接交付与 CLI 冷启动更低，PM 委派链与 spec
+加载在 ±5% 内，微基准的单项差异主要由共享容器调度决定。16.2 只保留原始观测，回归判定
+见 16.3。
+
+单轮离散度（p50，毫秒）：
+
+| 场景 | 第 1 轮 | 第 2 轮 | 第 3 轮 |
+| --- | ---: | ---: | ---: |
+| launch roles=1 | 1.994 | 1.973 | 1.933 |
+| launch roles=8 | 3.522 | 3.414 | 3.418 |
+| task-direct | 0.189 | 0.261 | 0.183 |
+| task-pm | 0.351 | 0.364 | 0.312 |
+| task-throughput | 0.234 | 0.253 | 0.234 |
+| cli-cold-start | 31.618 | 34.480 | 32.777 |
+
+三发起伏都在共享容器的正常抖动范围内，没有出现第 13 节那样的持续高负载段。
+
+### 16.3 同负载 A/B：当前 vs 第 14 节（`e59a77f`）
+
+5 对交替测量，p50 / p95 为 5 对的非加权中位数，比值 = 当前 / 对照：
+
+| 场景 | 对照 p50 | 当前 p50 | p50 比值 | 对照 p95 | 当前 p95 | p95 比值 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| launch roles=1 | 1.954 | 1.894 | 0.970 | 2.365 | 2.233 | 0.944 |
+| launch roles=8 | 3.348 | 3.337 | 0.997 | 3.576 | 3.495 | 0.968 |
+| task-direct | 0.192 | 0.187 | 1.000 | 0.296 | 0.289 | 0.936 |
+| task-pm | 0.326 | 0.340 | 1.050 | 0.382 | 0.458 | 1.054 |
+| task-throughput | 0.230（约 4355/s） | 0.234（约 4270/s） | 1.009 | 0.243 | 0.241 | 0.994 |
+| cli-cold-start（12 对） | 32.169 | 32.186 | 0.997 | 34.367 | 33.098 | 0.988 |
+
+e2e 关键路径 p50 比值为 0.97–1.05，p95 为 0.94–1.05；12 对 CLI 冷启动 p50 单对比值为
+0.91–1.30、中位数 0.997，p95 中位数 0.988。没有一项超过 1.10 的回归线，CLI 冷启动不存在
+可复现回归。
+
+### 16.4 代码面核对与重复模块清理
+
+`git diff e59a77f..c906eb6 -- src/platoon` 的改动集中在：
+
+- P70 告警：新增 `alerts.py`，`Org.metrics()` 增加告警字段；
+- P75 拆分：`membership.py` 的模型 / 策略 / 审计 / 存储拆到 `_membership_*`；
+- 监控渲染：`httpapi.py` 的 Prometheus / dashboard 渲染抽到 `metrics_render.py`；
+- CLI 远程审批：`cli_commands.py` / `cli_parser.py` / `remote.py` 的少量参数与提示；
+- 调度器、任务状态机、快照、录制、spec 与决策链路未改动。
+
+合并 P70 告警与 P-next-accept 时同时留下了 `metrics_render.py` 与 `_http_views.py` 两份
+等价渲染模块，`httpapi.py` 同时导入两者，触发 `ruff F401`。本轮删除未被引用的
+`_http_views.py`，保留 `metrics_render.py`，行为不变。`python -X importtime -m platoon
+--version` 显示 CLI 冷启动不导入 `platoon.httpapi`，因此该清理不影响基准路径；3×5 在
+清理后的最终树上复跑，A/B 在同一实现路径上完成。
+
+### 16.5 回归筛查与结论
+
+- API 套件：启动、直接交付、PM 委派链与顺序吞吐在 16.3 的 p50 比值为 0.97–1.05，
+  p95 为 0.94–1.05，均低于 1.10；没有需要修复的性能回归。
+- CLI：12 对 A/B 的 p50 / p95 中位比值为 0.997 / 0.988，绝对 3×5 也从 33.732ms 降到
+  32.777ms；不存在冷启动回归，本轮不修改 CLI 路由、提示表或导入路径。
+- 代码卫生：删除重复渲染模块后 `ruff`、`check_health` 与全量测试恢复通过；最大模块仍为
+  `org.py`（855 行）。
+- 环境注记：本轮 3×5 与 A/B 的绝对毫秒数仍受共享容器影响，跨节对比只作为趋势参考；
+  判定以同负载配对 A/B 为准（另见第 9 节 `tools/bench_gate.py`）。

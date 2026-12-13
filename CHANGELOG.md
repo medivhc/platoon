@@ -5,6 +5,14 @@
 
 ## [Unreleased]
 
+### 修复
+
+- 回放对比稳定性（P51）：`compare()` 的静止判定不再只看调度器空闲 20ms，而是同时要求
+  录制中已到期（`after_seq <= current_seq`）的人类操作全部注入，避免回放首个 tick 尚未
+  开始时被误判为“回放完成”（W-73 复测中的偶发竞态）。新增确定性回归
+  `tests/unit/test_compare_drive.py`，见
+  [`docs/acceptance/p51-replay-stability.md`](docs/acceptance/p51-replay-stability.md)。
+
 ## [1.1.0] - 2026-12-13
 
 对外发布说明见 [v1.1.0 release notes](docs/release-notes/v1.1.0.md)。

@@ -7,7 +7,7 @@
 > 以及请求限流、崩溃自动恢复、滚动升级与回滚工具；多成员组织提供 owner/admin/member 权限矩阵、
 > token 邀请与浏览器接受页、成员分页筛选、移除/角色变更与可查询审计日志。
 
-> 仓库按 spec-driven TDD 推进，当前 `521 passed, 4 skipped`，MVP 功能点覆盖 `49/49`。
+> 仓库按 spec-driven TDD 推进，当前 `520 passed, 4 skipped`，MVP 功能点覆盖 `49/49`。
 
 **第一次使用按这个顺序走：**
 
@@ -249,22 +249,11 @@ platoon members examples/demo/team-org.yaml --record-dir recordings --json
 platoon members examples/demo/team-org.yaml --role admin --limit 20 --offset 0 --json
 platoon permissions examples/demo/team-org.yaml --json
 
-# 邀请：记下输出里的 accept_path
+# 邀请 → 接受页 → 改角色 → 审计
 platoon invite examples/demo/team-org.yaml dave --role member --as alice \
   --record-dir recordings --json
-```
-
-`serve` 是前台阻塞进程。另开一个终端保持服务运行：
-
-```bash
 platoon serve examples/demo/team-org.yaml --record-dir recordings --port 8080
-# 浏览器打开 invite 返回的 accept_path：
-# http://127.0.0.1:8080/invitations/inv_xxx
-```
-
-接受完成后回到原终端改角色并审计：
-
-```bash
+# 打开返回的 accept_path：http://127.0.0.1:8080/invitations/inv_xxx
 platoon role examples/demo/team-org.yaml dave admin --as alice \
   --record-dir recordings --json
 platoon audit examples/demo/team-org.yaml --as alice --action member.role --json

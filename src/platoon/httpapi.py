@@ -37,8 +37,11 @@ from .errors import (
     ERR_MEMBER_NOT_FOUND,
     ERR_METHOD_NOT_ALLOWED,
     ERR_NOT_FOUND,
+    ERR_PERMISSION_DENIED,
+    ERR_RATE_LIMITED,
     ERR_UNAUTHORIZED,
-    ERROR_CATALOG,
+    ERR_UNKNOWN_AGENT,
+    ERR_UNKNOWN_TASK,
     PlatoonError,
 )
 from .org import Org

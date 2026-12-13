@@ -30,12 +30,15 @@
 | 15 | 完整用户旅程：安装 → 创建组织 → 下发 → 审批/返工 → 回放 | `./install.sh` + 手写 org/turns + `platoon validate` + `run --submit --export` + `replay` | `test_install_create_org_submit_approve_and_replay` |
 | 16 | 成员流：邀请 → 接受页 → 角色/审计 → 分页筛选 → 过期/撤销 | `platoon serve` + `invite` + 浏览器接受页 `303` + `role`/`audit` + `members` + `revoke` | `test_members_e2e_covers_invitation_acceptance_audit_and_paging` |
 | 17 | 验收脚本边界：安装失败 / CLI 入口缺失仍产出失败报告 | `journey_e2e.py --python <missing>` / `smoke_e2e.py --platoon <missing>` | `test_journey_e2e_writes_report_when_install_fails`、`test_smoke_e2e_reports_missing_platoon_without_traceback` |
+| 18 | 统一 e2e 套件编排 | `make e2e` / `python scripts/e2e_suite.py --profile full` | `test_e2e_suite.py` |
 
 ## 运行
 
 ```bash
 pytest tests/acceptance -q
 PLATOON_PENDING=xfail pytest tests/ -q   # CI 同款全量门槛
+make e2e                                 # 统一套件：journey + smoke + members + release
+make e2e-quick                           # 快速回归：smoke + members
 ```
 
 这些用例会在临时目录里启动真实子进程，不会改写仓库里的 `recordings/`。`demo.sh` 的录制输出
@@ -53,7 +56,7 @@ python scripts/members_e2e.py --source --report docs/acceptance/p46-members-e2e.
 
 ## 发布前检查
 
-- [ ] 十七条验收路径全部通过
+- [ ] 十八条验收路径全部通过
 - [ ] `README.md` 的「5 分钟快速上手」命令与 `scripts/` 实际行为一致
 - [ ] `examples/demo/run.json` 能被当前版本回放
 - [ ] `scripts/clean.sh` 不会误删源码、`.git` 或 `examples/`

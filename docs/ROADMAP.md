@@ -299,3 +299,22 @@ CHANGELOG 记录。
 
 - 全量测试：`589 passed, 4 skipped`；静态检查与文档检查全绿。
 - 验收记录：[`docs/acceptance-p58.md`](acceptance-p58.md)。
+
+## P59 · v1.2.0 发布定稿（`p59-release-finalize`）
+
+**目标**：把 v1.2.0 从发布候选定稿为正式发布，统一 CHANGELOG、版本号、发布说明、发布
+检查清单与 README 安装指引，并修复合入后遗留的模块加载回归。
+
+### 目标清单
+
+- [x] 版本三处统一为 `1.2.0`，`tools/check_version.py` 通过。
+- [x] CHANGELOG 将 Unreleased 归入 `[1.2.0]`，补发布说明链接与 P59 定稿条目。
+- [x] 更新 `docs/release-notes/v1.2.0.md` 为正式发布状态，补 P58/P59 内容与最终测试计数。
+- [x] 核对 `docs/release-checklist.md` 发布物清单与 README 安装指引一致。
+- [x] 修复 `httpapi.py` 丢失 `ERROR_CATALOG` 导入导致 `NameError`、pytest 无法收集的回归。
+- [x] 全量 pytest、trace、文档计数与版本检查全绿。
+
+### 执行结果（2026-12-13）
+
+- 全量测试：`598 passed, 4 skipped`。
+- 验收记录：[`docs/acceptance/p59-release-finalize.md`](acceptance/p59-release-finalize.md)。

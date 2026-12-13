@@ -29,11 +29,8 @@ from .errors import (
     ERR_INVALID_REQUEST,
     ERR_METHOD_NOT_ALLOWED,
     ERR_NOT_FOUND,
-    ERR_PERMISSION_DENIED,
-    ERR_RATE_LIMITED,
     ERR_UNAUTHORIZED,
-    ERR_UNKNOWN_AGENT,
-    ERR_UNKNOWN_TASK,
+    ERROR_CATALOG,
     PlatoonError,
 )
 from .org import Org

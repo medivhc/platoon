@@ -2,12 +2,12 @@
 
 把 L4 智驾中间件的工程方法引入多 agent 协作，让一群 agent 像一家靠谱的公司一样工作：分工明确、协作灵活、越做越好，出了问题有人兜底。
 
-> 状态：**1.2.0 发布候选**。当前分支 MVP 50 个功能点全部实现；CLI 提供校验、运行、录制、确定性回放与回放对比；
+> 状态：**1.2.0 正式发布**。当前分支 MVP 50 个功能点全部实现；CLI 提供校验、运行、录制、确定性回放与回放对比；
 > 发布包包含一键安装、安装后 smoke、单命令脚本、示例回放、版本一致性检查与干净环境安装验证，
 > 以及请求限流、崩溃自动恢复、滚动升级与回滚工具；多成员组织提供 owner/admin/member 权限矩阵、
 > token 邀请与浏览器接受页、成员分页筛选、移除/角色变更与可查询审计日志。
 
-> 仓库按 spec-driven TDD 推进，当前 `589 passed, 4 skipped`，MVP 功能点覆盖 `50/50`。
+> 仓库按 spec-driven TDD 推进，当前 `598 passed, 4 skipped`，MVP 功能点覆盖 `50/50`。
 
 **第一次使用按这个顺序走：**
 
@@ -420,7 +420,7 @@ python scripts/rolling_upgrade.py status --root /srv/platoon --json  # 升级/�
 - [用户指南](docs/USER-GUIDE.md)：组织声明、CLI、任务模型、频道/知识、错误码与排查
 - [tracekit 接入与埋点](docs/TRACING.md)：开启 NDJSON 事件、pipeline/派工/收工/验收事件与查询命令
 - [变更日志](CHANGELOG.md)：1.2.0 的对外变更、发布与已知边界
-- [v1.2.0 发布说明](docs/release-notes/v1.2.0.md)：审批 UX、API 错误语义、发布候选与已知边界（历史版本：[v1.1.0](docs/release-notes/v1.1.0.md)、[v1.0.0](docs/release-notes/v1.0.0.md)）
+- [v1.2.0 发布说明](docs/release-notes/v1.2.0.md)：审批 UX、API 错误语义、正式发布与已知边界（历史版本：[v1.1.0](docs/release-notes/v1.1.0.md)、[v1.0.0](docs/release-notes/v1.0.0.md)）
 - [W17 v1.0.0 发布验收](docs/acceptance/w17-release.md)：tag、构建、安装、smoke 与质量门槛证据
 - [W18 真实干净环境安装](docs/acceptance/w18-install-real.md)：全新 venv、安装 smoke、HTTP 渠道与用量明细
 - [W53 CLI 功能点契约](docs/acceptance/w53-cli.md)：校验、运行、查询、人工操作、录制回放与退出码证据

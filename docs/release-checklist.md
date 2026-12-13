@@ -1,16 +1,30 @@
 # Platoon 发布检查清单（v1.0 GA 与后续候选）
 
-> 最近复验：2026-12-13，分支 `w82-ga-v3`（rebase 到 `origin/main@3140f13`，含 P29 / P30 / P31 / W-80 续作）
-> 验收环境：Linux x86_64；Python 3.12.16；pytest 9.2.0；ruff 0.17.7；mypy 2.4.1
-> 结论：**通过**。`full` 发布演练 11/11 通过；全量测试 `340 passed, 4 skipped`；
-> 可追溯性 `MVP 49/49`；P31 Shell 入口守护 5/5 通过。完整证据见
-> [`docs/acceptance/w82-ga-v3.md`](acceptance/w82-ga-v3.md) 与
-> [`docs/acceptance/p31-release-drill.md`](acceptance/p31-release-drill.md)。
+> 最近复验：2026-12-13，分支 `p59-release-finalize`（`origin/main@f188a7a`，v1.2.0 正式发布）
+> 验收环境：Linux x86_64；Python 3.13.5；pytest 9.2.0；ruff 0.17.7；mypy 2.4.1
+> 结论：**通过**。全量测试 `598 passed, 4 skipped`；可追溯性 `MVP 50/50`；
+> sdist 产物校验 8/8、干净 venv 安装与 `run → replay` 全部通过。完整证据见
+> [`docs/acceptance/p59-release-finalize.md`](acceptance/p59-release-finalize.md)。
 >
-> 历史记录：W-80（`319 passed`）、W-80 初版（`268 passed`）、P25、P18、P15 与 p12 的数字
+> 历史记录：W-82（`340 passed`）、W-80（`319 passed`）、W-80 初版（`268 passed`）、P25、P18、P15 与 p12 的数字
 > 保留为历史快照，不再代表当前 main；最新数字以第 0 节为准。
 
-## 0. W-82 GA v3 候选复验结果（2026-12-13，rebase 后）
+## 0. P59 v1.2.0 正式发布复验（2026-12-13）
+
+| # | 检查项 | 命令 | 实际结果 | 结论 |
+| --- | --- | --- | --- | --- |
+| 0.1 | 版本一致性 | `PYTHONPATH=src python tools/check_version.py` | `version: 1.2.0`，三处一致 | 通过 |
+| 0.2 | 全量测试 | `PYTHONPATH=src python -m pytest tests -q` | `598 passed, 4 skipped` | 通过 |
+| 0.3 | 可追溯性 | `python tools/check_trace.py` | 功能点 84，MVP 50/50 | 通过 |
+| 0.4 | 文档一致性 | `python tools/check_docs.py --verify-count` | 通过，598 passed / 4 skipped | 通过 |
+| 0.5 | 构建 | `python -m build` | sdist + wheel `1.2.0` | 通过 |
+| 0.6 | sdist 产物校验 | `python scripts/verify_artifact.py --artifact dist/platoon-1.2.0.tar.gz` | 8/8 检查通过 | 通过 |
+| 0.7 | 干净 venv 安装 | `python scripts/verify_release.py --json` | 5/5 检查通过，`platoon 1.2.0` | 通过 |
+| 0.8 | README 安装指引 | 与 `install.sh` / `docs/RELEASE.md` / release notes 对照 | 命令、解释器探测与 smoke 一致 | 通过 |
+
+说明：4 个跳过项仍为 3 条 Windows/PowerShell 专用用例和 1 条“`platoon.api` 已存在”的自检。
+
+## 0.1 W-82 GA v3 候选复验结果（2026-12-13，rebase 后）
 
 | # | 检查项 | 命令 | 实际结果 | 结论 |
 | --- | --- | --- | --- | --- |
@@ -25,7 +39,7 @@
 发布号 `0.9.0` 与仓库当前 `1.0.0` 的口径需负责人确认，详见
 [`docs/coordinator/w82-ga-v3-candidates.md`](coordinator/w82-ga-v3-candidates.md)。
 
-## 0.1 P31 Shell 一键发布演练（已合入 main，2026-12-13）
+## 0.2 P31 Shell 一键发布演练（已合入 main，2026-12-13）
 
 | # | 检查项 | 命令 | 实际结果 | 结论 |
 | --- | --- | --- | --- | --- |
@@ -35,7 +49,7 @@
 | 0.4 | 检查单产物 | `dist/` 下 wheel + sdist | 2 个产物，SHA-256 已写入检查单 | 通过 |
 | 0.5 | dry-run 不落盘 | `scripts/release-drill.sh --dry-run` | 只打印计划，不生成默认检查单 | 通过 |
 
-## 0.2 W-80 一键发布演练结果（历史记录，2026-12-13 主线续作）
+## 0.3 W-80 一键发布演练结果（历史记录，2026-12-13 主线续作）
 
 | # | 检查项 | 命令 | 实际结果 | 结论 |
 | --- | --- | --- | --- | --- |
@@ -54,7 +68,7 @@ smoke → install → e2e`；`install` 在 POSIX 上创建临时 venv，不污�
 `PLATOON_PENDING`，因此未实现用例不会被记成 xfail。4 个跳过项仍是 3 条 Windows/PowerShell
 专用用例和 1 条“`platoon.api` 已存在”的自检。POSIX 上缺少演练依赖不再静默跳过，而是明确失败。
 
-## 0.3 P25 发布候选复验结果（历史记录，2026-12-13）
+## 0.4 P25 发布候选复验结果（历史记录，2026-12-13）
 
 | # | 检查项 | 命令 | 实际结果 | 结论 |
 | --- | --- | --- | --- | --- |

@@ -31,12 +31,7 @@ if TYPE_CHECKING:
 
 _TERMINAL = {"succeeded", "failed", "cancelled"}
 
-# 对外承诺的稳定退出码（F-CLI-009）。新增命令也必须复用这些常量，不要直接写数字。
-EXIT_OK = 0
-EXIT_LOCAL_ERROR = 1
-EXIT_CONTRACT_ERROR = 2
-EXIT_TIMEOUT = 3
-EXIT_INTERRUPTED = 130
+# 退出码常量从错误码目录导入并在这里保持向后兼容的 re-export。
 
 
 class ScriptedFileModel:

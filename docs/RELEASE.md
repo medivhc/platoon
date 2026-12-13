@@ -43,6 +43,12 @@ python tools/check_version.py
 ./install.sh --json                                       # 最后输出 JSON 摘要
 ```
 
+venv 使用 `python -m venv --without-pip` 创建，不依赖 `ensurepip`；pip 由
+`scripts/bootstrap_pip.sh` 引导：优先 `uv pip install --python <venv-python> pip`，uv 不可用或
+失败时下载 `get-pip.py` 回退。这样可避开部分 uv 管理 Python 3.12 环境中 `-m ensurepip`
+退出码 1 导致的安装中断。两条路径都失败时脚本会提示检查网络、安装 uv 或手动安装 pip。
+已有可用 `.venv` 时可用 `--reuse` 跳过 pip 引导与安装，适合离线验收。
+
 安装脚本会验证：
 
 1. 解释器版本 >= 3.11；

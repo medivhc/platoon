@@ -187,11 +187,23 @@ if [ "$REUSE" = 1 ]; then
 else
   if [ ! -x "$VENV_PY" ]; then
     log "==> 创建 venv（$("$PYTHON_BIN" --version 2>&1)）"
-    "$PYTHON_BIN" -m venv "$VENV"
+    # 不调用 ensurepip：部分 uv 管理的 Python 3.12 环境里 `-m ensurepip`
+    # 会直接退出 1，让 venv 创建与后续 pip 安装一起中断。pip 由下面的
+    # bootstrap_pip.sh 引导（uv pip 优先，get-pip.py 回退）。
+    "$PYTHON_BIN" -m venv --without-pip "$VENV"
   else
     log "==> 复用已有 venv"
   fi
   [ -x "$VENV_PY" ] || die "venv 创建失败：$VENV_PY 不存在"
+
+  if ! "$VENV_PY" -m pip --version >/dev/null 2>&1; then
+    log "==> 引导 pip（uv pip 优先，get-pip.py 回退）"
+    if [ "$JSON" = 1 ]; then
+      bash "$ROOT/scripts/bootstrap_pip.sh" "$VENV_PY" >&2
+    else
+      bash "$ROOT/scripts/bootstrap_pip.sh" "$VENV_PY"
+    fi
+  fi
 
   log "==> 升级 pip"
   "$VENV_PY" -m pip install --quiet --disable-pip-version-check --upgrade pip \

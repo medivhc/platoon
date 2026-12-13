@@ -56,6 +56,12 @@
 
 ### 修复
 
+- 安装器 pip 引导加固（P35）：`install.sh` 不再让 `python -m venv` 依赖 `ensurepip`，
+  改用 `--without-pip` 创建 venv 后由新增的 `scripts/bootstrap_pip.sh` 引导 pip：
+  优先 `uv pip install --python <venv-python> pip`，失败时回退 `get-pip.py`。
+  修复部分 uv 管理 Python 3.12 环境中 `-m ensurepip` 退出码 1 导致安装直接中断的问题；
+  两条引导路径都失败时给出可操作的网络/uv 提示。见
+  [`docs/acceptance/p35-installer-robust.md`](docs/acceptance/p35-installer-robust.md)。
 - 回放保留任务提交成员（W-82）：`human_actions` 记录提交 / 取消 / 接管 / 发布时的成员身份，
   回放按原成员注入，不再退化为默认 owner 导致任务 `issuer` 与消息分叉；旧录制缺少 `actor`
   时仍按默认成员回放，保持兼容。新增 `F-REC-002` 回归用例。

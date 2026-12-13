@@ -1,28 +1,33 @@
 # 发布后监控指标（OPS）
 
 本文面向 Platoon v1.2.0 及之后的运维与值班同学，说明**发布后应该看什么、从哪里取数、
-什么情况需要告警、出了问题先查哪里**。目标是用现有 HTTP API、录制、审计日志、tracekit
-事件与性能基准搭出最小可观测面，不要求额外部署时序数据库。
+什么情况需要告警、出了问题先查哪里**。目标是用 HTTP 指标 API、内置监控面板、录制、审计
+日志、tracekit 事件与性能基准搭出最小可观测面，不要求额外部署时序数据库。
 
-> 当前版本没有内置 Prometheus `/metrics` 端点，也没有聚合任务列表接口。本文的指标名是
-> 约定的导出名，需要用脚本从现有端点与文件换算；已知边界见第 8 节。
+> `platoon serve` 现在提供 `GET /metrics`（JSON 或 Prometheus 文本）与 `GET /dashboard`
+> （浏览器可读的监控页）。两者都需要与其它接口相同的 Bearer 令牌；未配置令牌的本地
+> 环境可直接访问。指标语义、告警线与已知边界见下文。
 
 ## 1. 数据源
 
 | 数据源 | 获取方式 | 建议频率 | 主要用途 |
 | --- | --- | --- | --- |
 | 健康检查 | `GET /health` | 15s | 进程存活、版本、组织名与角色列表；无需令牌 |
-| 待审批任务 | `GET /approvals` | 30s | 审批积压、最老等待时长、打回次数与原因 |
+| 监控指标 | `GET /metrics` | 30s | 任务状态计数、审批积压、角色状态、预算、监督状态 |
+| Prometheus 文本 | `GET /metrics?format=prometheus` | 30s | 直接交给 Prometheus 抓取或写入 textfile collector |
+| 监控面板 | `GET /dashboard` | 人工查看 | 浏览器中的任务、审批、预算与角色概览；30s 自动刷新 |
+| 待审批任务 | `GET /approvals` | 30s | 审批积压明细、打回次数与原因 |
 | 预算用量 | `GET /usage`、`GET /budget` | 60s | 预算消耗、模型调用、成本、利用率 |
 | 单任务快照 | `GET /tasks/<id>` | 提交后按需 | 终态、结果、失败原因、`awaiting_human` 时的 `approval` |
 | 成员名册 | `GET /members` | 5m | 成员数、角色分布、邀请状态 |
 | 审计日志 | `<record-dir>/members.audit.jsonl` | 持续 tail | 接管、邀请、角色变更、拒绝与时间线 |
-| 录制文件 | `--export` / `--record-dir` 下的 JSON | 按运行 | 任务事件、模型调用、人类操作；离线统计任务成功率 |
+| 录制文件 | `--export` / `--record-dir` 下的 JSON | 按运行 | 任务事件、模型调用、人类操作；离线统计回放成功率 |
 | tracekit 事件 | `PLATOON_TRACE_DIR` 下的 NDJSON | 持续 | 阶段耗时、派工/交付/验收、生命周期 |
 | 性能基准 | `python -m tests.bench --json`、`tools/bench.py --json` | 每周 / 每次发布 | 中位数与 p95 趋势、回归门禁 |
 
-最小采集只需要 `curl` 或任意 HTTP 客户端；如果使用 Prometheus，建议在 node_exporter 的
-textfile collector 目录写一个 `platoon.prom`，由 30s 一次的 systemd timer 刷新。
+最小采集只需要 `curl` 或任意 HTTP 客户端。Prometheus 可直接抓取
+`/metrics?format=prometheus`；如果只能写 textfile，也建议用该端点生成 `platoon.prom`，
+而不是在采集器里重复计算任务计数。
 
 ## 2. 指标定义
 
@@ -30,7 +35,7 @@ textfile collector 目录写一个 `platoon.prom`，由 30s 一次的 systemd ti
 
 | 指标 | 定义 | 来源 | 初始告警线 |
 | --- | --- | --- | --- |
-| `platoon_up` | `/health` 返回 200 为 1，否则 0 | `/health` | 连续 3 次为 0（P1） |
+| `platoon_up` | `/metrics` 抓取成功为 1，否则 0 | `/metrics` | 连续 3 次为 0（P1） |
 | `platoon_http_errors_total{code}` | 按错误码累计 400/401/404/405/429/500 | 服务响应或访问日志 | 5xx > 0 持续 5m（P1） |
 | `platoon_http_error_ratio` | 非 2xx 请求 / 总请求 | 访问日志 | > 5% 持续 10m（P2） |
 | `platoon_rate_limited_total` | 429 次数 | `/tasks`、`/webhook` 响应 | 占提交量 > 10% 持续 10m（P2） |
@@ -45,9 +50,9 @@ textfile collector 目录写一个 `platoon.prom`，由 30s 一次的 systemd ti
 
 | 指标 | 定义 | 来源 |
 | --- | --- | --- |
-| `platoon_approval_backlog` | `GET /approvals` 的 `total` | `/approvals` |
+| `platoon_approval_backlog` | `GET /metrics` 的 `approvals.pending` | `/metrics` |
 | `platoon_approval_oldest_age_seconds` | 当前时间 - 该任务首次出现在列表中的时间 | 监控侧维护 `first_seen` |
-| `platoon_approval_rejections` | 待审批任务的 `rejections` 之和 | `/approvals` 每项 |
+| `platoon_approval_rejections` | `GET /metrics` 的 `approvals.rejections` | `/metrics` |
 | `platoon_approval_decisions_total{decision,outcome}` | continue/deliver/cancel 的次数与结果 | 审计日志 `action=takeover` |
 
 `GET /approvals` 每项带 `id`、`state`、`rejections`、`reason` 与 `actions`：
@@ -101,11 +106,16 @@ textfile collector 目录写一个 `platoon.prom`，由 30s 一次的 systemd ti
 
 ### 2.4 任务成功与回放
 
-HTTP 只有 `GET /tasks/<id>`，没有任务列表；聚合指标从录制或 tracekit 计算：
+`GET /metrics` 直接给出进程内任务表的聚合，不再需要从录制重算：
 
-- `platoon_task_terminal_total{state}`：录制 `task_events` 中 `succeeded` / `failed` / `cancelled`
-  的最终状态计数；
-- `platoon_task_failure_ratio`：`failed` / 全部终态；
+- `platoon_tasks_total{state}` / `tasks.by_state`：按状态统计的全部任务；
+- `platoon_tasks_terminal_total{state}` / `tasks.terminal`：`succeeded` / `failed` / `cancelled`
+  终态计数；
+- `platoon_tasks_non_terminal`：尚未进入终态的任务数；
+- `platoon_task_failure_ratio`：`failed` / 全部终态。
+
+回放相关指标仍来自 CLI 与录制，因为回放可能发生在另一个进程或离线环境：
+
 - `platoon_replay_total`：`platoon replay` 次数；
 - `platoon_replay_diverged_total`：退出码 2 且错误码为 `replay_diverged` 的次数；
 - `platoon_invalid_recording_total`：错误码为 `invalid_recording` 的次数。
@@ -138,17 +148,22 @@ export PLATOON_BASE=http://127.0.0.1:8080
 export PLATOON_API_TOKEN=change-me
 
 curl -fsS "$PLATOON_BASE/health"
+curl -fsS -H "Authorization: Bearer $PLATOON_API_TOKEN" "$PLATOON_BASE/metrics"
+curl -fsS -H "Authorization: Bearer $PLATOON_API_TOKEN" \
+  "$PLATOON_BASE/metrics?format=prometheus"
 curl -fsS -H "Authorization: Bearer $PLATOON_API_TOKEN" "$PLATOON_BASE/approvals"
 curl -fsS -H "Authorization: Bearer $PLATOON_API_TOKEN" "$PLATOON_BASE/usage"
 curl -fsS -H "Authorization: Bearer $PLATOON_API_TOKEN" "$PLATOON_BASE/members?limit=1"
 ```
 
-`curl -f` 在 4xx/5xx 时返回非零，适合直接作为健康检查；需要区分错误码时读取响应体的
-`error` 字段。
+浏览器监控页需要同样的 Bearer 令牌：未配置令牌时直接打开
+`http://127.0.0.1:8080/dashboard`；配置令牌后建议放在反向代理后由代理注入
+`Authorization`，不要把令牌放进 URL。`curl -f` 在 4xx/5xx 时返回非零，适合直接作为
+健康检查；需要区分错误码时读取响应体的 `error` 字段。
 
 ### 3.2 最小 Python 采集器
 
-下面的脚本只依赖标准库，输出一行 JSON，可接到任意日志/指标系统：
+下面的脚本只依赖标准库，直接读取 `/metrics`，输出一行 JSON，可接到任意日志/指标系统：
 
 ```python
 # scrape_platoon.py
@@ -161,38 +176,20 @@ BASE = os.environ["PLATOON_BASE"]
 TOKEN = os.environ["PLATOON_API_TOKEN"]
 HEADERS = {"Authorization": f"Bearer {TOKEN}"}
 
-
-def get(path):
-    with urlopen(Request(BASE + path, headers=HEADERS), timeout=5) as response:
-        return response.status, json.load(response)
-
-
 started = time.time()
 try:
-    status, health = get("/health")
-    usage_status, usage = get("/usage")
-    approvals_status, approvals = get("/approvals")
-    metrics = {
-        "up": int(status == 200),
-        "version": health["version"],
-        "org": health["org"],
-        "approval_backlog": approvals["total"],
-        "approval_rejections": sum(item.get("rejections", 0) for item in approvals["approvals"]),
-        "budget_used": usage["used"],
-        "budget_limit": usage["limit"],
-        "budget_utilization": usage["utilization"],
-        "model_calls": usage["model_calls"],
-        "model_cost": usage["model_cost"],
-        "scrape_duration_ms": round((time.time() - started) * 1000, 2),
-    }
+    request = Request(BASE + "/metrics", headers=HEADERS)
+    with urlopen(request, timeout=5) as response:
+        metrics = json.load(response)
+    metrics["scrape_duration_ms"] = round((time.time() - started) * 1000, 2)
 except Exception as exc:  # 网络/鉴权/解析失败都算不可用
     metrics = {"up": 0, "error": str(exc)}
 
 print(json.dumps(metrics, ensure_ascii=False))
 ```
 
-建议用 systemd timer 或 cron 每 30s 执行一次。需要 Prometheus 文本格式时，把字段映射为
-`platoon_up`、`platoon_approval_backlog`、`platoon_budget_utilization` 等即可。
+建议用 systemd timer 或 cron 每 30s 执行一次。Prometheus 可以直接抓取
+`/metrics?format=prometheus`，无需再写转换脚本。
 
 ## 4. 告警建议
 
@@ -214,6 +211,9 @@ print(json.dumps(metrics, ensure_ascii=False))
 ## 5. 仪表盘布局
 
 建议四行：
+
+内置 `GET /dashboard` 已提供下面四块的最小版本：可用性、审批、预算与任务/角色概览，
+并每 30 秒自动刷新。外部 Prometheus/Grafana 可以在此基础上做趋势与历史对比：
 
 1. **可用性**：`platoon_up`、5xx/429 比例、最近一次成功采集时间；
 2. **审批**：积压数量、最老等待时长、按 `reason` 的打回次数 Top 5；
@@ -249,7 +249,7 @@ tracekit tail --dir "$PLATOON_TRACE_DIR" --level warn --json
 
 | 时间窗 | 检查 |
 | --- | --- |
-| 发布后 0–1h | `/health`、错误码分布、审批积压、预算利用率；跑一次 `run → replay` smoke |
+| 发布后 0–1h | `/health`、`/metrics`、`/dashboard`、错误码分布、审批积压、预算利用率；跑一次 `run → replay` smoke |
 | 1–24h | 任务失败率、429、审计写入、磁盘余量；抽查 1 份录制能否回放 |
 | 7d | 3×5 基准刷新、阈值测试、令牌轮换、审计/录制保留策略 |
 
@@ -259,10 +259,13 @@ tracekit tail --dir "$PLATOON_TRACE_DIR" --level warn --json
 
 ## 8. 已知边界
 
-- v1.2.0 没有内置 `/metrics`、时序数据库或告警引擎；本文的指标需要外部采集器换算。
-- HTTP 没有任务列表接口，只有 `GET /tasks/<id>` 与 `GET /approvals`；全量任务统计请从录制、
-  审计或 tracekit 计算。
+- 内置指标是**进程内快照**，不持久化历史，也没有时序数据库或告警引擎；趋势、告警与
+  历史对比仍需外部采集器或 Prometheus。
+- `/metrics` 提供任务状态计数与审批积压，但 HTTP 仍没有任务列表接口；逐任务详情请用
+  `GET /tasks/<id>` 与 `GET /approvals`，离线统计可继续使用录制、审计或 tracekit。
 - 任务快照没有创建时间，审批等待时长是监控侧首次观察到的时间下界。
+- `/metrics` 与 `/dashboard` 和其它接口一样受 Bearer 令牌保护；浏览器不会自动带令牌，
+  生产环境请通过反向代理注入 `Authorization`，不要把令牌放进 URL 或页面参数。
 - 服务默认只监听 `127.0.0.1`，不内置 TLS；对外暴露时请放在反向代理后并启用令牌。
 - 组织状态与任务表在进程内，崩溃后从 `record-dir` 恢复；重启窗口内的指标需要按不可用处理。
 - 阈值与基线来自同一台共享开发机，跨机器只用于拦截数量级异常；更严格的 SLA 需要固定

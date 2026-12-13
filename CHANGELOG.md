@@ -7,6 +7,13 @@
 
 ### 新增
 
+- 监控指标 API 与面板（P64）：新增 `Org.metrics()` 聚合任务状态、终态失败率、审批积压与
+  打回次数、角色状态、预算用量与监督状态；`GET /metrics` 默认返回 JSON，
+  `?format=prometheus` 直接输出 Prometheus 文本，`GET /dashboard` 提供每 30 秒自动刷新的
+  HTML 监控页。两者与其它接口共享 Bearer 鉴权，非法 `format` 返回 `400 invalid_request`，
+  非 GET 方法返回带 `Allow: GET` 的 `405 method_not_allowed`。指标只包含计数与摘要，
+  不返回任务目标、交付物或模型上下文。对应 F-COMM-005，见
+  [`docs/acceptance/p64-monitor-metrics.md`](docs/acceptance/p64-monitor-metrics.md)。
 - 远程审批 CLI（P67）：新增顶层 `platoon approvals` 与 `platoon takeover`，直接连接运行中的
   `platoon serve`，不需要先进入 `platoon run` 的交互式 shell。`approvals` 列出等待人工接管的
   任务；`takeover <id> <continue|deliver|cancel> [payload]` 执行接管，`deliver` 的 payload 按 JSON
@@ -51,11 +58,16 @@
 - 发布后监控指标（P64）：新增 [`docs/OPS.md`](docs/OPS.md)，把 `/health`、`/approvals`、
   `/usage`、`/tasks/<id>`、成员审计、录制与 tracekit 事件整理成可采集的指标清单，给出
   审批积压、预算利用率、任务失败率、回放分叉与性能基线的初始告警线、采集脚本、仪表盘布局
-  和发布后 0–1h / 1–24h / 7d 检查清单。当前版本没有内置 `/metrics`，指标由外部采集器从现有
-  端点与文件换算，边界在第 8 节明确列出。
+  和发布后 0–1h / 1–24h / 7d 检查清单。同一轮后续把任务、审批、预算与角色指标接入内置
+  `/metrics` 与 `/dashboard`，外部 Prometheus 可直接抓取文本格式。
 
 ### 测试
 
+- 监控产品旅程（P64）：新增 2 条 HTTP 契约测试与 2 条真实安装后的产品旅程：完成任务后
+  `/metrics`、Prometheus 文本与 `/dashboard` 状态一致；审批积压出现、面板展示原因、接管
+  取消后指标归零并记录终态。新增 `F-COMM-005` 功能点与监控场景文档，全量测试同步为
+  `718 passed, 4 skipped`。见
+  [`docs/acceptance/p64-monitor-metrics.md`](docs/acceptance/p64-monitor-metrics.md)。
 - 新用户上手与文档一致性（P64-par-docs）：新增
   `test_shell_quit_exports_unfinished_tasks_as_cancelled`，守住 shell `quit` / EOF 自动导出
   必须先停止组织；CLI UX 用例增加成员管理 help 分组、顶层 `--submit` 示例与 `--wait` 默认值断言。
@@ -70,7 +82,7 @@
   空/非法 JSON、非对象请求体、缺失或非法 `decision`、非字符串 `continue` payload、取消后
   审批清空、终态重复接管、deliver 标量 payload 包装，以及 PUT / PATCH / DELETE / OPTIONS
   的稳定 JSON 405 与 `Allow` 头。修复 `tests/bench/test_bench_thresholds.py` 合入后丢失
-  `import os` 导致的 20 个 fixture setup error。全量测试同步为 `674 passed, 4 skipped`。
+  `import os` 导致的 20 个 fixture setup error。全量测试同步为 `718 passed, 4 skipped`。
   见 [`docs/acceptance/p64-monitor-metrics.md`](docs/acceptance/p64-monitor-metrics.md)。
 - 发布加固与守卫整合（P63）：把 P61 发布后基准的 9 条关键路径中位数纳入 P62 阈值校验，
   要求阈值不低于已发布观察线且至少保留 2× 余量；新增阈值闭区间、冷启动 3× 严格边界、

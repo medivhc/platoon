@@ -314,6 +314,50 @@ class Org:
         except KeyError:
             raise PlatoonError(ERR_UNKNOWN_AGENT, reason=f"未定义角色 {agent}") from None
 
+    def metrics(self) -> dict[str, Any]:
+        """聚合任务、审批、角色、预算与监督状态，供 HTTP UI/API 和外部采集器读取。
+
+        只暴露计数与稳定状态，不返回任务目标、交付物或模型上下文；审批部分只给待审批
+        数量、打回总数与任务 ID，详细原因仍通过 ``GET /approvals`` 获取。
+        """
+        tasks = self._snapshot["tasks"]
+        states: dict[str, int] = {}
+        for task in tasks.values():
+            state = str(task.get("state") or "unknown")
+            states[state] = states.get(state, 0) + 1
+        terminal = {state: states.get(state, 0) for state in sorted(TERMINAL_TASK_STATES)}
+        terminal_total = sum(terminal.values())
+        failed = terminal.get("failed", 0)
+
+        approvals = self.approvals()
+        agents = self._snapshot["agents"]
+        agent_states: dict[str, int] = {}
+        for agent in agents.values():
+            state = str(agent.get("state") or "unknown")
+            agent_states[state] = agent_states.get(state, 0) + 1
+
+        supervisor = self.supervisor()
+        return {
+            "tasks": {
+                "total": len(tasks),
+                "non_terminal": len(tasks) - terminal_total,
+                "by_state": dict(sorted(states.items())),
+                "terminal": terminal,
+                "failure_ratio": failed / terminal_total if terminal_total else 0.0,
+            },
+            "approvals": {
+                "pending": len(approvals),
+                "rejections": sum(int(item.get("rejections", 0) or 0) for item in approvals),
+                "task_ids": [str(item.get("id", "")) for item in approvals],
+            },
+            "agents": {
+                "total": len(agents),
+                "by_state": dict(sorted(agent_states.items())),
+            },
+            "budget": self.usage(),
+            "supervisor": {"state": supervisor.get("state"), "task": supervisor.get("task")},
+        }
+
     # ---- 成员、角色与审计 ----------------------------------------------
     def members(self, *, actor: str | None = None) -> dict[str, dict[str, Any]]:
         return self.membership.members(actor=actor)

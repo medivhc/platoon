@@ -5,10 +5,10 @@
 
 当前基线：`main` 已正式发布 v1.2.0，并完成 P58 验收边界、P59 发布定稿与 P60 新用户走查；
 P61 完成发布后验收与基准刷新，P62 把热路径阈值断言接入默认测试，P63 完成发布清单与
-安装/升级/回滚脚本一致性核验，P64 补齐审批 HTTP 回归与发布后监控指标，P65 完成 API
-全流程产品视角验收，P66 完成 CLI+API 成员到审批、回放的全链路走查并修复审批取消死锁，
-P64-par-docs 完成新用户上手路径与文档一致性复走，
-全量测试 `681 passed, 4 skipped`，MVP 功能点覆盖 `50/50`。
+安装/升级/回滚脚本一致性核验，P64 补齐审批 HTTP 回归并把发布后监控指标接入
+`/metrics` 与 `/dashboard`，P65 完成 API 全流程产品视角验收，P66 完成 CLI+API 成员到审批、
+回放的全链路走查并修复审批取消死锁，P64-par-docs 完成新用户上手路径与文档一致性复走，
+全量测试 `718 passed, 4 skipped`，MVP 功能点覆盖 `51/51`。
 
 ## P46 · GA 打磨（`p46-ga-polish`）
 
@@ -482,6 +482,10 @@ CHANGELOG 记录。
       不再落到 `BaseHTTPRequestHandler` 的 501 HTML。
 - [x] 新增 `docs/OPS.md`：数据源、指标定义、采集示例、告警分级、仪表盘布局、日志与追踪、
       发布后检查清单与已知边界。
+- [x] 新增 `Org.metrics()` 与 `GET /metrics`：任务状态计数、终态失败率、审批积压与打回、
+      角色状态、预算与监督状态；默认 JSON，`?format=prometheus` 输出 Prometheus 文本。
+- [x] 新增 `GET /dashboard`：浏览器可读的任务、审批、预算与角色概览，30 秒自动刷新。
+- [x] 新增 F-COMM-005 与监控场景文档，补 2 条 HTTP 契约测试与 2 条真实安装后的产品旅程。
 - [x] 按 P61 相同的 3 轮 × 5 样本刷新基准，记录到 `docs/benchmarks.md` 第 11 节并与 P61 对比。
 - [x] 并行线 `p64-par-bench` 在 P65 / P66 合入后的 `46817c9` 上独立复跑 3×5，记录到
       `docs/benchmarks.md` 第 12 节，作为第 11 节的交叉验证。
@@ -489,20 +493,27 @@ CHANGELOG 记录。
 
 ### 非目标
 
-- 不新增 `/metrics` 端点、时序数据库或告警引擎；监控指标由外部采集器从现有端点换算。
+- 不引入时序数据库、持久化指标历史或内置告警引擎；`/metrics` 是进程内当前快照。
+- 不支持把令牌放进 URL 或查询参数；浏览器访问 `/dashboard` 需要反向代理注入
+  `Authorization`，本地无令牌环境可直接打开。
 - 不改变任务状态机、录制格式或错误码语义；仅补齐 HTTP 方法分派与错误信封的一致性。
 - 不创建 tag、不直接修改 `main`。
 
-### 执行结果（2026-12-13）
+### 执行结果（2026-12-14）
 
-- HTTP 回归：`tests/cli/test_http_api.py` 由 `10 passed` 增至 `17 passed`；全量
-      `674 passed, 4 skipped`。
+- HTTP 回归：`tests/cli/test_http_api.py` 在 rebase 后由 `18 passed` 增至 `20 passed`
+      （P64 阶段累计从 10 增至 20）；全量 `718 passed, 4 skipped`。
+- 监控 API/UI：`GET /metrics`（JSON / Prometheus 文本）与 `GET /dashboard` 均有真实子进程
+  端到端覆盖，指标只返回计数与摘要。
+- 产品旅程：`tests/acceptance/test_user_journey_pack.py` 新增 2 条，覆盖完成任务后的
+  指标/面板一致性，以及审批积压出现、接管取消、指标归零的完整链路。
 - 前置修复：`tests/bench/test_bench_thresholds.py` 恢复 `import os`，阈值套件 `27 passed`。
 - 基准：3×5 刷新未发现可复现回归；`task-throughput` 约 3626 tasks/s，CLI 冷启动约 30.6ms。
 - 并行线复跑：`p64-par-bench` 在 `46817c9` 上以相同 3×5 口径独立复跑，未发现回归；
   `task-throughput` 约 4612 tasks/s，CLI 冷启动约 28.9ms。见
   [`docs/benchmarks.md`](benchmarks.md) 第 12 节。
-- 运维文档：新增 [`docs/OPS.md`](OPS.md)，基准对比见 [`docs/benchmarks.md`](benchmarks.md) 第 11 节。
+- 运维文档：新增 [`docs/OPS.md`](OPS.md)，内置指标与外部 Prometheus 的边界见第 8 节；
+  基准对比见 [`docs/benchmarks.md`](benchmarks.md) 第 11 节。
 - 验收记录：[`docs/acceptance/p64-monitor-metrics.md`](acceptance/p64-monitor-metrics.md)、
   [`docs/acceptance/p64-par-bench.md`](acceptance/p64-par-bench.md)。
 

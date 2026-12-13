@@ -79,8 +79,8 @@ python tools/check_trace.py              # 可追溯性：每个 [MVP] 功能点
 在当前分支上的预期结果（与本指南编写时一致）：
 
 ```text
-564 passed, 4 skipped                   # 不设置 PLATOON_PENDING
-564 passed, 4 skipped                   # PLATOON_PENDING=xfail
+596 passed, 4 skipped                   # 不设置 PLATOON_PENDING
+596 passed, 4 skipped                   # PLATOON_PENDING=xfail
 功能点 83 个，其中 MVP 49 个；已有测试覆盖的 MVP：49/49
 ```
 
@@ -759,7 +759,9 @@ $ platoon errors --json          # 机器可读：{"version", "total", "errors":
 | `workspace_not_configured` | `tool` | 2 | - |
 | `invalid_recording` | `recording` | 2 | - |
 | `replay_diverged` | `recording` | 2 | - |
+| `internal_error` | `channel` | 2 | 500 |
 | `invalid_request` | `channel` | 2 | 400 |
+| `method_not_allowed` | `channel` | 2 | 405 |
 | `not_found` | `channel` | 2 | 404 |
 | `unauthorized` | `channel` | 2 | 401 |
 | `invalid_member` | `member` | 2 | 400 |
@@ -1007,7 +1009,7 @@ python tools/check_trace.py      # 确认你引用的功能点 ID 真实存在
 ## 10. 当前能力边界
 
 下表是当前代码的真实状态（1.2.0 发布候选）。完整测试全绿：
-**564 passed / 4 skipped**（不设置 `PLATOON_PENDING` 也全绿，没有 xfailed；跳过项为 Windows 专用脚本用例与 API 已存在的自检）。
+**596 passed / 4 skipped**（不设置 `PLATOON_PENDING` 也全绿，没有 xfailed；跳过项为 Windows 专用脚本用例与 API 已存在的自检）。
 
 ### 已实现
 

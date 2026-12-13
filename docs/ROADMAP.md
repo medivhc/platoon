@@ -3,8 +3,8 @@
 本文件记录面向 GA 的后续工作。每个阶段先在分支写目标清单，实现完成后回填结果与验收证据，
 让“下一阶段做什么、做到什么程度算完成”保持可追溯。
 
-当前基线：`main` 已合并 P56 发布运维补齐，版本进入 `1.2.0` 发布候选，
-P57 审批 UX 与 API 错误语义完成后全量测试 `564 passed, 4 skipped`。
+当前基线：`main` 已合并 P56 发布运维补齐与 P57 审批 UX / API 错误语义，版本进入 `1.2.0`
+发布候选；P58 统一 e2e 验收套件完成后全量测试 `596 passed, 4 skipped`。
 
 ## P46 · GA 打磨（`p46-ga-polish`）
 
@@ -279,4 +279,38 @@ CHANGELOG 记录。
 - 不改变既有任务状态机、审批决策语义、错误码字符串或录制格式。
 - 不新增 HTTP 审批路由；本轮只统一既有错误语义与 CLI 审批指引。
 - 不创建 tag、不直接修改 `main`；发布动作留给协调者验收后执行。
+
+## P58 · 统一 e2e 验收套件（`p58-e2e-suite`）
+
+**目标**：把 P48/P49 合入的多个验收脚本收敛为一个可一键运行、可复核的 e2e 套件入口，
+让维护者不必记住各脚本的参数与报告位置。
+
+### 目标清单
+
+- [x] 新增 `scripts/e2e_suite.py`：编排 `journey`（安装 → 组织 → 下发 → 审批/返工 → 回放）、
+      `smoke`（init → turn → task → replay）、`members`（邀请 → 接受 → 角色/审计 → 分页 →
+      过期/撤销）与 `release`（录制 → 回放 → 错误恢复）四条既有验收路径。
+- [x] 新增根目录 `Makefile`：`make e2e` 运行完整套件，`make e2e-quick` 只跑 smoke + members，
+      `make e2e-json` 输出机器可读摘要，`make e2e-list` 只列出命令。
+- [x] 入口支持 `--profile`、`--only`、`--skip`、`--fail-fast`、`--timeout`、`--dry-run` 与
+      `--json`；失败、超时、启动错误都写入结果，不中断聚合报告。
+- [x] 聚合 Markdown 报告记录每步状态、耗时、退出码、覆盖证据、子报告与失败尾部；样例见
+      [`docs/acceptance/p58-e2e-suite.md`](acceptance/p58-e2e-suite.md)。
+- [x] 新增 `tests/acceptance/test_e2e_suite.py`，覆盖计划顺序、筛选、dry-run、成功/失败捕获、
+      JSON 容错与报告证据。
+- [x] 顺带修复 P57 合并遗留的 `cli_common` 退出码 re-export、`httpapi` 错误码导入与错误码目录
+      缺项，并同步 README / 用户指南测试计数。
+
+### 非目标
+
+- 不改变四条子脚本自身的场景、判定或报告格式，只负责编排与聚合。
+- 不新增业务功能、任务状态或错误码语义；`method_not_allowed` / `internal_error` 仅补目录登记。
+- 不修改并行分支，不直接修改 `main`。
+
+### 执行结果（2026-12-13）
+
+- `make e2e`：4/4 子套件通过，聚合报告见
+  [`docs/acceptance/p58-e2e-suite.md`](acceptance/p58-e2e-suite.md)。
+- 全量测试：`596 passed, 4 skipped`；`ruff`、`ruff format --check`、`mypy`、trace、
+  文档/CLI 示例/版本检查全绿。
 

@@ -20,6 +20,11 @@ from typing import TYPE_CHECKING, Any
 from .error_hints import _ERROR_HINTS as _ERROR_HINTS
 from .error_hints import _hint_for
 from .errors import ACTION_NAMES
+from .errors import EXIT_CONTRACT_ERROR as EXIT_CONTRACT_ERROR
+from .errors import EXIT_INTERRUPTED as EXIT_INTERRUPTED
+from .errors import EXIT_LOCAL_ERROR as EXIT_LOCAL_ERROR
+from .errors import EXIT_OK as EXIT_OK
+from .errors import EXIT_TIMEOUT as EXIT_TIMEOUT
 
 if TYPE_CHECKING:
     from .org import Org

@@ -141,6 +141,34 @@ def test_expired_invitation_is_rejected() -> None:
     assert [item["token"] for item in invitations] == [invitation["token"]]
 
 
+def test_expired_invitation_is_reported_by_listing_before_accept() -> None:
+    now = ["2026-01-01T00:00:00+00:00"]
+
+    def clock() -> str:
+        return now[0]
+
+    registry = _registry(now=clock)
+    invitation = registry.invite("dave", actor="alice", ttl_seconds=10)
+    assert [item["token"] for item in registry.list_invitations(actor="alice", status="pending")] == [
+        invitation["token"]
+    ]
+
+    now[0] = "2026-01-01T00:00:11+00:00"
+    expired = registry.list_invitations(actor="alice", status="expired")
+    assert [item["token"] for item in expired] == [invitation["token"]]
+    assert expired[0]["status"] == "expired"
+    assert registry.list_invitations(actor="alice", status="pending") == []
+
+    # 查询只反映状态，不替代 accept 的稳定错误码；接受后状态才落盘为 expired。
+    _code(
+        lambda: registry.accept_invitation(invitation["token"]),
+        ERR_INVITATION_EXPIRED,
+    )
+    assert [item["token"] for item in registry.list_invitations(actor="alice", status="expired")] == [
+        invitation["token"]
+    ]
+
+
 def test_remove_member_and_last_owner_protection() -> None:
     registry = _registry()
     removed = registry.remove("carol", actor="alice")

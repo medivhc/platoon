@@ -43,6 +43,18 @@ def test_F_MEMBER_001_b_tasks_record_the_submitting_member(launch, spec):
     )
 
 
+@pytest.mark.feature("F-MEMBER-001")
+def test_F_MEMBER_001_c_legacy_org_without_members_gets_human_owner(launch, spec):
+    org = launch(spec)
+    members = org.members()
+    assert list(members) == ["human"]
+    assert members["human"]["role"] == "owner"
+    assert org.whoami()["name"] == "human"
+
+    task = org.submit("旧组织任务", "能跑", to="pm")
+    assert org.task(task)["issuer"] == "human"
+
+
 @pytest.mark.feature("F-MEMBER-002")
 def test_F_MEMBER_002_a_permission_matrix_is_enforced(launch, spec):
     org = launch(_with_members(spec))
@@ -108,6 +120,25 @@ def test_F_MEMBER_003_b_only_owner_can_invite_owner_and_revoke_works(launch, spe
     )
 
 
+@pytest.mark.feature("F-MEMBER-003")
+def test_F_MEMBER_003_c_accept_requires_the_invited_identity_and_is_audited(launch, spec):
+    org = launch(_with_members(spec))
+    invitation = org.invite_member("dave", actor="bob")
+
+    expect_error(
+        lambda: org.accept_invitation(invitation["token"], actor="carol"),
+        "permission_denied",
+    )
+    assert [item["name"] for item in org.invitations(actor="alice", status="pending")] == ["dave"]
+    denied = org.audit_log(actor="alice", action="member.accept", outcome="denied")
+    assert len(denied) == 1
+    assert denied[0]["actor"] == "carol"
+    assert denied[0]["target"] == "dave"
+
+    accepted = org.accept_invitation(invitation["token"], actor="dave")
+    assert accepted["name"] == "dave"
+
+
 @pytest.mark.feature("F-MEMBER-004")
 def test_F_MEMBER_004_a_remove_member_and_protect_last_owner(launch, spec):
     org = launch(_with_members(spec))
@@ -130,6 +161,23 @@ def test_F_MEMBER_004_b_role_change_can_transfer_ownership(launch, spec):
     assert org.whoami(actor="bob")["role"] == "owner"
 
 
+@pytest.mark.feature("F-MEMBER-004")
+def test_F_MEMBER_004_c_removed_member_cannot_submit_but_history_is_kept(launch, spec):
+    org = launch(_with_members(spec))
+    task = org.submit("写代码", "能跑", to="pm", actor="carol")
+    org.remove_member("carol", actor="bob")
+
+    expect_error(
+        lambda: org.submit("越权", "不应该发生", to="pm", actor="carol"),
+        "member_not_found",
+    )
+    assert org.task(task)["issuer"] == "carol"
+    assert any(
+        entry["action"] == "task.submit" and entry["actor"] == "carol"
+        for entry in org.audit_log(actor="alice", actor_filter="carol")
+    )
+
+
 @pytest.mark.feature("F-MEMBER-005")
 def test_F_MEMBER_005_a_audit_log_records_membership_and_task_actions(launch, spec):
     org = launch(_with_members(spec))
@@ -149,6 +197,28 @@ def test_F_MEMBER_005_a_audit_log_records_membership_and_task_actions(launch, sp
     assert {entry["actor"] for entry in by_member} == {"bob"}
     latest = org.audit_log(actor="alice", limit=1)
     assert latest == [entries[-1]]
+
+
+@pytest.mark.feature("F-MEMBER-005")
+def test_F_MEMBER_005_c_audit_supports_target_outcome_and_since_filters(launch, spec):
+    org = launch(_with_members(spec))
+    org.invite_member("dave", actor="bob")
+    expect_error(lambda: org.invite_member("eve", actor="carol"), "permission_denied")
+
+    by_target = org.audit_log(actor="alice", target="dave")
+    assert {entry["action"] for entry in by_target} == {"member.invite"}
+    assert {entry["target"] for entry in by_target} == {"dave"}
+
+    denied = org.audit_log(actor="alice", outcome="denied")
+    assert len(denied) == 1
+    assert denied[0]["target"] == "eve"
+
+    assert org.audit_log(actor="alice", since="2999-01-01T00:00:00+00:00") == []
+    expect_error(
+        lambda: org.audit_log(actor="alice", since="not-a-timestamp"),
+        "invalid_request",
+    )
+    expect_error(lambda: org.audit_log(actor="alice", limit=0), "invalid_request")
 
 
 @pytest.mark.feature("F-MEMBER-005")

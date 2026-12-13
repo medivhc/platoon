@@ -43,6 +43,8 @@ try {
     & $python tools\check_trace.py
     if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
     & $python tools\check_docs.py --verify-count
+    if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+    & $python tools\check_cli_examples.py
     exit $LASTEXITCODE
 } finally {
     Pop-Location

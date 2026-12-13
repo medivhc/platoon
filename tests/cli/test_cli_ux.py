@@ -72,7 +72,7 @@ def test_top_level_help_groups_commands_and_shows_examples(tmp_path: Path) -> No
         < result.stdout.index("  渠道")
     )
     assert "示例：" in result.stdout
-    assert "platoon validate examples/org.yaml" in result.stdout
+    assert "platoon validate examples/demo/org.yaml" in result.stdout
     assert "退出码：" in result.stdout
     for code in ("0", "1", "2", "3", "130"):
         assert code in result.stdout
@@ -81,11 +81,11 @@ def test_top_level_help_groups_commands_and_shows_examples(tmp_path: Path) -> No
 @pytest.mark.feature("F-CLI-009")
 def test_each_subcommand_help_has_a_runnable_example(tmp_path: Path) -> None:
     expectations = {
-        "validate": "platoon validate examples/org.yaml",
-        "run": "platoon run examples/org.yaml",
-        "replay": "platoon replay recordings/run.json",
-        "compare": "platoon compare recordings/run.json",
-        "serve": "platoon serve examples/org.yaml",
+        "validate": "platoon validate examples/demo/org.yaml",
+        "run": "platoon run examples/demo/org.yaml",
+        "replay": "platoon replay examples/demo/run.json",
+        "compare": "platoon compare examples/demo/run.json",
+        "serve": "platoon serve examples/demo/org.yaml",
         "members": "platoon members examples/demo/team-org.yaml",
         "invitations": "platoon invitations examples/demo/team-org.yaml",
         "invite": "platoon invite examples/demo/team-org.yaml dave",

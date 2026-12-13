@@ -362,11 +362,11 @@ _MAIN_EPILOG = """\
     serve      启动 HTTP / webhook 渠道
 
 示例：
-  platoon validate examples/org.yaml
-  platoon run examples/org.yaml --script script.yaml --submit "交付登录功能" --to pm --wait 10
-  platoon replay recordings/run.json --json
-  platoon compare recordings/run.json --org candidate.yaml
-  platoon serve examples/org.yaml --port 8080
+  platoon validate examples/demo/org.yaml
+  platoon run examples/demo/org.yaml --script examples/demo/turns.yaml --wait 10
+  platoon replay examples/demo/run.json --json
+  platoon compare examples/demo/run.json --org examples/demo/org.yaml
+  platoon serve examples/demo/org.yaml --script examples/demo/turns.yaml --port 8080
 
 退出码：
   0   成功
@@ -418,8 +418,8 @@ def _build_parser() -> tuple[argparse.ArgumentParser, argparse._SubParsersAction
         "validate",
         "校验组织声明",
         [
-            "platoon validate examples/org.yaml",
-            "platoon validate org.yaml --json",
+            "platoon validate examples/demo/org.yaml",
+            "platoon validate examples/tutorial/hello-org.yaml --json",
         ],
     )
     validate.add_argument("spec", type=Path, help="组织声明 YAML 路径")
@@ -430,8 +430,15 @@ def _build_parser() -> tuple[argparse.ArgumentParser, argparse._SubParsersAction
         "run",
         "启动一个组织",
         [
-            'platoon run examples/org.yaml --script script.yaml --submit "交付登录功能" --to pm --wait 10',
-            "platoon run org.yaml --record-dir recordings --export run.json",
+            (
+                "platoon run examples/demo/org.yaml --script examples/demo/turns.yaml "
+                '--submit "交付登录功能" --acceptance "可以登录" --to pm --wait 10'
+            ),
+            (
+                "platoon run examples/tutorial/hello-org.yaml "
+                "--script examples/tutorial/hello-turns.yaml "
+                "--record-dir recordings --export run.json"
+            ),
         ],
     )
     run.add_argument("spec", type=Path, help="组织声明 YAML 路径")
@@ -468,8 +475,8 @@ def _build_parser() -> tuple[argparse.ArgumentParser, argparse._SubParsersAction
         "replay",
         "确定性回放一份录制",
         [
-            "platoon replay recordings/run.json --json",
-            "platoon replay run.json --task t1 --json",
+            "platoon replay examples/demo/run.json --json",
+            "platoon replay examples/demo/run.json --task t1",
         ],
     )
     replay.add_argument("recording", type=Path, help="要回放的录制文件")
@@ -487,8 +494,8 @@ def _build_parser() -> tuple[argparse.ArgumentParser, argparse._SubParsersAction
         "compare",
         "用同一份录制对比配置变更的影响",
         [
-            "platoon compare recordings/run.json",
-            "platoon compare recordings/run.json --org candidate.yaml --json",
+            "platoon compare examples/demo/run.json --json",
+            "platoon compare examples/demo/run.json --org examples/demo/org.yaml --json",
         ],
     )
     compare.add_argument("recording", type=Path, help="基线录制文件")
@@ -501,8 +508,8 @@ def _build_parser() -> tuple[argparse.ArgumentParser, argparse._SubParsersAction
         "serve",
         "启动 HTTP / webhook 渠道",
         [
-            "platoon serve examples/org.yaml --port 8080",
-            "platoon serve org.yaml --token secret --json",
+            "platoon serve examples/demo/org.yaml --script examples/demo/turns.yaml --port 8080",
+            "platoon serve examples/demo/team-org.yaml --token secret --port 0 --json",
         ],
     )
     serve.add_argument("spec", type=Path, help="组织声明 YAML 路径")
@@ -534,8 +541,8 @@ def _build_parser() -> tuple[argparse.ArgumentParser, argparse._SubParsersAction
         "列出组织成员（支持筛选与分页）",
         [
             "platoon members examples/demo/team-org.yaml --record-dir recordings",
-            "platoon members org.yaml --role admin --limit 20 --offset 0 --json",
-            "platoon members org.yaml --query ali --as alice --json",
+            "platoon members examples/demo/team-org.yaml --role admin --limit 20 --offset 0 --json",
+            "platoon members examples/demo/team-org.yaml --query ali --as alice --json",
         ],
     )
     _add_membership_args(members)
@@ -550,7 +557,7 @@ def _build_parser() -> tuple[argparse.ArgumentParser, argparse._SubParsersAction
         "列出成员邀请",
         [
             "platoon invitations examples/demo/team-org.yaml --status pending",
-            "platoon invitations org.yaml --json",
+            "platoon invitations examples/demo/team-org.yaml --json",
         ],
     )
     _add_membership_args(invitations)
@@ -562,7 +569,7 @@ def _build_parser() -> tuple[argparse.ArgumentParser, argparse._SubParsersAction
         "邀请一名成员",
         [
             "platoon invite examples/demo/team-org.yaml dave --role member --as alice",
-            "platoon invite org.yaml dave --ttl 3600 --record-dir recordings --json",
+            "platoon invite examples/demo/team-org.yaml dave --ttl 3600 --record-dir recordings --json",
         ],
     )
     _add_membership_args(invite)
@@ -619,7 +626,7 @@ def _build_parser() -> tuple[argparse.ArgumentParser, argparse._SubParsersAction
         "查询审计日志（仅 owner/admin）",
         [
             "platoon audit examples/demo/team-org.yaml --as alice --limit 20",
-            "platoon audit org.yaml --action member.invite --outcome denied",
+            "platoon audit examples/demo/team-org.yaml --action member.role --outcome ok",
         ],
     )
     _add_membership_args(audit)

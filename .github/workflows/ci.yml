@@ -75,6 +75,8 @@ jobs:
         run: python tools/check_trace.py
       - name: 文档一致性检查
         run: python tools/check_docs.py --verify-count
+      - name: CLI 示例检查
+        run: python tools/check_cli_examples.py
       - name: 进度摘要
         if: always() && matrix.os == 'ubuntu-latest' && matrix.python == '3.12'
         run: python tools/ci_summary.py report.xml >> "$GITHUB_STEP_SUMMARY"

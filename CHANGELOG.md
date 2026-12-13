@@ -49,6 +49,9 @@
 
 ### 改进
 
+- README 用户旅程重排（P38）：按“安装 → 首次运行 → 核心场景 → 故障排查 → CLI 命令速查”
+  组织入口，补齐每个子命令的可复制示例与 `--help` 示例；新增 `examples/demo/team-org.yaml`
+  作为成员/邀请/审计示例组织，并让 `members` / `invite` / `audit` 等子命令的帮助示例可直接运行。
 - 审计持久化性能（P39）：成员/邀请继续写 `members.json` 快照，审计改为追加式
   `record_dir/members.audit.jsonl`；纯审计动作不再重写整份成员状态，并在同一文件锁下
   跨进程读取新条目。500 条顺序任务吞吐从约 390 tasks/s 回到约 3688 tasks/s，
@@ -92,6 +95,10 @@
 
 ### 测试
 
+- P40 发布就绪：`tests/release/test_install_release.py` 中依赖真实网络或 uv 的 pip 引导用例
+  （首选 uv、uv 失败回退 get-pip.py、复用已安装 venv）增加 `requires_pip_bootstrap_env`
+  标记，在无网络且无 uv 的沙箱中自动跳过；设置 `PLATOON_SKIP_NETWORK_TESTS=1` 可显式跳过。
+  其余安装器与 CLI 用例保持运行。
 - P37 回归补测：为安装器补充 `--reuse` 只有 python 没有 `platoon` 入口、缺少选项值、
   `--wheel` 与 `--dev` / `--reuse` 冲突、wheel 路径不存在等边界；为 CLI 错误旅程补充
   `--script` 指向目录、空脚本、非数字 `--port` / `--ttl` / `--limit` / `--wait` 与

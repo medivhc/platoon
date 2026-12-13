@@ -158,6 +158,13 @@
       },
       "max_median_ms": 5.0,
       "reason": "PM 链路总耗时约 0.32ms；超过 5ms 说明任一阶段出现数量级退化"
+    },
+    {
+      "suite": "cli",
+      "scenario": "cold-start",
+      "params": {},
+      "max_median_ms": 300.0,
+      "reason": "`python -m platoon --version` 冷启动约 31ms；超过 300ms 先检查是否又引入顶层重依赖"
     }
   ]
 }

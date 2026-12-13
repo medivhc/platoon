@@ -1,11 +1,11 @@
 # P62 热路径性能阈值断言
 
-- 分支：`p62-perf-guard`
-- 基线：`origin/main@e6a2573`（P61 发布后验收与基准刷新已合入）
+- 分支：`p62-perf-guard` → `p62-perf-cli`
+- 基线：`origin/main@b3e7518`（P62 性能阈值与 P62 新用户走查均已合入）
 - 日期：2026-12-13
 - 环境：Linux x86_64；Python 3.13.5；pytest 9.2.0；ruff 0.17.7；mypy 2.4.1
-- 结论：**通过**。18 个热路径场景的中位数上限随默认 `pytest` 执行，阈值测试 `21 passed`，
-  全量 `621 passed, 4 skipped`。
+- 结论：**通过**。19 个热路径场景的中位数上限随默认 `pytest` 执行，阈值测试 `22 passed`，
+  全量 `622 passed, 4 skipped`。
 
 ## 1. 目标
 
@@ -22,20 +22,27 @@ P61 已确认 v1.2.0 发布后没有可复现回归，但性能保护仍依赖�
 | 文件 | 变更 |
 | --- | --- |
 | `tests/bench/test_bench_thresholds.py` | 新增阈值断言、场景匹配校验、断言失败自检与冷启动忽略逻辑 |
-| `tests/bench/thresholds.json` | 新增 18 个场景的 `max_median_ms` 与排查提示 |
+| `tests/bench/thresholds.json` | 新增 19 个场景的 `max_median_ms` 与排查提示 |
 | `tests/bench/README.md` | 补充阈值测试入口与“只拦数量级退化”的口径 |
 | `docs/benchmarks.md` | 新增 9.4 节，说明阈值来源、覆盖范围与复现命令 |
 | `docs/ROADMAP.md` / `CHANGELOG.md` / `README.md` / `docs/USER-GUIDE.md` | 同步 P62 结果与测试计数 |
 
 测试设计：
 
-- 一个 module 级 fixture 跑一轮 `spec(roles=8,50)`、`decision`、`pipeline(snapshot=100)` 与
-  `e2e` 小样本，18 个参数化用例复用同一批结果，避免重复采样。
+- 一个 module 级 fixture 跑一轮 `spec(roles=8,50)`、`decision`、`pipeline(snapshot=100)`、
+  `e2e` 与 CLI `--version` 小样本，19 个参数化用例复用同一批结果，避免重复采样。
 - 每个 budget 必须按 `suite + scenario + params` 匹配且只匹配一个真实场景；
   多匹配、少匹配或阈值非正数都会让测试失败。
 - 单独一条用例构造超预算结果，确认断言真的抛出 `AssertionError`，而不是只打印数字。
 - 首样本若明显高于其余样本（`> 3×` 其余中位数）则忽略，避免组织冷启动把中位数抬高；
   稳定态本身变慢仍会被断言捕获。
+
+### 2.1 合并后对账
+
+`p62-perf-guard` 合入 `main` 后，`docs/ROADMAP.md` 的 P62 性能段落在与
+`p62-ux-walkthrough` 的合并中被覆盖，当前基线也回退到 `600 passed`。本轮恢复 P62 性能
+段落、把基线更新为 `622 passed`，并在同一支线上补上文档已列出的 CLI 冷启动阈值，避免
+默认门禁漏掉“顶层重依赖”这一类回归。
 
 ## 3. 阈值与观测
 
@@ -61,6 +68,7 @@ P61 已确认 v1.2.0 发布后没有可复现回归，但性能保护仍依赖�
 | e2e | task-throughput | 10 条 × 4 轮 | 0.175 | 3.0 | 17× |
 | e2e | stage-submit-to-dispatch | human->w1 | 0.104 | 3.0 | 29× |
 | e2e | stage-total | human->pm->w1->pm | 0.337 | 5.0 | 15× |
+| cli | cold-start | `--version` | 29.6 | 300 | 10× |
 
 阈值只用于拦截数量级退化，不构成新的绝对性能承诺；精确的按比例回归仍用
 `tools/bench_gate.py` 在同机交替采样下判断。
@@ -85,20 +93,20 @@ AssertionError: e2e-task-throughput[rounds=1,tasks_per_round=10] 匹配到 0 个
 
 ```text
 $ python -m pytest tests/bench/test_bench_thresholds.py -q
-21 passed in 0.63s
+22 passed in 0.75s
 ```
 
 ## 5. 验收命令
 
 | 检查项 | 命令 | 结果 |
 | --- | --- | --- |
-| 阈值测试 | `python -m pytest tests/bench/test_bench_thresholds.py -q` | 21 passed |
-| 全量测试 | `python -m pytest -q` | 621 passed, 4 skipped |
+| 阈值测试 | `python -m pytest tests/bench/test_bench_thresholds.py -q` | 22 passed |
+| 全量测试 | `python -m pytest -q` | 622 passed, 4 skipped |
 | Lint | `ruff check .` | All checks passed |
-| 格式 | `ruff format --check .` | 259 files already formatted |
+| 格式 | `ruff format --check .` | 260 files already formatted |
 | 类型 | `mypy` | Success: no issues found in 49 source files |
 | 可追溯性 | `python tools/check_trace.py` | 通过 |
-| 文档一致性 | `python tools/check_docs.py --verify-count` | 621 passed / 4 skipped |
+| 文档一致性 | `python tools/check_docs.py --verify-count` | 622 passed / 4 skipped |
 | CLI 示例 | `python tools/check_cli_examples.py` | 通过 |
 
 跳过的 4 项仍是 3 个 Windows/PowerShell 专用脚本用例与 1 个 `platoon.api` 已存在的自检，

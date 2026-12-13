@@ -617,8 +617,9 @@ P32 在开发机上用 spec 套件（roles=1/8，每场景 3 个样本，共 10 
 9.1 / 9.2 的门禁需要先采集基线再按比例比较；为了让每次 `pytest` 都能拦住“数量级退化”，
 P62 新增了 `tests/bench/test_bench_thresholds.py` 与 `tests/bench/thresholds.json`。
 
-- 覆盖 spec / decision / pipeline / e2e 共 18 个场景，包括 YAML 加载、决策解析、任务创建、
-  委派动作、调度调用、快照冷热缓存、录制导出、启动、直接交付、PM 链路、顺序吞吐与阶段拆解。
+- 覆盖 spec / decision / pipeline / e2e / CLI 共 19 个场景，包括 YAML 加载、决策解析、任务创建、
+  委派动作、调度调用、快照冷热缓存、录制导出、启动、直接交付、PM 链路、顺序吞吐、阶段拆解
+  与 CLI `--version` 冷启动。
 - 阈值取当前同机中位数的约 8–120 倍，只按“数量级退化”设线；正常抖动与 10%～25% 的回归
   仍由 9.1 的同机交替基线判断。
 - 断言失败会打印 `suite/scenario`、实际中位数、阈值倍数与排查方向；首样本冷启动若明显高于
@@ -631,7 +632,7 @@ P62 新增了 `tests/bench/test_bench_thresholds.py` 与 `tests/bench/thresholds
 pytest tests/bench/test_bench_thresholds.py -q
 ```
 
-当前结果：`21 passed`（18 个场景 + 3 条配置/断言自检）。这些阈值只承诺拦截数量级退化，
+当前结果：`22 passed`（19 个场景 + 3 条配置/断言自检）。这些阈值只承诺拦截数量级退化，
 不替代第 10 节那种带环境说明的完整刷新。
 
 ## 10. P61 基准刷新：v1.2.0 发布后（3×5）

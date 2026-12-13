@@ -149,16 +149,19 @@ CLI、HTTP、持久化与文档之间的缝隙。
 - 全量测试：`528 passed, 4 skipped`。
 - 验收记录：[`docs/acceptance/p50-release-finalize.md`](acceptance/p50-release-finalize.md)。
 
-## P51 · 文档计数与发布记录同步（`p51-docs-sync`）
+## P51 · 回放对比稳定性（`p51-replay-stability`）
 
-**目标**：修复 `origin/main` 上被“发布定稿”合并覆盖的 P50 走查记录，并把测试计数同步到
-实际收集数，让 `tools/check_docs.py --verify-count` 与全量测试重新全绿。
+**目标**：修复 W-73 稳定性复测记录的 `compare()` 偶发竞态，把“回放尚未开始”与
+“回放已经完成”区分开，并补一条不依赖真实线程竞争的确定性回归。
+
+### 目标清单
+
+- [x] `_drive_to_rest()` 在调度器空闲之外，额外等待已到期的人类操作注入。
+- [x] 下一条操作 `after_seq` 超出当前录制序号时仍按静止返回，避免候选提前失败后死等。
+- [x] 新增 `tests/unit/test_compare_drive.py` 覆盖两种时序。
 
 ### 执行结果（2026-12-13）
 
-- 复现：`origin/main` 收集 `534` 个用例，README 仍写 `529`、用户指南同时存在 `528` 与
-  `529`；`tests/tools/test_check_docs.py` 因此失败。
-- 恢复：把被覆盖的 P50 新用户走查 CHANGELOG 条目与 ROADMAP 章节按 p50-ux-docs 原文补回。
-- 同步：README 与用户指南统一为 `530 passed, 4 skipped`（`530 + 4 = 534`）。
-- 验证：全量测试、ruff、format、mypy、trace、version、docs、CLI 示例检查全部通过。
-- 验收记录：[`docs/acceptance/p51-docs-sync.md`](acceptance/p51-docs-sync.md)。
+- `_drive_to_rest()` 新增 `_replay_action_due()` 判定；修复前第一条回归稳定失败，
+  修复后 `tests/unit/test_compare_drive.py` 与 `tests/e2e/test_rec_compare.py` 共 7 条通过。
+- 验收记录：[`docs/acceptance/p51-replay-stability.md`](acceptance/p51-replay-stability.md)。

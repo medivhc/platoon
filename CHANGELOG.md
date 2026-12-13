@@ -7,9 +7,11 @@
 
 ### 修复
 
-- 文档计数与发布记录同步（P51）：修复 `origin/main` 上被 P50 发布定稿合并覆盖的 P50 走查
-  记录（CHANGELOG 与 ROADMAP），并把 README / 用户指南的测试计数从漂移的 `528/529` 统一
-  为实际收集数 `530 passed, 4 skipped`；`tools/check_docs.py --verify-count` 重新通过。
+- 回放对比稳定性（P51）：`compare()` 的静止判定不再只看调度器空闲 20ms，而是同时要求
+  录制中已到期（`after_seq <= current_seq`）的人类操作全部注入，避免回放首个 tick 尚未
+  开始时被误判为“回放完成”（W-73 复测中的偶发竞态）。新增确定性回归
+  `tests/unit/test_compare_drive.py`，见
+  [`docs/acceptance/p51-replay-stability.md`](docs/acceptance/p51-replay-stability.md)。
 
 ## [1.1.0] - 2026-12-13
 

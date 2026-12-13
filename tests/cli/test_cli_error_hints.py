@@ -28,7 +28,8 @@ from platoon.kb import KnowledgeBase, KnowledgeEntry
 from platoon.membership import MemberRegistry
 from platoon.task import TaskTable
 from platoon.workspace import Workspace
-from tests.support import dump_json, load_json, run_cli, write_text
+from tests.support import run_cli as _run
+from tests.support import write_text as _write
 
 pytestmark = pytest.mark.feature("F-CLI-009")
 
@@ -82,10 +83,6 @@ rate_limit:
   max_requests: 1
   window_s: 60
 """
-
-
-_run = run_cli
-_write = write_text
 
 
 def _exported_run(tmp_path: Path) -> Path:

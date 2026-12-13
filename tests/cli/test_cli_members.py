@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import json
+import subprocess
 from pathlib import Path
 
-from tests.support import json_stdout, run_cli, write_spec
+from tests.support import run_cli as _run
 
 SPEC = """\
 org: cli-members
@@ -22,9 +24,6 @@ members:
   carol:
     role: member
 """
-
-
-_run = run_cli
 
 
 def _spec(tmp_path: Path) -> Path:

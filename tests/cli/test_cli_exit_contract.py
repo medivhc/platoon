@@ -19,7 +19,8 @@ from pathlib import Path
 import pytest
 
 import platoon.cli as cli
-from tests.support import REPO, run_cli, write_spec, write_text
+from tests.support import REPO, run_cli
+from tests.support import write_text as _write
 
 pytestmark = pytest.mark.feature("F-CLI-009")
 
@@ -88,9 +89,6 @@ def _run(
     args: list[str], *, cwd: Path, input_text: str | None = None, timeout: int = 60
 ) -> subprocess.CompletedProcess[str]:
     return run_cli(args, cwd=cwd, input_text=input_text, timeout=timeout)
-
-
-_write = write_text
 
 
 def _spec(tmp_path: Path) -> Path:

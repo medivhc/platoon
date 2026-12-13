@@ -7,13 +7,21 @@
 from __future__ import annotations
 
 import json
+import os
+import signal
+import socket
+import subprocess
+import sys
 import time
 from pathlib import Path
 from typing import Any
 
 import pytest
 
-from tests.support import run_cli, src_env
+from tests.support import cli_env
+from tests.support import readline as _readline
+from tests.support import run_cli as _run
+from tests.support import stderr_when_stopped as _stderr_when_stopped
 
 TOKEN = "p67-secret"
 
@@ -51,19 +59,24 @@ dev:
 pytestmark = pytest.mark.mvp
 
 
-def _run(
-    args: list[str], *, cwd: Path, env_extra: dict[str, str] | None = None
-) -> subprocess.CompletedProcess[str]:
-    return run_cli(args, cwd=cwd, env_extra=env_extra)
-
-
 def _request(
     url: str,
     *,
     method: str = "GET",
     payload: dict[str, Any] | None = None,
 ) -> tuple[int, Any]:
-    return request_json(url, token=TOKEN, method=method, payload=payload)
+    data = None if payload is None else json.dumps(payload).encode("utf-8")
+    request = Request(
+        url,
+        data=data,
+        method=method,
+        headers={"Authorization": f"Bearer {TOKEN}", "Content-Type": "application/json"},
+    )
+    try:
+        with urlopen(request, timeout=10) as response:
+            return response.status, json.loads(response.read())
+    except HTTPError as exc:
+        return exc.code, json.loads(exc.read())
 
 
 def _serve(tmp_path: Path):
@@ -72,7 +85,7 @@ def _serve(tmp_path: Path):
     spec.write_text(SPEC, encoding="utf-8")
     script.write_text(SCRIPT, encoding="utf-8")
 
-    env = src_env()
+    env = cli_env()
     proc = subprocess.Popen(
         [
             sys.executable,
@@ -96,6 +109,31 @@ def _serve(tmp_path: Path):
         record_dir=tmp_path / "recordings",
         token=TOKEN,
     )
+    try:
+        assert proc.stdout is not None
+        line = _readline(proc.stdout, timeout=20)
+        if not line:
+            detail = _stderr_when_stopped(proc)
+            raise AssertionError(f"HTTP 服务启动失败：{detail}")
+        info = json.loads(line)
+        assert info["event"] == "listening"
+        yield info["url"]
+    finally:
+        try:
+            if proc.poll() is None:
+                if os.name == "nt":
+                    proc.terminate()
+                else:
+                    proc.send_signal(signal.SIGINT)
+                try:
+                    proc.wait(timeout=10)
+                except subprocess.TimeoutExpired:
+                    proc.kill()
+                    proc.wait(timeout=10)
+        finally:
+            for stream in (proc.stdout, proc.stderr):
+                if stream is not None:
+                    stream.close()
 
 
 @pytest.fixture

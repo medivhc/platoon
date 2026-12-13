@@ -10,6 +10,10 @@
 from __future__ import annotations
 
 import json
+import os
+import signal
+import subprocess
+import sys
 import time
 from dataclasses import dataclass
 from http.client import HTTPMessage
@@ -19,7 +23,8 @@ from urllib.parse import quote
 
 import pytest
 
-from tests.support import json_stdout, run_cli, src_env, write_spec
+from tests.support import cli_env, run_cli
+from tests.support import readline as _readline
 
 SPEC = """\
 org: p45-members
@@ -70,7 +75,7 @@ class RunningServer:
 def server(tmp_path: Path):
     spec = _spec(tmp_path)
     record_dir = tmp_path / "recordings"
-    env = src_env()
+    env = cli_env()
     proc = subprocess.Popen(
         [
             sys.executable,

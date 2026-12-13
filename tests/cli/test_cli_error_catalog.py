@@ -34,7 +34,7 @@ _CODE_ROW = re.compile(r"^\|\s*`([a-z][a-z_]*)`\s*\|\s*`([a-z]+)`\s*\|\s*(\d+)\s
 
 
 def _run(*args: str, cwd: Path | None = None) -> subprocess.CompletedProcess[str]:
-    return run_cli(args, cwd=cwd or REPO)
+    return run_cli(list(args), cwd=cwd)
 
 
 def _expected_rows() -> dict[str, tuple[str, int, int | None]]:

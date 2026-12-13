@@ -14,7 +14,8 @@ from typing import Any
 import pytest
 
 import platoon.cli as cli
-from tests.support import run_cli, write_text
+from tests.support import run_cli as _run
+from tests.support import write_text as _write
 
 SPEC = """\
 org: cli-feature
@@ -29,10 +30,6 @@ roles:
     model: scripted
     tools: [read_file, write_file]
 """
-
-
-_run = run_cli
-_write = write_text
 
 
 class FakeOrg:

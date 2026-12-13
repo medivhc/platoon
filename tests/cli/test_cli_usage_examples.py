@@ -13,13 +13,11 @@ from pathlib import Path
 
 import pytest
 
-from tests.support import REPO, run_cli, src_env
+from tests.support import REPO, cli_env
+from tests.support import run_cli as _run
 from tools import check_cli_examples
 
 pytestmark = pytest.mark.feature("F-CLI-009")
-
-
-_run = run_cli
 
 
 def _example(command: str, index: int = 0) -> list[str]:
@@ -145,7 +143,7 @@ def test_serve_example_executes(tmp_path: Path) -> None:
         mapping=mapping,
         extra=("--record-dir", str(tmp_path / "recordings")),
     )
-    env = src_env()
+    env = cli_env()
 
     proc = subprocess.Popen(
         [sys.executable, "-m", "platoon", *args],

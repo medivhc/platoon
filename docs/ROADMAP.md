@@ -5,10 +5,11 @@
 
 当前基线：`main` 已正式发布 v1.2.0，并完成 P58 验收边界、P59 发布定稿与 P60 新用户走查；
 P61 完成发布后验收与基准刷新，P62 把热路径阈值断言接入默认测试，P63 完成发布清单与
-安装/升级/回滚脚本一致性核验，P64 补齐审批 HTTP 回归并把发布后监控指标接入
-`/metrics` 与 `/dashboard`，P65 完成 API 全流程产品视角验收，P66 完成 CLI+API 成员到审批、
-回放的全链路走查并修复审批取消死锁，P64-par-docs 完成新用户上手路径与文档一致性复走，
-全量测试 `718 passed, 4 skipped`，MVP 功能点覆盖 `51/51`。
+安装/升级/回滚脚本一致性核验，P64 补齐审批 HTTP 回归与发布后监控指标，P65 完成 API
+全流程产品视角验收，P66 完成 CLI+API 成员到审批、回放的全链路走查并修复审批取消死锁，
+P67 补齐顶层远程审批 CLI，P64-par-docs 完成新用户上手路径与文档一致性复走，
+P65-par-ux 对照最新 main 复核图文教程并加强文档检查脚本，
+全量测试 `719 passed, 4 skipped`，MVP 功能点覆盖 `51/51`。
 
 ## P46 · GA 打磨（`p46-ga-polish`）
 
@@ -610,3 +611,37 @@ CHANGELOG 记录。
 - P3 修复：`platoon --help` 新增成员管理分组，顶层 `run` 示例补 `--submit`，`run --help` 显示
   `--wait` 默认 5 秒，QUICKSTART 检查单回放路径与教程 JSON 节选标注同步。
 - 验收记录：[`docs/acceptance/p64-par-docs.md`](acceptance/p64-par-docs.md)。
+
+## P65-par-ux · 新用户图文教程与文档检查（`p65-par-ux`）
+
+**主题**：对照最新 `main`（含 P67 顶层远程审批 `platoon approvals` / `platoon takeover`）复核
+README、QUICKSTART 与五篇新手教程，修正合并后重新出现的帮助分组、命令示例与测试计数漂移；
+把 `tools/check_docs.py` 从“README + 用户指南”扩展到面向新用户的全部文档和帮助分组。
+
+### 目标清单
+
+- [x] 复走安装、首跑、验收闭环、成员/审批、回放/对比与 HTTP 渠道的教程命令。
+- [x] 复核顶层远程审批：HTTP 提交任务、`approvals` 查询、`takeover continue` 完成闭环。
+- [x] 修复 `platoon --help` 丢失“远程审批”分组及用户指南“只能在 shell 执行”的过时说明。
+- [x] 修复教程第 4 篇远程审批示例的令牌作用域与缺少提交步骤问题。
+- [x] 同步 README、用户指南、路线图与 CHANGELOG 的测试计数和 MVP 覆盖。
+- [x] 加强 `check_docs.py`：帮助分组、命令引用、教程索引、当前基线计数与全部用户文档链接。
+- [x] 验收报告写入 [`docs/acceptance/p65-par-ux.md`](acceptance/p65-par-ux.md)。
+
+### 非目标
+
+- 不改变任务状态机、HTTP 路由、成员权限或错误码语义。
+- 不验证真实 LLM、外部网络、工作区工具链或 Windows/PowerShell。
+- 不创建 tag、不直接修改 `main`。
+
+### 执行结果（2026-12-14）
+
+- 全量测试 `719 passed, 4 skipped`；新增 5 条文档检查单元测试，CLI UX 用例同时守住
+  “远程审批”与“成员管理”分组。
+- P2 修复：恢复 `platoon --help` 的“远程审批”分组；教程第 4 篇远程审批示例改为显式令牌、
+  先经 `POST /tasks` 提交任务，再 `approvals` / `takeover`。
+- P2/P3 修复：README、用户指南、QUICKSTART、FAQ 与教程索引补齐顶层远程审批入口和令牌作用域
+  说明；测试计数与 MVP 覆盖更新为 `719 passed, 4 skipped`、`51/51`。
+- 工具加强：`check_docs.py` 现在校验帮助分组完整性、用户文档中的 `platoon <命令>` 引用、
+  教程索引、README / 用户指南 / 路线图 / CHANGELOG 的当前基线计数，以及全部用户文档的相对链接。
+- 验收记录：[`docs/acceptance/p65-par-ux.md`](acceptance/p65-par-ux.md)。

@@ -24,6 +24,12 @@
 
 ### 修复
 
+- 新用户上手图文教程与文档一致性（P65-par-ux）：恢复被合并覆盖的 `platoon --help`
+  “远程审批”分组（`approvals` / `takeover`），修正用户指南中“远程审批必须在交互式 shell
+  中执行”的过时说明，教程第 4 篇的远程审批示例改为先通过 `POST /tasks` 提交任务、显式
+  传递令牌，并补上顶层命令的完整闭环；README / 用户指南 / 路线图的测试计数与 MVP 覆盖
+  同步为 `719 passed, 4 skipped`、`51/51`。全量测试 `719 passed, 4 skipped`。
+  见 [`docs/acceptance/p65-par-ux.md`](docs/acceptance/p65-par-ux.md)。
 - 新用户上手与文档一致性复走（P64-par-docs）：交互式 shell 的 `quit` / `exit` / 管道 EOF
   现在与 `stop` 一样先停止组织再导出录制，未结束任务稳定写为 `cancelled/org_stopped`，
   不再留下 `running/null` 的假象；README / QUICKSTART 的默认 `launch.sh` 示例改为显式加载
@@ -63,11 +69,11 @@
 
 ### 测试
 
-- 监控产品旅程（P64）：新增 2 条 HTTP 契约测试与 2 条真实安装后的产品旅程：完成任务后
-  `/metrics`、Prometheus 文本与 `/dashboard` 状态一致；审批积压出现、面板展示原因、接管
-  取消后指标归零并记录终态。新增 `F-COMM-005` 功能点与监控场景文档，全量测试同步为
-  `718 passed, 4 skipped`。见
-  [`docs/acceptance/p64-monitor-metrics.md`](docs/acceptance/p64-monitor-metrics.md)。
+- 图文教程与文档一致性（P65-par-ux）：`tools/check_docs.py` 新增帮助分组完整性、用户文档
+  中的命令引用、教程索引、当前基线计数（README / 用户指南 / 路线图 / CHANGELOG）与全部
+  用户文档相对链接检查；新增对应单元测试，并把 CLI UX 用例恢复为同时守住“远程审批”和
+  “成员管理”分组。全量测试同步为 `719 passed, 4 skipped`。
+  见 [`docs/acceptance/p65-par-ux.md`](docs/acceptance/p65-par-ux.md)。
 - 新用户上手与文档一致性（P64-par-docs）：新增
   `test_shell_quit_exports_unfinished_tasks_as_cancelled`，守住 shell `quit` / EOF 自动导出
   必须先停止组织；CLI UX 用例增加成员管理 help 分组、顶层 `--submit` 示例与 `--wait` 默认值断言。

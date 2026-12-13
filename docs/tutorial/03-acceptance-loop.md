@@ -178,7 +178,9 @@ supervisor
 指示。之后仍走正常的交付与验收流程。
 
 > 只有 `awaiting_human` 的任务可以接管；对终态任务会得到 `task_already_ended`，对其他状态会得到
-> `invalid_state`。
+> `invalid_state`。如果组织由 `platoon serve` 托管，可以在另一个终端用顶层
+> `platoon approvals` / `platoon takeover` 完成同样的操作，详见
+> [成员、邀请与人工审批](04-members-and-approval.md)。
 
 ---
 

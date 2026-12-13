@@ -310,7 +310,8 @@ sequenceDiagram
 
 ### 3.4 用 serve 与顶层命令远程审批
 
-如果组织长期运行在 HTTP 渠道里，不需要为了接管再开一个交互式 shell：
+如果组织长期运行在 HTTP 渠道里，不需要为了接管再开一个交互式 shell。先用 HTTP 提交一个
+任务，让它走到 `awaiting_human`，再用顶层命令查询和接管：
 
 ```bash
 # 终端 1：启动服务；--json 的首行会给出实际监听地址
@@ -318,11 +319,20 @@ PLATOON_API_TOKEN=secret platoon serve examples/tutorial/approval-org.yaml \
   --script examples/tutorial/approval-turns.yaml \
   --record-dir recordings/tutorial-approval --port 8080 --json
 
-# 终端 2：查询待审批任务，再按决策接管
-platoon approvals --url http://127.0.0.1:8080 --token "$PLATOON_API_TOKEN"
+# 终端 2：提交任务（返回 202 与 t1），等 t2 进入 awaiting_human
+curl -s -X POST http://127.0.0.1:8080/tasks \
+  -H "Authorization: Bearer secret" -H 'Content-Type: application/json' \
+  -d '{"goal":"交付登录功能","acceptance":"可以登录","to":"pm"}'
+
+# 查询待审批任务，再按决策接管
+platoon approvals --url http://127.0.0.1:8080 --token secret
 platoon takeover t2 continue "补上错误处理再提交" \
-  --url http://127.0.0.1:8080 --token "$PLATOON_API_TOKEN"
+  --url http://127.0.0.1:8080 --token secret
 ```
+
+> `PLATOON_API_TOKEN=secret` 只对同一行命令生效；如果另开终端，请显式传 `--token secret`
+> 或在该终端 `export PLATOON_API_TOKEN=secret`，否则请求会返回 `401`。8080 已被占用时，
+> 把 `--port 8080` 改成 `--port 0`，再用 `--json` 首行 `url` 里的实际地址替换下面的 URL。
 
 `approvals` 的 `--json` 输出与 `GET /approvals` 相同；`takeover` 的 `--json` 输出任务快照。
 `--url` 默认取 `PLATOON_API_URL` 或 `http://127.0.0.1:8080`，`--token` 默认取

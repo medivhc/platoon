@@ -135,6 +135,9 @@ _MAIN_EPILOG = """\
     compare    用同一份录制对比配置变更的影响
   渠道
     serve      启动 HTTP / webhook 渠道
+  远程审批
+    approvals  查看运行中服务的待审批任务
+    takeover   对运行中服务执行人工接管
   成员管理
     members      列出组织成员
     invitations  列出成员邀请

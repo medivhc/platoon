@@ -14,7 +14,29 @@ from pathlib import Path
 
 import pytest
 
-REPO = Path(__file__).resolve().parents[2]
+from tests.support import REPO, repo_env, run_command, write_text
+
+
+def _run(
+    cmd: list[str],
+    *,
+    cwd: Path = REPO,
+    input_text: str | None = None,
+    extra_env: dict[str, str] | None = None,
+) -> subprocess.CompletedProcess[str]:
+    return run_command(
+        cmd,
+        cwd=cwd,
+        input_text=input_text,
+        timeout=120,
+        env=repo_env(extra=extra_env, platoon_python=True),
+    )
+
+
+def _write(path: Path, text: str) -> Path:
+    return write_text(path, text, parents=True)
+
+
 SCRIPTS = REPO / "scripts"
 DEMO = REPO / "examples" / "demo"
 
@@ -36,40 +58,6 @@ pytestmark = pytest.mark.skipif(
     os.name == "nt",
     reason="这些用例执行 POSIX shell 单命令脚本；Windows 路径由 test_windows_scripts.py 覆盖",
 )
-
-
-def _run(
-    cmd: list[str],
-    *,
-    cwd: Path = REPO,
-    input_text: str | None = None,
-    extra_env: dict[str, str] | None = None,
-) -> subprocess.CompletedProcess[str]:
-    env = os.environ.copy()
-    pythonpath = [str(REPO / "src"), str(REPO)]
-    if env.get("PYTHONPATH"):
-        pythonpath.append(env["PYTHONPATH"])
-    env["PYTHONPATH"] = os.pathsep.join(pythonpath)
-    # 让脚本使用当前测试解释器，避免用户机器上 .venv 与 CI 解释器不一致。
-    env.setdefault("PLATOON_PYTHON", sys.executable)
-    if extra_env:
-        env.update(extra_env)
-    return subprocess.run(
-        cmd,
-        cwd=cwd,
-        env=env,
-        input=input_text,
-        text=True,
-        capture_output=True,
-        timeout=120,
-        check=False,
-    )
-
-
-def _write(path: Path, text: str) -> Path:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(text, encoding="utf-8")
-    return path
 
 
 def test_five_minute_demo_runs_and_replays(tmp_path: Path) -> None:

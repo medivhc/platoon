@@ -8,22 +8,17 @@ import subprocess
 import sys
 from pathlib import Path
 
-REPO = Path(__file__).resolve().parents[2]
+from tests.support import REPO, process_env, run_command
+
 SCRIPT = REPO / "scripts" / "release-drill.sh"
 
 
 def _run(*args: str, timeout: float = 120) -> subprocess.CompletedProcess[str]:
-    env = os.environ.copy()
-    env["PLATOON_PYTHON"] = sys.executable
-    env["PLATOON_ROOT"] = str(REPO)
-    return subprocess.run(
+    return run_command(
         ["bash", str(SCRIPT), *args],
         cwd=REPO,
-        env=env,
-        text=True,
-        capture_output=True,
         timeout=timeout,
-        check=False,
+        env=process_env(extra={"PLATOON_PYTHON": sys.executable, "PLATOON_ROOT": str(REPO)}),
     )
 
 

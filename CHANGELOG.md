@@ -5,6 +5,8 @@
 
 ## [Unreleased]
 
+当前全量测试基线：`726 passed, 4 skipped`（Linux，不设置 `PLATOON_PENDING`）。
+
 ### 新增
 
 - 监控指标 API 与面板（P64）：新增 `Org.metrics()` 聚合任务状态、终态失败率、审批积压与

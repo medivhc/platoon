@@ -11,7 +11,8 @@ from pathlib import Path
 
 import pytest
 
-REPO = Path(__file__).resolve().parents[2]
+from tests.support import REPO, repo_env
+
 SCRIPTS = REPO / "scripts"
 POWERSHELL = shutil.which("pwsh") or shutil.which("powershell")
 
@@ -33,12 +34,7 @@ PS_FILES = [
 def _run(
     args: list[str], *, cwd: Path = REPO, input_text: str | None = None
 ) -> subprocess.CompletedProcess[str]:
-    env = os.environ.copy()
-    env["PLATOON_PYTHON"] = sys.executable
-    pythonpath = [str(REPO / "src"), str(REPO)]
-    if env.get("PYTHONPATH"):
-        pythonpath.append(env["PYTHONPATH"])
-    env["PYTHONPATH"] = os.pathsep.join(pythonpath)
+    env = repo_env(extra={"PLATOON_PYTHON": sys.executable})
     return subprocess.run(
         args,
         cwd=cwd,

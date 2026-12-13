@@ -3,10 +3,8 @@
 from __future__ import annotations
 
 import json
-import os
 import re
 import subprocess
-import sys
 from pathlib import Path
 
 import pytest
@@ -26,29 +24,17 @@ from platoon.errors import (
     exit_code_for,
     http_status_for,
 )
+from tests.support import REPO, run_cli
 
 pytestmark = pytest.mark.feature("F-CLI-010")
 
-REPO = Path(__file__).resolve().parents[2]
-SRC = REPO / "src"
 GUIDE = REPO / "docs" / "USER-GUIDE.md"
 
 _CODE_ROW = re.compile(r"^\|\s*`([a-z][a-z_]*)`\s*\|\s*`([a-z]+)`\s*\|\s*(\d+)\s*\|\s*([^|]+?)\s*\|")
 
 
 def _run(*args: str, cwd: Path | None = None) -> subprocess.CompletedProcess[str]:
-    env = os.environ.copy()
-    existing = env.get("PYTHONPATH")
-    env["PYTHONPATH"] = str(SRC) + (os.pathsep + existing if existing else "")
-    return subprocess.run(
-        [sys.executable, "-m", "platoon", *args],
-        cwd=cwd or REPO,
-        env=env,
-        text=True,
-        capture_output=True,
-        timeout=120,
-        check=False,
-    )
+    return run_cli(args, cwd=cwd or REPO)
 
 
 def _expected_rows() -> dict[str, tuple[str, int, int | None]]:

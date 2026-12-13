@@ -3,9 +3,7 @@
 from __future__ import annotations
 
 import json
-import os
 import shlex
-import socket
 import subprocess
 import sys
 import time
@@ -14,27 +12,12 @@ from pathlib import Path
 
 import pytest
 
+from tests.support import REPO, src_env
+from tests.support import free_port as _free_port
+from tests.support import run_cli as _run
 from tools import check_cli_examples
 
 pytestmark = pytest.mark.feature("F-CLI-009")
-
-REPO = Path(__file__).resolve().parents[2]
-SRC = REPO / "src"
-
-
-def _run(args: list[str], *, cwd: Path) -> subprocess.CompletedProcess[str]:
-    env = os.environ.copy()
-    existing = env.get("PYTHONPATH")
-    env["PYTHONPATH"] = str(SRC) + (os.pathsep + existing if existing else "")
-    return subprocess.run(
-        [sys.executable, "-m", "platoon", *args],
-        cwd=cwd,
-        env=env,
-        text=True,
-        capture_output=True,
-        timeout=120,
-        check=False,
-    )
 
 
 def _example(command: str, index: int = 0) -> list[str]:
@@ -141,12 +124,6 @@ def test_readonly_examples_execute(tmp_path: Path) -> None:
     assert "owner" in permissions.stdout
 
 
-def _free_port() -> int:
-    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
-        sock.bind(("127.0.0.1", 0))
-        return int(sock.getsockname()[1])
-
-
 def test_serve_example_executes(tmp_path: Path) -> None:
     """serve 是前台阻塞进程，用临时端口启动后探测 /health，再终止。"""
     port = _free_port()
@@ -160,9 +137,7 @@ def test_serve_example_executes(tmp_path: Path) -> None:
         mapping=mapping,
         extra=("--record-dir", str(tmp_path / "recordings")),
     )
-    env = os.environ.copy()
-    existing = env.get("PYTHONPATH")
-    env["PYTHONPATH"] = str(SRC) + (os.pathsep + existing if existing else "")
+    env = src_env()
 
     proc = subprocess.Popen(
         [sys.executable, "-m", "platoon", *args],

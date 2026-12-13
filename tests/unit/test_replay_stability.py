@@ -17,6 +17,7 @@ from platoon.compare import _drive_to_rest, compare
 from platoon.errors import ERR_REPLAY_DIVERGED, PlatoonError
 from platoon.recorder import load_recording
 from platoon.replay import Replayer
+from tests.support import REPO
 
 pytestmark = [pytest.mark.mvp, pytest.mark.feature("F-REC-002")]
 
@@ -143,7 +144,7 @@ def test_drive_to_rest_survives_a_forward_clock_jump(monkeypatch: pytest.MonkeyP
 
 def test_loaded_recording_survives_the_source_file_disconnecting(tmp_path: Path) -> None:
     """录制加载完成后源文件消失（存储断连）不应影响内存中的回放。"""
-    source = Path(__file__).resolve().parents[2] / "examples" / "demo" / "run.json"
+    source = REPO / "examples" / "demo" / "run.json"
     recording = tmp_path / "run.rec"
     recording.write_bytes(source.read_bytes())
     loaded = load_recording(recording)

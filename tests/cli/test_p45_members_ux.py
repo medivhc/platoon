@@ -10,12 +10,8 @@
 from __future__ import annotations
 
 import json
-import os
-import queue
-import signal
 import subprocess
 import sys
-import threading
 import time
 from dataclasses import dataclass
 from http.client import HTTPMessage
@@ -27,8 +23,9 @@ from urllib.request import HTTPRedirectHandler, Request, build_opener, urlopen
 
 import pytest
 
-REPO = Path(__file__).resolve().parents[2]
-SRC = REPO / "src"
+from tests.support import readline_with_timeout as _readline
+from tests.support import run_cli, src_env, stop_process
+from tests.support import write_text as _write
 
 SPEC = """\
 org: p45-members
@@ -57,25 +54,14 @@ members:
 """
 
 
-def _run(args: list[str], *, cwd: Path, timeout: int = 60) -> subprocess.CompletedProcess[str]:
-    env = os.environ.copy()
-    existing = env.get("PYTHONPATH")
-    env["PYTHONPATH"] = str(SRC) + (os.pathsep + existing if existing else "")
-    return subprocess.run(
-        [sys.executable, "-m", "platoon", *args],
-        cwd=cwd,
-        env=env,
-        text=True,
-        capture_output=True,
-        timeout=timeout,
-        check=False,
-    )
+def _run(
+    args: list[str], *, cwd: Path, input_text: str | None = None, timeout: int = 60
+) -> subprocess.CompletedProcess[str]:
+    return run_cli(args, cwd=cwd, input_text=input_text, timeout=timeout)
 
 
 def _spec(tmp_path: Path) -> Path:
-    path = tmp_path / "org.yaml"
-    path.write_text(SPEC, encoding="utf-8")
-    return path
+    return _write(tmp_path / "org.yaml", SPEC)
 
 
 def _json(result: subprocess.CompletedProcess[str]) -> Any:
@@ -90,22 +76,11 @@ class RunningServer:
     record_dir: Path
 
 
-def _readline(stream: Any, *, timeout: float) -> str:
-    lines: queue.Queue[str] = queue.Queue(maxsize=1)
-    threading.Thread(target=lambda: lines.put(stream.readline()), daemon=True).start()
-    try:
-        return lines.get(timeout=timeout)
-    except queue.Empty:
-        return ""
-
-
 @pytest.fixture
 def server(tmp_path: Path):
     spec = _spec(tmp_path)
     record_dir = tmp_path / "recordings"
-    env = os.environ.copy()
-    existing = env.get("PYTHONPATH")
-    env["PYTHONPATH"] = str(SRC) + (os.pathsep + existing if existing else "")
+    env = src_env()
     proc = subprocess.Popen(
         [
             sys.executable,
@@ -138,16 +113,7 @@ def server(tmp_path: Path):
         yield RunningServer(info["url"], spec, record_dir)
     finally:
         try:
-            if proc.poll() is None:
-                if os.name == "nt":
-                    proc.terminate()
-                else:
-                    proc.send_signal(signal.SIGINT)
-                try:
-                    proc.wait(timeout=10)
-                except subprocess.TimeoutExpired:
-                    proc.kill()
-                    proc.wait(timeout=10)
+            stop_process(proc)
         finally:
             for stream in (proc.stdout, proc.stderr):
                 if stream is not None:

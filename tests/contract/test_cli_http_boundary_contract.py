@@ -23,7 +23,6 @@ import json
 import os
 import re
 import subprocess
-import sys
 from pathlib import Path
 from typing import Any
 from urllib.error import HTTPError
@@ -48,9 +47,8 @@ from platoon.errors import (
 )
 from tests.contract.conftest import INVITATION_TOKEN
 from tests.contract.schema_support import TOKEN
+from tests.support import run_cli
 
-REPO = Path(__file__).resolve().parents[2]
-SRC = REPO / "src"
 SNAPSHOT_PATH = Path(__file__).with_name("cli_http_boundary_snapshot.json")
 
 # 普通错误码只能落到目录声明的状态；413 是请求体上限的独立边界，不映射到某个
@@ -137,18 +135,7 @@ def _json_body(status: int, body: bytes) -> dict[str, Any]:
 
 
 def _run_cli(args: list[str], *, cwd: Path, timeout: int = 60) -> subprocess.CompletedProcess[str]:
-    env = os.environ.copy()
-    existing = env.get("PYTHONPATH")
-    env["PYTHONPATH"] = str(SRC) + (os.pathsep + existing if existing else "")
-    return subprocess.run(
-        [sys.executable, "-m", "platoon", *args],
-        cwd=cwd,
-        env=env,
-        text=True,
-        capture_output=True,
-        timeout=timeout,
-        check=False,
-    )
+    return run_cli(args, cwd=cwd, timeout=timeout)
 
 
 def _first_error_code(result: subprocess.CompletedProcess[str]) -> str:

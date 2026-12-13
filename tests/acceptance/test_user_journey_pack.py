@@ -26,7 +26,13 @@ from urllib.request import Request, urlopen
 
 import pytest
 
-REPO = Path(__file__).resolve().parents[2]
+from tests.support import REPO, write_text
+
+
+def _write(path: Path, text: str) -> Path:
+    return write_text(path, text, parents=True)
+
+
 INSTALL = REPO / "install.sh"
 TOKEN = "p17-secret"
 
@@ -233,12 +239,6 @@ def _run(
         timeout=timeout,
         check=False,
     )
-
-
-def _write(path: Path, text: str) -> Path:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(text, encoding="utf-8")
-    return path
 
 
 def _venv_bin(venv: Path, name: str) -> Path:

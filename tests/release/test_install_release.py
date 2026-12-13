@@ -10,23 +10,19 @@ import shutil
 import socket
 import subprocess
 import sys
-import tomllib
 from pathlib import Path
 
 import pytest
 
-REPO = Path(__file__).resolve().parents[2]
+from tests.support import REPO, run_command
+from tests.support import project_version as _project_version
+
 SMOKE = REPO / "scripts" / "smoke_e2e.py"
 INSTALL = REPO / "install.sh"
 BOOTSTRAP = REPO / "scripts" / "bootstrap_pip.sh"
 EXPECTED_VERSION = "1.2.0"
 RELEASE_NOTES = REPO / "docs" / "release-notes" / f"v{EXPECTED_VERSION}.md"
 EXPECTED_PHASES = ["init", "turn", "task", "replay"]
-
-
-def _project_version() -> str:
-    data = tomllib.loads((REPO / "pyproject.toml").read_text(encoding="utf-8"))
-    return str(data["project"]["version"])
 
 
 @functools.lru_cache(maxsize=1)
@@ -50,14 +46,7 @@ requires_pip_bootstrap_env = pytest.mark.skipif(
 
 
 def _run(args: list[str], *, timeout: int = 180) -> subprocess.CompletedProcess[str]:
-    return subprocess.run(
-        args,
-        cwd=REPO,
-        text=True,
-        capture_output=True,
-        timeout=timeout,
-        check=False,
-    )
+    return run_command(args, cwd=REPO, timeout=timeout)
 
 
 @pytest.mark.skipif(

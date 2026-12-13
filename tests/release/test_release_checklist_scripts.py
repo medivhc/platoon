@@ -12,7 +12,8 @@ import sys
 import tomllib
 from pathlib import Path
 
-REPO = Path(__file__).resolve().parents[2]
+from tests.support import REPO
+
 RELEASE_DOC = REPO / "docs" / "RELEASE.md"
 ROLLING_DOC = REPO / "docs" / "ROLLING-UPGRADE.md"
 CHECKLIST = REPO / "docs" / "release-checklist.md"

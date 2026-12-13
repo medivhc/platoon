@@ -6,7 +6,9 @@
 from __future__ import annotations
 
 import json
+import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
 
@@ -266,6 +268,33 @@ def test_F_COMM_004_rate_limit_returns_429(server: str):
     status, error = _request(f"{server}/tasks", method="POST", payload={"goal": "第二次请求", "to": "pm"})
     assert status == 429
     assert error["error"] == "rate_limited"
+
+
+@pytest.mark.feature("F-COMM-004")
+def test_F_COMM_004_concurrent_requests_observe_a_single_rate_limit_boundary(server: str):
+    """并发请求同时抵达时，限流器只有一个请求穿过，其余稳定返回 429。"""
+    workers = 8
+    barrier = threading.Barrier(workers)
+
+    def submit(index: int) -> tuple[int, dict[str, Any]]:
+        barrier.wait(timeout=10)
+        return _request(
+            f"{server}/tasks",
+            method="POST",
+            payload={"goal": f"并发请求 {index}", "to": "pm"},
+        )
+
+    with ThreadPoolExecutor(max_workers=workers) as pool:
+        results = list(pool.map(submit, range(workers)))
+
+    statuses = [status for status, _ in results]
+    assert statuses.count(202) == 1
+    assert statuses.count(429) == workers - 1
+    for status, body in results:
+        if status == 429:
+            assert body["error"] == "rate_limited"
+        else:
+            assert body["task"]
 
 
 @pytest.mark.feature("F-COMM-004")

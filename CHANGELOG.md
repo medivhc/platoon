@@ -28,6 +28,9 @@
   全量 `600 passed, 4 skipped`；同时按 3 轮 × 每场景 5 样本刷新性能基准，未发现可复现
   回归。见 [`docs/acceptance/P61.md`](docs/acceptance/P61.md) 与
   [`docs/benchmarks.md`](docs/benchmarks.md) 第 10 节。
+- 新用户视角完整走查（P62）：从空环境安装到首跑、验收闭环、成员邀请、人工审批、回放/对比
+  与 HTTP 渠道逐项实测，按严重度记录 3 个 P2 / 3 个 P3；全量 `600 passed, 4 skipped`。
+  见 [`docs/acceptance/p62-ux-walkthrough.md`](docs/acceptance/p62-ux-walkthrough.md)。
 
 ## [1.2.0] - 2026-12-13
 

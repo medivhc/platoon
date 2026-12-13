@@ -7,6 +7,12 @@
 
 ### 新增
 
+- CLI 退出码与 stderr 契约（P42）：新增 `tests/cli/test_cli_exit_contract.py`，按 14 个子命令
+  覆盖 `--help`、缺参、非法枚举/数值、契约错误、本地 IO 错误与等待超时，固定退出码
+  `0/1/2/3` 和 `<code>: <reason>` 加 `提示：...` 的 stderr 格式；所有失败路径都断言不打印
+  traceback。同轮清理 `CHANGELOG.md` 中 P41 合并残留的冲突标记，并在 `FEATURES.md`、
+  `docs/USER-GUIDE.md` 与 `platoon --help` 中澄清：组织声明文件不存在属于
+  `invalid_org_spec`（退出码 2），录制文件不存在才是 `cli_error`（退出码 1）。
 - CLI 错误提示覆盖（P34）：为全部契约错误码补齐 `提示：...` 修复建议，覆盖成员/邀请、限流、
   工作区、委派、知识写入与 HTTP 渠道等此前只有错误码的路径；新增
   `tests/cli/test_cli_error_hints.py` 的 34 条端到端/分层用例，保证每个错误码至少有一条触发用例。
@@ -52,12 +58,10 @@
 - README 用户旅程重排（P38）：按“安装 → 首次运行 → 核心场景 → 故障排查 → CLI 命令速查”
   组织入口，补齐每个子命令的可复制示例与 `--help` 示例；新增 `examples/demo/team-org.yaml`
   作为成员/邀请/审计示例组织，并让 `members` / `invite` / `audit` 等子命令的帮助示例可直接运行。
-=======
 - 性能基准复跑（P41）：在 P39 合入后的 `a5225ea` 上交替复跑任务吞吐、CLI 响应与安装耗时，
   `docs/benchmarks.md` 新增第 7 节；分支与基线差异均小于 10%，顺序吞吐约 3694 tasks/s，
   `task-direct` / `task-pm` 中位约 0.20 / 0.39ms，CLI `--version` 约 21.6ms，干净安装约
   3.8s。分支未修改 `src/`。见 [`docs/acceptance/p41-perf-bench.md`](docs/acceptance/p41-perf-bench.md)。
->>>>>>> origin/p41-perf-bench
 - 审计持久化性能（P39）：成员/邀请继续写 `members.json` 快照，审计改为追加式
   `record_dir/members.audit.jsonl`；纯审计动作不再重写整份成员状态，并在同一文件锁下
   跨进程读取新条目。500 条顺序任务吞吐从约 390 tasks/s 回到约 3688 tasks/s，

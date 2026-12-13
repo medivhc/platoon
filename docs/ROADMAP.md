@@ -111,18 +111,24 @@ CLI、HTTP、持久化与文档之间的缝隙。
   时的安装行为。
 - 验收记录：[`docs/acceptance/p49-ga-rc.md`](acceptance/p49-ga-rc.md)。
 
-## P50 · 发布定稿（`p50-release-finalize`）
+## P50 · 新用户走查与 CLI 示例可执行性（`p50-ux-docs`）
 
-**目标**：把 P43～P49 的增量定稿为 `1.1.0`，补齐 CHANGELOG 与 release notes，并逐项核对
-安装器、CLI 帮助与 README 安装路径。
+**目标**：以新用户视角复走“安装 → 首跑 → 核心场景”，修正文档与实际输出的偏差；
+确认 14 个 CLI 子命令的 `--help` 示例都能真实执行。
+
+### 目标清单
+
+- [x] `./install.sh` → `platoon --version` → `./scripts/demo.sh` → 随包录制回放全部通过。
+- [x] tutorial 最小任务、返工验收、取消、HTTP、成员邀请/接受/改角色/审计实际走通。
+- [x] 修正 `validate` 摘要、demo 快照与回放摘要中的 4 处可见输出偏差。
+- [x] `serve` 用临时端口探测 `/health`，`invitations` 并入成员链路，补齐全部子命令的
+      示例执行覆盖。
+- [x] 全量测试 `529 passed, 4 skipped`；ruff / format / mypy / trace / version / docs 全绿。
 
 ### 执行结果（2026-12-13）
 
-- 版本三处统一为 `1.1.0`：`pyproject.toml`、`platoon.__version__`、CHANGELOG 最新标题。
-- CHANGELOG 覆盖 P43～P49；新增 [`docs/release-notes/v1.1.0.md`](release-notes/v1.1.0.md)。
-- 发布物核对：`./install.sh` smoke 4/4、`platoon --version` 与控制台/模块入口均为 `1.1.0`、
-  `platoon --help` 返回 `0` 且覆盖 14 个子命令、`tools/check_cli_examples.py` 通过（24 条示例）、
-  README 安装→首次运行路径实测通过、`python -m build` 产出 `1.1.0` sdist/wheel、
-  `scripts/verify_release.py` 干净 venv 安装与 `run → replay` 通过。
-- 全量测试：`528 passed, 4 skipped`。
-- 验收记录：[`docs/acceptance/p50-release-finalize.md`](acceptance/p50-release-finalize.md)。
+- 修正：tutorial 01/02 的校验输出补 `members: []`，QUICKSTART 的 demo 快照补
+  `progress: []`，tutorial 03 的回放摘要补三条事件计数。
+- 新增 `tests/cli/test_cli_usage_examples.py::test_serve_example_executes`，14 个子命令
+  均有真实示例执行守护；`python tools/check_cli_examples.py` 仍通过 24 条静态示例。
+- 验收记录：[`docs/acceptance/p50-ux-docs.md`](acceptance/p50-ux-docs.md)。

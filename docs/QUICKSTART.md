@@ -77,6 +77,7 @@ python -m pip install -e ".[dev]"
   "assignee": "pm",
   "goal": "交付登录功能",
   "acceptance": "可以登录",
+  "progress": [],
   "result": {"artifact": "release-1"},
   "failure_reason": null,
   "rejections": 0,

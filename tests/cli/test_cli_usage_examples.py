@@ -5,8 +5,11 @@ from __future__ import annotations
 import json
 import os
 import shlex
+import socket
 import subprocess
 import sys
+import time
+import urllib.request
 from pathlib import Path
 
 import pytest
@@ -138,6 +141,70 @@ def test_readonly_examples_execute(tmp_path: Path) -> None:
     assert "owner" in permissions.stdout
 
 
+def _free_port() -> int:
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
+        sock.bind(("127.0.0.1", 0))
+        return int(sock.getsockname()[1])
+
+
+def test_serve_example_executes(tmp_path: Path) -> None:
+    """serve 是前台阻塞进程，用临时端口启动后探测 /health，再终止。"""
+    port = _free_port()
+    mapping = {
+        "examples/demo/org.yaml": str(REPO / "examples/demo/org.yaml"),
+        "examples/demo/turns.yaml": str(REPO / "examples/demo/turns.yaml"),
+        "8080": str(port),
+    }
+    args = _cmd(
+        "serve",
+        mapping=mapping,
+        extra=("--record-dir", str(tmp_path / "recordings")),
+    )
+    env = os.environ.copy()
+    existing = env.get("PYTHONPATH")
+    env["PYTHONPATH"] = str(SRC) + (os.pathsep + existing if existing else "")
+
+    proc = subprocess.Popen(
+        [sys.executable, "-m", "platoon", *args],
+        cwd=tmp_path,
+        env=env,
+        text=True,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+    )
+    try:
+        health: dict[str, object] | None = None
+        deadline = time.monotonic() + 15
+        last_error: OSError | None = None
+        while time.monotonic() < deadline and proc.poll() is None:
+            try:
+                with urllib.request.urlopen(f"http://127.0.0.1:{port}/health", timeout=1) as response:
+                    health = json.loads(response.read())
+                break
+            except OSError as exc:
+                last_error = exc
+                time.sleep(0.1)
+
+        if health is None:
+            detail = ""
+            if proc.poll() is not None:
+                detail = f"; stderr={proc.stderr.read() if proc.stderr is not None else ''}"
+            raise AssertionError(f"serve 示例未启动：{last_error}{detail}")
+        assert health["ok"] is True
+        assert health["org"] == "demo"
+    finally:
+        proc.terminate()
+        try:
+            proc.wait(timeout=10)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+            proc.wait(timeout=10)
+        if proc.stdout is not None:
+            proc.stdout.close()
+        if proc.stderr is not None:
+            proc.stderr.close()
+
+
 def test_member_examples_execute_in_sequence(tmp_path: Path) -> None:
     record_dir = tmp_path / "recordings"
     spec = str(REPO / "examples/demo/team-org.yaml")
@@ -172,18 +239,16 @@ def test_member_examples_execute_in_sequence(tmp_path: Path) -> None:
     token = json.loads(invite.stdout)["token"]
 
     invitations = _run(
-        _cmd("invitations", mapping=mapping, extra=("--record-dir", str(record_dir))),
+        _cmd(
+            "invitations",
+            mapping=mapping,
+            extra=("--record-dir", str(record_dir), "--json"),
+        ),
         cwd=tmp_path,
     )
     assert invitations.returncode == 0, invitations.stderr
+    assert token in invitations.stdout
     assert "dave" in invitations.stdout
-
-    invitations_json = _run(
-        _cmd("invitations", index=1, mapping=mapping, extra=("--record-dir", str(record_dir))),
-        cwd=tmp_path,
-    )
-    assert invitations_json.returncode == 0, invitations_json.stderr
-    assert "dave" in invitations_json.stdout
 
     accept = _run(
         _cmd(

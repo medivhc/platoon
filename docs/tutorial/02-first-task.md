@@ -47,6 +47,7 @@ platoon validate examples/tutorial/hello-org.yaml
 org: hello
 roles:
 - dev
+members: []
 knowledge: []
 workspace: null
 ```

@@ -77,6 +77,9 @@ recording: recordings/tutorial-rework/run.json
 org: rework
 verified: true
 model_calls: 10
+message_count: 5
+task_event_count: 9
+human_action_count: 1
 tasks:
   t2:
     id: t2

@@ -47,7 +47,9 @@ python scripts/members_e2e.py --source --report docs/acceptance/p46-members-e2e.
 ```
 
 最近一次 GA 候选回归（安装 → 首次运行 → 三条验收脚本）记录在
-[`docs/acceptance/p49-ga-rc.md`](../../docs/acceptance/p49-ga-rc.md)。
+[`docs/acceptance/p49-ga-rc.md`](../../docs/acceptance/p49-ga-rc.md)；随后 P50 从新用户
+视角复走了安装 → 首跑 → 核心场景，并把 14 个 CLI 子命令的示例执行覆盖补齐，见
+[`docs/acceptance/p50-ux-docs.md`](../../docs/acceptance/p50-ux-docs.md)。
 
 ## 发布前检查
 

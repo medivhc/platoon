@@ -93,7 +93,7 @@ python -c "import platoon; print(platoon.__version__)"
 platoon validate examples/demo/org.yaml
 ```
 
-期望输出组织名、角色列表、共享知识与工作区摘要：
+期望输出组织名、角色列表、成员、共享知识与工作区摘要：
 
 ```text
 org: demo
@@ -101,6 +101,7 @@ roles:
 - pm
 - dev
 - qa
+members: []
 knowledge:
 - policy/code-style
 workspace: null

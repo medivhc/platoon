@@ -5,16 +5,6 @@
 
 ## [Unreleased]
 
-### 文档
-
-- 新用户走查与核心场景图文（P60）：按 README 快速开始实测安装、demo、run、replay、compare、
-  shell、HTTP 与成员流，修正成员/审计命令的 `--record-dir` 一致性偏差；新增
-  [`docs/tutorial/04-members-and-approval.md`](docs/tutorial/04-members-and-approval.md)
-  与 [`docs/tutorial/05-replay-and-compare.md`](docs/tutorial/05-replay-and-compare.md)，
-  含邀请状态图、人工审批时序图与回放/对比流程图；配套新增
-  `examples/tutorial/approval-org.yaml`、`approval-turns.yaml` 与 `replay-alt-turns.yaml`。
-  见 [`docs/acceptance/p60-ux-docs-iter.md`](docs/acceptance/p60-ux-docs-iter.md)。
-
 ## [1.2.0] - 2026-12-13
 
 对外发布说明见 [v1.2.0 release notes](docs/release-notes/v1.2.0.md)。

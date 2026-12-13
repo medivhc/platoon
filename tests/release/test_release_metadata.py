@@ -1,4 +1,4 @@
-"""P11 发布工程守护：1.0 版本一致性、变更日志与一键端到端验收。"""
+"""P11 发布工程守护：版本一致性、变更日志与一键端到端验收。"""
 
 from __future__ import annotations
 
@@ -11,7 +11,7 @@ import tomllib
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[2]
-EXPECTED_VERSION = "1.0.0"
+EXPECTED_VERSION = "1.1.0"
 
 
 def _run(
@@ -41,7 +41,7 @@ def _project_version() -> str:
     return str(data["project"]["version"])
 
 
-def test_project_version_is_the_1_0_release() -> None:
+def test_project_version_is_the_current_release() -> None:
     assert _project_version() == EXPECTED_VERSION
 
 

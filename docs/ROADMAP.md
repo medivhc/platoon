@@ -3,8 +3,8 @@
 本文件记录面向 GA 的后续工作。每个阶段先在分支写目标清单，实现完成后回填结果与验收证据，
 让“下一阶段做什么、做到什么程度算完成”保持可追溯。
 
-当前基线：`main` 已合并 P45 成员管理完整闭环（邀请接受页、角色审计、成员分页筛选），
-全量测试 `521 passed, 4 skipped`。
+当前基线：`main` 已合并 P49 GA 候选回归（成员管理闭环 + README 安装路径核对），
+版本定稿为 `1.1.0`，全量测试 `528 passed, 4 skipped`。
 
 ## P46 · GA 打磨（`p46-ga-polish`）
 
@@ -110,3 +110,19 @@ CLI、HTTP、持久化与文档之间的缝隙。
   `tests/acceptance/README.md` 第 17 条路径），并在 README 澄清版本化 Python 不在 `PATH`
   时的安装行为。
 - 验收记录：[`docs/acceptance/p49-ga-rc.md`](acceptance/p49-ga-rc.md)。
+
+## P50 · 发布定稿（`p50-release-finalize`）
+
+**目标**：把 P43～P49 的增量定稿为 `1.1.0`，补齐 CHANGELOG 与 release notes，并逐项核对
+安装器、CLI 帮助与 README 安装路径。
+
+### 执行结果（2026-12-13）
+
+- 版本三处统一为 `1.1.0`：`pyproject.toml`、`platoon.__version__`、CHANGELOG 最新标题。
+- CHANGELOG 覆盖 P43～P49；新增 [`docs/release-notes/v1.1.0.md`](release-notes/v1.1.0.md)。
+- 发布物核对：`./install.sh` smoke 4/4、`platoon --version` 与控制台/模块入口均为 `1.1.0`、
+  `platoon --help` 返回 `0` 且覆盖 14 个子命令、`tools/check_cli_examples.py` 通过（24 条示例）、
+  README 安装→首次运行路径实测通过、`python -m build` 产出 `1.1.0` sdist/wheel、
+  `scripts/verify_release.py` 干净 venv 安装与 `run → replay` 通过。
+- 全量测试：`528 passed, 4 skipped`。
+- 验收记录：[`docs/acceptance/p50-release-finalize.md`](acceptance/p50-release-finalize.md)。

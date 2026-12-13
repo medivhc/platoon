@@ -229,9 +229,11 @@ def request_url(
 
 def request_url(url: str, *, method: str = "GET", payload: object | None = None, raw: bytes | None = None, token: str | None = None, headers: Mapping[str, str] | None = None, timeout: float = 10) -> tuple[int, dict[str, str], bytes]:
     data = raw if raw is not None else (json.dumps(payload).encode("utf-8") if payload is not None else None)
-    merged: dict[str, str] = {"Content-Type": "application/json", **dict(headers or {})}
+    merged: dict[str, str] = {"Content-Type": "application/json"}
     if token is not None:
         merged["Authorization"] = f"Bearer {token}"
+    if headers:
+        merged.update(headers)
     req = Request(url, data=data, method=method, headers=merged)
     try:
         with urlopen(req, timeout=timeout) as response:

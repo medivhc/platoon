@@ -3,7 +3,7 @@
 > 最近复验：2026-12-14，分支 `p70-alerts-ux`（基于 `origin/main@e59a77f`）
 > 验收环境：Linux x86_64；Python 3.13.5；pytest 9.2.0
 > 结论：**通过**。v1.2.1 版本一致性、指标告警、成员身份接管、文档计数与 CLI 示例
-> 全部通过；全量测试 `757 passed, 4 skipped`。完整证据见
+> 全部通过；全量测试 `761 passed, 4 skipped`。完整证据见
 > [`docs/acceptance/p70-alerts-ux.md`](acceptance/p70-alerts-ux.md)。
 >
 > 历史记录：P63（`632 passed`）、P59（`598 passed`）、W-82（`340 passed`）、W-80（`319 passed`）、W-80 初版（`268 passed`）、P25、P18、P15 与 p12 的数字
@@ -17,9 +17,9 @@
 | P70.2 | 指标告警 | `pytest tests/unit/test_alerts.py tests/e2e/test_monitoring.py` | 阈值、升级、样本不足与摘要边界通过 | 通过 |
 | P70.3 | HTTP 告警与面板 | `pytest tests/cli/test_http_api.py` | JSON `alerts`、Prometheus 指标与告警区块通过 | 通过 |
 | P70.4 | 成员身份接管 | `pytest tests/cli/test_http_api.py tests/cli/test_cli_remote_approval.py` | `actor` / `--as`、越权与审计通过 | 通过 |
-| P70.5 | 文档计数 | `python tools/check_docs.py --verify-count` | `757 passed / 4 skipped` | 通过 |
+| P70.5 | 文档计数 | `python tools/check_docs.py --verify-count` | `761 passed / 4 skipped` | 通过 |
 | P70.6 | CLI 示例 | `python tools/check_cli_examples.py` | 17 个子命令、32 条子命令示例、8 条顶层示例 | 通过 |
-| P70.7 | 全量测试 | `PYTHONPATH=src python -m pytest -q` | `757 passed, 4 skipped` | 通过 |
+| P70.7 | 全量测试 | `PYTHONPATH=src python -m pytest -q` | `761 passed, 4 skipped` | 通过 |
 
 ## P63 发布加固复验（2026-12-13）
 

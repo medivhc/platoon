@@ -7,8 +7,8 @@
 P61 完成发布后验收与基准刷新，P62 把热路径阈值断言接入默认测试，P63 完成发布清单与
 安装/升级/回滚脚本一致性核验，P64 补齐审批 HTTP 回归与发布后监控指标，P65 完成 API
 全流程产品视角验收并修复录制污染、回放误报与成员任务终态问题，P66 把监控指标接入
-用户可见 API/UI 并补两条产品旅程，全量测试 `680 passed, 4 skipped`，MVP 功能点覆盖
-`50/50`。
+用户可见 API/UI 并补两条产品旅程，P67 修复缺 `python3-venv` 时的安装误导，全量测试
+`683 passed, 4 skipped`，MVP 功能点覆盖 `50/50`。
 
 ## P46 · GA 打磨（`p46-ga-polish`）
 
@@ -564,5 +564,33 @@ Prometheus）与 `GET /dashboard`（HTML）直接暴露给用户，并用两条�
       子进程端到端覆盖；`tests/cli/test_http_api.py` 由 `17 passed` 增至 `18 passed`。
 - 产品旅程：`tests/acceptance/test_user_journey_pack.py` 新增 2 条，均通过真实
       `install.sh` 安装后的 `platoon serve` 执行。
-- 全量 pytest：`680 passed, 4 skipped`；ruff、format、mypy、可追溯性、文档计数与 CLI 示例全绿。
+- 全量 pytest：`683 passed, 4 skipped`；ruff、format、mypy、可追溯性、文档计数与 CLI 示例全绿。
 - 验收记录：[`docs/acceptance/p66-monitoring-journey.md`](acceptance/p66-monitoring-journey.md)。
+
+## P67 · 安装前置探测与 venv fail-fast（`main-dev`，issue #52）
+
+**主题**：Debian/Ubuntu 最小系统没有 `python3-venv` 时，`install.sh` 会继续创建 venv 并最终
+落入通用的“检查网络 / Python 3.11+ / pip”错误提示，误导用户排查网络。本轮把 venv 可用性
+检查前移，并让失败提示直接给出当前发行版可执行的修复命令。
+
+### 目标清单
+
+- [x] 创建 venv 前探测 `venv` / `ensurepip`；缺 `venv` 时在创建目录前退出。
+- [x] `python -m venv` 失败或未生成入口时立即中止，不再触发网络导向的通用 ERR 提示。
+- [x] 按 Debian/Ubuntu、Fedora/RHEL/CentOS、Alpine、Arch、openSUSE、macOS 给出安装命令；
+      Debian/Ubuntu 优先给出版本化 `python3.X-venv`，并保留 `python3-venv` 元包。
+- [x] 新增 2 条回归：模拟 `import venv` 缺失，以及前置探测通过但 `python -m venv` 退出 1。
+- [x] 同步 README、QUICKSTART、RELEASE、CHANGELOG 与验收记录。
+
+### 非目标
+
+- 不改变 `--without-pip` 与 `bootstrap_pip.sh` 的 pip 引导策略；`ensurepip` 缺失仍可继续安装。
+- 不自动调用 `sudo` 或修改系统包管理器；脚本只给出命令并退出。
+- 不创建 tag、不直接修改 `main`。
+
+### 执行结果（2026-12-14）
+
+- 安装器：缺 venv 时退出码非 0，stdout 不产生半成品 venv，stderr 含发行版安装命令，
+  且不再出现“请检查网络”。
+- 回归：`tests/release/test_install_release.py` 新增 2 条；全量测试 `683 passed, 4 skipped`。
+- 验收记录：[`docs/acceptance/p67-install-venv-fail-fast.md`](acceptance/p67-install-venv-fail-fast.md)。

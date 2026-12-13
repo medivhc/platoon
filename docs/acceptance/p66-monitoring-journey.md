@@ -82,12 +82,12 @@ Prometheus 文本、HTML 面板、非法 `format` 与 `POST /metrics` 的 `405`�
 | --- | --- | --- |
 | HTTP 契约 | `pytest tests/cli/test_http_api.py -q` | `18 passed` |
 | 新旅程 | `pytest tests/acceptance/test_user_journey_pack.py -q -k "monitoring"` | `2 passed` |
-| 全量测试 | `python -m pytest -q` | `680 passed, 4 skipped` |
+| 全量测试 | `python -m pytest -q` | `683 passed, 4 skipped` |
 | Lint | `ruff check .` | All checks passed |
 | 格式 | `ruff format --check .` | 270 files already formatted |
 | 类型 | `mypy` | Success: no issues found in 49 source files |
 | 可追溯性 | `python tools/check_trace.py` | 功能点 84，MVP 50/50 |
-| 文档一致性 | `python tools/check_docs.py --verify-count` | `680 passed / 4 skipped` |
+| 文档一致性 | `python tools/check_docs.py --verify-count` | `683 passed / 4 skipped` |
 | CLI 示例 | `python tools/check_cli_examples.py` | 15 个子命令，27 + 6 条示例通过 |
 | 构建 | `python -m build` + `scripts/verify_artifact.py` | 见发布前复验 |
 

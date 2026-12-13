@@ -7,6 +7,10 @@
 
 ### 修复
 
+- 安装前置探测（issue #52）：`install.sh` 在创建 venv 前检查 `venv` / `ensurepip` 模块；
+  缺少 `python3-venv` 或 `python -m venv` 失败时立即中止，并按 Debian/Ubuntu、Fedora、
+  Alpine、Arch、openSUSE、macOS 给出对应安装命令，不再落入“请检查网络 / pip”的通用提示。
+  新增 2 条模拟缺 venv 的回归测试，覆盖前置探测失败与 venv 命令失败两条路径。
 - API 全流程产品验收（P65）：修复失败的人类操作仍被写入录制、回放时触发调度器
   panic 却报告 `verified=true` 的问题；`replay` / `compare` 现在把调度器捕获到的异常
   报为 `replay_diverged`。多成员组织中成员发起的任务成功交付后直接 `succeeded`，
@@ -32,7 +36,7 @@
 
 - 监控产品旅程（P66）：新增 1 条 HTTP 契约测试与 2 条真实安装后的产品旅程：完成任务后
   `/metrics`、Prometheus 文本与 `/dashboard` 状态一致；审批积压出现、面板展示原因、接管
-  取消后指标归零并记录终态。全量测试同步为 `680 passed, 4 skipped`。见
+  取消后指标归零并记录终态。全量测试同步为 `683 passed, 4 skipped`。见
   [`docs/acceptance/p66-monitoring-journey.md`](docs/acceptance/p66-monitoring-journey.md)。
 - 审批 HTTP 回归加固（P64）：新增 7 条用例覆盖空审批列表、`/approvals` 与接管路径鉴权、
   空/非法 JSON、非对象请求体、缺失或非法 `decision`、非字符串 `continue` payload、取消后

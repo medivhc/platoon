@@ -8,7 +8,7 @@
 > token 邀请与浏览器接受页、成员分页筛选、移除/角色变更与可查询审计日志；
 > HTTP 渠道提供 `/metrics`（JSON/Prometheus）与 `/dashboard` 发布后监控视图。
 
-> 仓库按 spec-driven TDD 推进，当前 `680 passed, 4 skipped`，MVP 功能点覆盖 `50/50`。
+> 仓库按 spec-driven TDD 推进，当前 `683 passed, 4 skipped`，MVP 功能点覆盖 `50/50`。
 
 **第一次使用按这个顺序走：**
 
@@ -52,6 +52,15 @@ PLATOON_PYTHON=python3.12 ./install.sh
 
 `install.sh` 创建 venv 时跳过 `ensurepip`，优先用 `uv pip`、回退 `get-pip.py` 引导 pip；全新安装
 需要网络或 uv 缓存，完全离线时用 `--reuse` 复用已安装环境。
+
+Debian/Ubuntu 的最小系统常把 venv 拆成独立包。`install.sh` 会在创建目录前探测 `venv` /
+`ensurepip`；缺少时立即中止并给出可执行的安装命令，而不是让用户误以为网络故障：
+
+```bash
+sudo apt update && sudo apt install python3.12-venv   # 或 python3-venv
+```
+
+修复后重新执行 `./install.sh` 即可；系统上已有完整 `.venv` 时也可以用 `--reuse` 跳过创建。
 
 Windows 10/11 使用 PowerShell 等价入口：
 

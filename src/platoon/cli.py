@@ -127,7 +127,12 @@ def _hint_for(code: str, reason: str) -> str | None:
     if "脚本 YAML 解析失败" in reason:
         return "检查 YAML 缩进、冒号与括号；脚本格式见 `platoon run --help` 的示例。"
     if "Is a directory" in reason or "是一个目录" in reason:
-        return "路径指向目录；请提供具体文件路径，例如 `--script turns.yaml`。"
+        return (
+            "路径指向目录；请提供具体文件路径，例如 `--script turns.yaml`、"
+            "`--export run.json`，或 `platoon replay recordings/run.json`。"
+        )
+    if "Not a directory" in reason or "不是目录" in reason:
+        return "路径中的某一级不是目录；检查 `--record-dir` / `--script` / `--export` 的上级路径。"
     if "无法读取脚本文件" in reason:
         return "检查 `--script` 路径是否存在、是否可读。"
     if "脚本" in reason:
@@ -147,10 +152,12 @@ def _hint_for(code: str, reason: str) -> str | None:
         return "检查文件/目录权限；若监听 1024 以下端口，改用 1024 以上端口或提升权限。"
     if "File exists" in reason:
         return "目标路径已存在且不是目录；换一个 `--record-dir`，或先移走同名文件。"
+    if "无法启动 HTTP 服务" in reason:
+        return "检查 `--host` 是否可解析、`--port` 是否被占用；可用 `--port 0` 让系统分配空闲端口。"
     if "用法" in reason or "需要" in reason:
         return "运行 `platoon --help` 或对应子命令的 `--help` 查看参数格式与示例。"
     if "No such file" in reason or "文件不存在" in reason:
-        return "检查路径是否存在；回放需要 `platoon run --export` 生成的录制文件。"
+        return "检查路径是否存在；回放/对比需要录制文件，可先用 `platoon run --export <path>` 生成。"
     if "文件" in reason or "路径" in reason:
         return "检查路径是否正确，或先用 `platoon run ... --export <path>` 生成录制。"
     return "运行 `platoon --help` 查看命令分组与示例。"
@@ -190,6 +197,34 @@ def _positive_seconds(text: str) -> float:
     if value <= 0:
         raise argparse.ArgumentTypeError("必须是大于 0 的秒数，例如 3600")
     return value
+
+
+def _ttl_seconds(text: str) -> float:
+    """邀请有效期：有限正数，且换算成时间戳后仍可被 ``datetime`` 表示。"""
+    value = _positive_seconds(text)
+    from datetime import datetime
+
+    try:
+        datetime.fromtimestamp(time.time() + value)
+    except (OverflowError, OSError, ValueError) as exc:
+        raise argparse.ArgumentTypeError(
+            "邀请有效期过长，超出可表示范围；请使用合理的秒数，例如 3600（1 小时）或 86400（1 天）"
+        ) from exc
+    return value
+
+
+def _iso_time(text: str) -> str:
+    """校验 ISO 8601 时间（允许 ``Z`` 结尾），返回原始文本交给成员模块解析。"""
+    from datetime import datetime
+
+    normalized = text[:-1] + "+00:00" if text.endswith("Z") else text
+    try:
+        datetime.fromisoformat(normalized)
+    except ValueError as exc:
+        raise argparse.ArgumentTypeError(
+            "必须是 ISO 8601 时间，例如 2026-12-13T00:00:00Z 或 2026-12-13T08:00:00+08:00"
+        ) from exc
+    return text
 
 
 def _positive_int(text: str) -> int:
@@ -520,10 +555,10 @@ def _build_parser() -> tuple[argparse.ArgumentParser, argparse._SubParsersAction
     invite.add_argument("--role", default="member", choices=["owner", "admin", "member"])
     invite.add_argument(
         "--ttl",
-        type=_positive_seconds,
+        type=_ttl_seconds,
         default=None,
         metavar="SECONDS",
-        help="邀请有效期秒数；必须是有限正数",
+        help="邀请有效期秒数；必须是有限正数且不超过可表示范围",
     )
 
     accept = _add_command(
@@ -577,7 +612,7 @@ def _build_parser() -> tuple[argparse.ArgumentParser, argparse._SubParsersAction
     audit.add_argument("--actor", dest="actor_filter", help="按操作成员过滤")
     audit.add_argument("--target", help="按目标过滤")
     audit.add_argument("--outcome", choices=["ok", "denied", "rejected"], help="按结果过滤")
-    audit.add_argument("--since", help="只显示该 ISO 时间之后的条目")
+    audit.add_argument("--since", type=_iso_time, help="只显示该 ISO 8601 时间之后的条目")
     audit.add_argument("--limit", type=_positive_int, help="最多返回最近 N 条；必须是正整数")
 
     permissions = _add_command(
@@ -659,8 +694,9 @@ def _cmd_serve(args: argparse.Namespace) -> int:
     org = launch(args.spec, model=model, llm=None, record_dir=args.record_dir)
     try:
         server = create_server(org, host=args.host, port=args.port, token=args.token)
-    except (OSError, OverflowError) as exc:
-        # 绑定失败时组织已经启动，必须在这里收尾，避免后台线程泄漏。
+    except Exception as exc:
+        # 绑定失败（含解析器/平台抛出的非 OSError 异常）时组织已经启动，
+        # 必须在这里收尾，避免后台线程泄漏；异常详情转成一行可操作提示。
         org.stop()
         _print_error("cli_error", f"无法启动 HTTP 服务：{exc}")
         return EXIT_LOCAL_ERROR
@@ -775,7 +811,18 @@ def _cmd_replay(args: argparse.Namespace) -> int:
     from .api import load_recording
     from .api import replay as replay_recording
 
-    recorded = load_recording(args.recording)
+    try:
+        recorded = load_recording(args.recording)
+    except OSError as exc:
+        _print_error(
+            "cli_error",
+            str(exc),
+            hint=(
+                "路径指向目录或文件不可读；回放需要录制文件，例如 "
+                "`platoon replay recordings/run.json`，或先用 `platoon run --export <path>` 生成。"
+            ),
+        )
+        return EXIT_LOCAL_ERROR
     org: Org | None = None
     try:
         org = replay_recording(args.recording, model=_ReplayGuard())
@@ -804,7 +851,21 @@ def _cmd_compare(args: argparse.Namespace) -> int:
     from .api import compare
 
     model = ScriptedFileModel(_load_scripts(args.script)) if args.script is not None else None
-    result = {"recording": str(args.recording), **compare(args.recording, spec=args.spec, model=model)}
+    try:
+        result = {
+            "recording": str(args.recording),
+            **compare(args.recording, spec=args.spec, model=model),
+        }
+    except OSError as exc:
+        _print_error(
+            "cli_error",
+            str(exc),
+            hint=(
+                "路径指向目录或文件不可读；对比需要录制文件，例如 "
+                "`platoon compare recordings/run.json`，或先用 `platoon run --export <path>` 生成。"
+            ),
+        )
+        return EXIT_LOCAL_ERROR
     if args.json:
         print(json.dumps(result, ensure_ascii=False, indent=2))
     else:

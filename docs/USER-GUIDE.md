@@ -79,8 +79,8 @@ python tools/check_trace.py              # 可追溯性：每个 [MVP] 功能点
 在当前分支上的预期结果（与本指南编写时一致）：
 
 ```text
-435 passed, 4 skipped                   # 不设置 PLATOON_PENDING
-435 passed, 4 skipped                   # PLATOON_PENDING=xfail
+490 passed, 4 skipped                   # 不设置 PLATOON_PENDING
+490 passed, 4 skipped                   # PLATOON_PENDING=xfail
 功能点 83 个，其中 MVP 49 个；已有测试覆盖的 MVP：49/49
 ```
 
@@ -607,16 +607,18 @@ invalid_org_spec: 无法读取组织声明：[Errno 2] No such file or directory
 | --- | --- |
 | 缺少位置参数 | `参数错误：the following arguments are required: ...` + 对应子命令 `--help` |
 | `--wait inf` / `nan` / 负数 | `参数错误：... 必须是有限数字 / 非负秒数`，不会启动组织 |
-| `--ttl 0` / 负数 / `nan` / `inf` | `参数错误：... 必须是大于 0 的秒数`，不再落到 HTTP 的 `invalid_request` |
-| `--limit 0` / 负数 | `参数错误：... 必须是正整数` |
+| `--ttl 0` / 负数 / `nan` / `inf` / `1e18` | `参数错误：... 必须是大于 0 的秒数`；极端有限值提示“有效期过长”，不再 traceback 或落到 HTTP 的 `invalid_request` |
+| `--limit 0` / 负数 / `1e309` | `参数错误：... 必须是正整数 / 必须是整数` |
+| `--since` 非 ISO 时间 | `参数错误：... 必须是 ISO 8601 时间` + `platoon audit --help` |
 | `serve --port 70000` | `参数错误：端口必须在 0-65535 之间（0 表示自动分配）` |
 | `serve` 端口被占用 | `cli_error: ... Address already in use` + 建议换 `--port` 或 `--port 0` |
 | `serve --host` 无法解析 | `cli_error: ... Name or service not known` + 建议检查 `--host`，默认 `127.0.0.1` |
 | `--script` YAML 语法错误 | `脚本 YAML 解析失败（第 X 行第 Y 列）：<problem>` + 检查缩进/冒号/括号 |
-| `recording` / `--script` 路径是目录 | `Is a directory` + 提示提供具体文件路径 |
+| `recording` / `--script` / `--export` 路径是目录 | `Is a directory` + 按命令提示录制、脚本或导出文件示例 |
 | `--record-dir` 指向普通文件 | `File exists` + 提示换目录或移走同名文件 |
+| `--record-dir` 的上级不是目录 | `Not a directory` + 提示检查 `--record-dir` / `--script` / `--export` 的上级路径 |
 
-`serve` 绑定失败时会先停止已启动的组织，再输出错误；不会留下后台线程或未清理的运行时。
+`serve` 创建服务时任何异常都会先停止已启动的组织，再输出一行错误与建议；不会留下后台线程或未清理的运行时。
 
 维护约定：新增错误码时必须同时在 `src/platoon/cli.py` 的 `_ERROR_HINTS` 中给出可执行建议；
 `tests/cli/test_cli_error_hints.py` 会检查所有契约错误码都有提示，并覆盖每个错误码的触发路径；
@@ -837,7 +839,7 @@ python tools/check_trace.py      # 确认你引用的功能点 ID 真实存在
 ## 10. 当前能力边界
 
 下表是当前代码的真实状态（1.0.0 发布包 + Unreleased 增量）。完整测试全绿：
-**435 passed / 4 skipped**（不设置 `PLATOON_PENDING` 也全绿，没有 xfailed；跳过项为 Windows 专用脚本用例与 API 已存在的自检）。
+**490 passed / 4 skipped**（不设置 `PLATOON_PENDING` 也全绿，没有 xfailed；跳过项为 Windows 专用脚本用例与 API 已存在的自检）。
 
 ### 已实现
 

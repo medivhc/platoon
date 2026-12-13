@@ -8,7 +8,11 @@
 from __future__ import annotations
 
 import json
+import os
 import statistics
+import subprocess
+import sys
+import time
 from pathlib import Path
 from typing import Any
 
@@ -17,8 +21,27 @@ import pytest
 from tests.bench import bench_decision, bench_e2e, bench_pipeline, bench_spec
 from tests.bench.support import BenchmarkResult
 
+REPO = Path(__file__).resolve().parents[2]
 THRESHOLDS = Path(__file__).with_name("thresholds.json")
 BUDGETS: list[dict[str, Any]] = json.loads(THRESHOLDS.read_text(encoding="utf-8"))["budgets"]
+
+
+def _cli_cold_start(repeat: int = 5) -> BenchmarkResult:
+    """测量 ``python -m platoon --version``，包含解释器启动与模块导入。"""
+    env = {**os.environ, "PYTHONPATH": str(REPO / "src")}
+    samples: list[float] = []
+    for _ in range(repeat):
+        started = time.perf_counter()
+        subprocess.run(
+            [sys.executable, "-m", "platoon", "--version"],
+            cwd=REPO,
+            env=env,
+            check=True,
+            capture_output=True,
+            text=True,
+        )
+        samples.append((time.perf_counter() - started) * 1000)
+    return BenchmarkResult(suite="cli", scenario="cold-start", samples_ms=samples)
 
 
 @pytest.fixture(scope="module")
@@ -33,6 +56,7 @@ def measured() -> list[BenchmarkResult]:
         bench_e2e.bench_pm(repeat=8),
         bench_e2e.bench_throughput(tasks=10, rounds=4),
         *bench_e2e.bench_stage_breakdown(repeat=8),
+        _cli_cold_start(),
     ]
 
 

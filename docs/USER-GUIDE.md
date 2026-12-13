@@ -79,8 +79,8 @@ python tools/check_trace.py              # 可追溯性：每个 [MVP] 功能点
 在当前分支上的预期结果（与本指南编写时一致）：
 
 ```text
-520 passed, 4 skipped                   # 不设置 PLATOON_PENDING
-520 passed, 4 skipped                   # PLATOON_PENDING=xfail
+521 passed, 4 skipped                   # 不设置 PLATOON_PENDING
+521 passed, 4 skipped                   # PLATOON_PENDING=xfail
 功能点 83 个，其中 MVP 49 个；已有测试覆盖的 MVP：49/49
 ```
 
@@ -529,6 +529,22 @@ $ curl -X POST -H 'Accept: application/json' \
 > 邀请 token 等同于一次加入凭证：只通过可信渠道发送，不要贴到公开 issue 或聊天群。需要撤销时运行
 > `platoon revoke org.yaml <token> --as <owner|admin>`，接受页会立即显示“已撤销”。
 
+#### 成员流端到端验收
+
+`scripts/members_e2e.py` 把上面的邀请、接受、改角色、审计、分页与过期/撤销串成一条可重复执行的
+验收路径。脚本只通过真实 CLI 子进程和 HTTP 请求工作，默认从源码树运行并更新
+[`docs/acceptance/p46-members-e2e.md`](../docs/acceptance/p46-members-e2e.md)：
+
+```bash
+python scripts/members_e2e.py --source                 # 源码树，约 3 秒
+python scripts/members_e2e.py --install                # 临时 venv 执行 install.sh
+python scripts/members_e2e.py --platoon .venv/bin/platoon
+```
+
+报告包含 8 个阶段、关键证据（`303` 接受、`member.role` 的 `from`/`to`、分页 `next_offset`、
+`410`/`409`/`404` 状态映射）与复现命令；任意阶段失败时脚本退出 `1`，仍会落盘已完成/失败阶段。
+`--json` 输出机器可读摘要，适合 CI 或发布检查单引用。
+
 #### 越权与稳定错误码
 
 越权命令以退出码 `2` 失败，stderr 是稳定的 `<code>: <reason>`，且不产生业务副作用：
@@ -919,7 +935,7 @@ python tools/check_trace.py      # 确认你引用的功能点 ID 真实存在
 ## 10. 当前能力边界
 
 下表是当前代码的真实状态（1.0.0 发布包 + Unreleased 增量）。完整测试全绿：
-**520 passed / 4 skipped**（不设置 `PLATOON_PENDING` 也全绿，没有 xfailed；跳过项为 Windows 专用脚本用例与 API 已存在的自检）。
+**521 passed / 4 skipped**（不设置 `PLATOON_PENDING` 也全绿，没有 xfailed；跳过项为 Windows 专用脚本用例与 API 已存在的自检）。
 
 ### 已实现
 

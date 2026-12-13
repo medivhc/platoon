@@ -1,0 +1,69 @@
+# Platoon 路线图
+
+本文件记录面向 GA 的后续工作。每个阶段先在分支写目标清单，实现完成后回填结果与验收证据，
+让“下一阶段做什么、做到什么程度算完成”保持可追溯。
+
+当前基线：`main` 已合并 P45 成员管理完整闭环（邀请接受页、角色审计、成员分页筛选），
+全量测试 `521 passed, 4 skipped`。
+
+## P46 · GA 打磨（`p46-ga-polish`）
+
+**主题**：邀请/成员流端到端 e2e 验收脚本与报告（二选一中的主题 2）。
+
+选择理由：P45 已经补齐邀请接受页、角色审计与分页筛选的实现和契约级回归，但还缺一条
+“真实用户从邀请到加入、改角色、查审计、看分页、遇到过期/撤销”的完整验收路径。把这条路径
+固化成可重复执行的脚本和提交到 `docs/acceptance/` 的报告，比继续增加单元契约更能暴露
+CLI、HTTP、持久化与文档之间的缝隙。
+
+### 目标清单
+
+- [x] 新增 `scripts/members_e2e.py`：只通过真实 CLI 子进程与 HTTP 请求工作，不 import
+      `platoon` 内部模块。
+- [x] 覆盖完整成员旅程：
+  - [x] 写入并校验多成员组织声明；
+  - [x] 启动 `platoon serve --port 0`，通过 `/health` 探活；
+  - [x] owner/admin 签发普通、过期、待撤销邀请；
+  - [x] 浏览器打开接受页，检查成员/角色/邀请人/表单，并以表单 `303` 接受；
+  - [x] 角色变更成功、越权拒绝、最后 owner 保护分别写入 `member.role` 审计；
+  - [x] CLI 与 HTTP 的成员分页/按角色/按显示名筛选；
+  - [x] 过期 `410`、已接受/已撤销 `409`、未知 token `404`；
+  - [x] 停止服务并确认邀请 token 未出现在服务日志。
+- [x] 支持 `--source`（源码树快速运行）、`--platoon`（复用已安装 CLI）与
+      `--install`（临时 venv 执行 `install.sh`）三种运行方式；`--json` 输出机器可读摘要。
+- [x] 默认生成 `docs/acceptance/p46-members-e2e.md`，报告包含阶段表、关键证据、环境、
+      复现命令与结论。
+- [x] 新增 pytest 验收用例守住脚本：脚本失败时用例失败，报告内容可断言。
+- [x] 同步 `tests/acceptance/README.md`、`README.md`、`docs/USER-GUIDE.md`、`CHANGELOG.md`
+      与测试计数。
+- [x] 全量门槛通过：`PLATOON_PENDING=xfail pytest tests -q`、ruff、mypy、
+      `tools/check_trace.py`、`tools/check_version.py`、`tools/check_docs.py --verify-count`。
+
+### 验收标准
+
+1. 在干净工作目录执行 `python scripts/members_e2e.py --source` 返回 `0`，报告结论为“通过”。
+2. 报告中的每个阶段都带可复核的证据（HTTP 状态码、审计 `from`/`to`、分页 `total`/`next_offset`）。
+3. 任意阶段失败时脚本返回 `1`，`--json` 摘要标出失败阶段，报告仍会落盘。
+4. 新增用例不依赖固定端口、不依赖仓库内录制，不修改 `main`。
+5. 既有 CLI/API 契约不变：`members()` 无筛选时仍返回成员映射，错误码与退出码不变。
+
+### 非目标
+
+- 不修改成员权限矩阵、邀请 token 格式或审计字段。
+- 不重写安装器；安装/升级体验打磨属于主题 1，作为下一阶段候选。
+- 不引入浏览器自动化依赖；接受页用标准库 HTTP 客户端验证 HTML 与表单行为。
+
+### 执行结果（2026-12-13）
+
+- `python scripts/members_e2e.py --source`：8/8 阶段通过，报告见
+  [`docs/acceptance/p46-members-e2e.md`](acceptance/p46-members-e2e.md)；捕获 10 行邀请请求日志，
+  全部脱敏为 `/invitations/<redacted>`，未出现 token。
+- `PLATOON_PENDING=xfail pytest tests -q` / `pytest tests -q`：`521 passed, 4 skipped`。
+- `ruff check src tests`、`ruff format --check src tests`、`mypy`、`check_trace.py`、
+  `check_version.py`、`check_docs.py --verify-count` 全部通过。
+- 新增 `tests/acceptance/test_members_e2e.py`，把脚本结论、关键证据与报告内容纳入全量门槛。
+
+### 后续候选
+
+- 安装/升级体验打磨：一键脚本幂等性、版本检查、失败回滚提示与离线安装路径。
+- 成员流可视化：把接受页与审计查询串成一张可分享的演练报告。
+- HTTP 渠道按成员身份鉴权，替代当前共享令牌的默认 owner 视角。

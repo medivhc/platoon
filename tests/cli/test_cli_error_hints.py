@@ -28,6 +28,7 @@ from platoon.kb import KnowledgeBase, KnowledgeEntry
 from platoon.membership import MemberRegistry
 from platoon.task import TaskTable
 from platoon.workspace import Workspace
+from tests.support import dump_json, load_json
 from tests.support import run_cli as _run
 from tests.support import write_text as _write
 

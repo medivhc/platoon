@@ -11,7 +11,7 @@ from typing import Any
 import pytest
 
 import platoon.cli as cli
-from tests.support import REPO
+from tests.support import REPO, dump_json, load_json
 from tests.support import run_cli as _run
 from tests.support import write_text as _write
 

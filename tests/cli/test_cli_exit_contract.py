@@ -21,6 +21,7 @@ import pytest
 import platoon.cli as cli
 from tests.support import REPO, run_cli
 from tests.support import write_text as _write
+from tests.support.cli import assert_no_traceback, write_spec
 
 pytestmark = pytest.mark.feature("F-CLI-009")
 

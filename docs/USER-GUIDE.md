@@ -79,8 +79,8 @@ python tools/check_trace.py              # 可追溯性：每个 [MVP] 功能点
 在当前分支上的预期结果（与本指南编写时一致）：
 
 ```text
-385 passed, 4 skipped                   # 不设置 PLATOON_PENDING
-385 passed, 4 skipped                   # PLATOON_PENDING=xfail
+410 passed, 4 skipped                   # 不设置 PLATOON_PENDING
+410 passed, 4 skipped                   # PLATOON_PENDING=xfail
 功能点 83 个，其中 MVP 49 个；已有测试覆盖的 MVP：49/49
 ```
 
@@ -351,6 +351,10 @@ CLI 退出码是稳定契约：
 
 `compare` 的 `0` 表示“对比完成”，不表示“无差异”；是否有差异看输出中的 `changed`。
 
+数值参数在 argparse 阶段校验：`--wait` 必须有限且非负，`--ttl` 必须有限且大于 0，`--limit`
+必须是正整数，`--port` 必须在 `0-65535` 之间（`0` 表示自动分配）。非法值以退出码 `2` 失败，
+不会启动组织、创建录制或留下后台线程。
+
 非 `scripted` 角色需要模型服务：CLI 目前只内置脚本模型，接入真实模型请用 Python API 传入实现
 `LLMProvider` 的对象。
 
@@ -589,10 +593,28 @@ invalid_org_spec: 无法读取组织声明：[Errno 2] No such file or directory
 | `not_found` | HTTP 路由不存在 | 检查路径，`GET /health` 可确认服务在运行 |
 | `timeout` | `--wait` 时间内未到目标状态 | 增大 `--wait`，或用 `--wait-state` 选择更早状态 |
 | `interrupted` | `Ctrl-C` | 已安全停止，重新运行即可 |
-| `cli_error` | 参数缺失、脚本格式错误、未知 shell 命令 | 按提示运行 `platoon --help` / 子命令 `--help` |
+| `cli_error` | 参数缺失、数值非法、脚本 YAML 错误、文件/网络失败、未知 shell 命令 | 按提示修正参数或路径；网络失败检查 `--host` / `--port` |
+
+**参数、文件与网络失败的常见提示**
+
+| 场景 | 输出要点 |
+| --- | --- |
+| 缺少位置参数 | `参数错误：the following arguments are required: ...` + 对应子命令 `--help` |
+| `--wait inf` / `nan` / 负数 | `参数错误：... 必须是有限数字 / 非负秒数`，不会启动组织 |
+| `--ttl 0` / 负数 / `nan` / `inf` | `参数错误：... 必须是大于 0 的秒数`，不再落到 HTTP 的 `invalid_request` |
+| `--limit 0` / 负数 | `参数错误：... 必须是正整数` |
+| `serve --port 70000` | `参数错误：端口必须在 0-65535 之间（0 表示自动分配）` |
+| `serve` 端口被占用 | `cli_error: ... Address already in use` + 建议换 `--port` 或 `--port 0` |
+| `serve --host` 无法解析 | `cli_error: ... Name or service not known` + 建议检查 `--host`，默认 `127.0.0.1` |
+| `--script` YAML 语法错误 | `脚本 YAML 解析失败（第 X 行第 Y 列）：<problem>` + 检查缩进/冒号/括号 |
+| `recording` / `--script` 路径是目录 | `Is a directory` + 提示提供具体文件路径 |
+| `--record-dir` 指向普通文件 | `File exists` + 提示换目录或移走同名文件 |
+
+`serve` 绑定失败时会先停止已启动的组织，再输出错误；不会留下后台线程或未清理的运行时。
 
 维护约定：新增错误码时必须同时在 `src/platoon/cli.py` 的 `_ERROR_HINTS` 中给出可执行建议；
-`tests/cli/test_cli_error_hints.py` 会检查所有契约错误码都有提示，并覆盖每个错误码的触发路径。
+`tests/cli/test_cli_error_hints.py` 会检查所有契约错误码都有提示，并覆盖每个错误码的触发路径；
+`tests/cli/test_cli_error_journey.py` 从用户视角覆盖缺参数、非法数值、文件/脚本与网络失败。
 
 ---
 
@@ -809,7 +831,7 @@ python tools/check_trace.py      # 确认你引用的功能点 ID 真实存在
 ## 10. 当前能力边界
 
 下表是当前代码的真实状态（1.0.0 发布包 + Unreleased 增量）。完整测试全绿：
-**385 passed / 4 skipped**（不设置 `PLATOON_PENDING` 也全绿，没有 xfailed；跳过项为 Windows 专用脚本用例与 API 已存在的自检）。
+**410 passed / 4 skipped**（不设置 `PLATOON_PENDING` 也全绿，没有 xfailed；跳过项为 Windows 专用脚本用例与 API 已存在的自检）。
 
 ### 已实现
 

@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import contextlib
 import json
+import math
 import os
 import signal
 import sys
@@ -123,11 +124,34 @@ def _hint_for(code: str, reason: str) -> str | None:
         return None
     if "未知命令" in reason:
         return "在交互 shell 里运行 `help` 查看分组命令，或退出后用 `platoon --help`。"
+    if "脚本 YAML 解析失败" in reason:
+        return "检查 YAML 缩进、冒号与括号；脚本格式见 `platoon run --help` 的示例。"
+    if "无法读取脚本文件" in reason:
+        return "检查 `--script` 路径是否存在、是否可读。"
     if "脚本" in reason:
         return "脚本格式是“角色名 → 回合列表”的 YAML/JSON，例如 `pm: [{action: wait}]`。"
+    if "Address already in use" in reason or "地址已被占用" in reason:
+        return "端口已被占用；换一个 `--port`，或用 `--port 0` 让系统分配空闲端口。"
+    if any(
+        marker in reason
+        for marker in (
+            "Name or service not known",
+            "nodename nor servname",
+            "getaddrinfo",
+        )
+    ):
+        return "检查 `--host` 是否可解析；本机调试建议使用默认的 127.0.0.1。"
+    if "Permission denied" in reason:
+        return "检查文件/目录权限；若监听 1024 以下端口，改用 1024 以上端口或提升权限。"
+    if "Is a directory" in reason or "是一个目录" in reason:
+        return "路径指向目录；请提供具体文件路径，例如 `--script turns.yaml`。"
+    if "File exists" in reason:
+        return "目标路径已存在且不是目录；换一个 `--record-dir`，或先移走同名文件。"
     if "用法" in reason or "需要" in reason:
         return "运行 `platoon --help` 或对应子命令的 `--help` 查看参数格式与示例。"
-    if "文件" in reason or "路径" in reason or "No such file" in reason:
+    if "No such file" in reason or "文件不存在" in reason:
+        return "检查路径是否存在；回放需要 `platoon run --export` 生成的录制文件。"
+    if "文件" in reason or "路径" in reason:
         return "检查路径是否正确，或先用 `platoon run ... --export <path>` 生成录制。"
     return "运行 `platoon --help` 查看命令分组与示例。"
 
@@ -141,6 +165,51 @@ class _ArgumentParser(argparse.ArgumentParser):
             EXIT_CONTRACT_ERROR,
             f"{self.prog}: 参数错误：{message}\n提示：运行 `{self.prog} --help` 查看用法与示例。\n",
         )
+
+
+def _finite_float(text: str) -> float:
+    """把命令行文本转成有限浮点数；``nan`` / ``inf`` 直接作为参数错误。"""
+    try:
+        value = float(text)
+    except ValueError as exc:
+        raise argparse.ArgumentTypeError(f"必须是数字：{text!r}") from exc
+    if not math.isfinite(value):
+        raise argparse.ArgumentTypeError("必须是有限数字，不能是 nan / inf")
+    return value
+
+
+def _non_negative_seconds(text: str) -> float:
+    value = _finite_float(text)
+    if value < 0:
+        raise argparse.ArgumentTypeError("必须是非负秒数，例如 5 或 0.5")
+    return value
+
+
+def _positive_seconds(text: str) -> float:
+    value = _finite_float(text)
+    if value <= 0:
+        raise argparse.ArgumentTypeError("必须是大于 0 的秒数，例如 3600")
+    return value
+
+
+def _positive_int(text: str) -> int:
+    try:
+        value = int(text)
+    except ValueError as exc:
+        raise argparse.ArgumentTypeError(f"必须是整数：{text!r}") from exc
+    if value <= 0:
+        raise argparse.ArgumentTypeError("必须是正整数")
+    return value
+
+
+def _port_number(text: str) -> int:
+    try:
+        value = int(text)
+    except ValueError as exc:
+        raise argparse.ArgumentTypeError(f"端口必须是整数：{text!r}") from exc
+    if not 0 <= value <= 65535:
+        raise argparse.ArgumentTypeError("端口必须在 0-65535 之间（0 表示自动分配）")
+    return value
 
 
 class ScriptedFileModel:
@@ -322,7 +391,13 @@ def _build_parser() -> argparse.ArgumentParser:
     run.add_argument("--submit", metavar="GOAL", help="启动后立即下发一个目标")
     run.add_argument("--acceptance", default="", help="目标的验收标准")
     run.add_argument("--to", metavar="ROLE", help="目标交给哪个角色；使用 --submit 时必填")
-    run.add_argument("--wait", type=float, default=None, metavar="SECONDS", help="等待任务的秒数")
+    run.add_argument(
+        "--wait",
+        type=_non_negative_seconds,
+        default=None,
+        metavar="SECONDS",
+        help="等待任务的秒数；必须是有限非负数",
+    )
     run.add_argument(
         "--wait-state",
         dest="wait_states",
@@ -385,7 +460,12 @@ def _build_parser() -> argparse.ArgumentParser:
         help="录制输出目录，默认 recordings",
     )
     serve.add_argument("--host", default="127.0.0.1", help="监听地址，默认 127.0.0.1")
-    serve.add_argument("--port", type=int, default=8080, help="监听端口；0 表示由系统分配")
+    serve.add_argument(
+        "--port",
+        type=_port_number,
+        default=8080,
+        help="监听端口（0-65535）；0 表示由系统分配",
+    )
     serve.add_argument(
         "--token",
         default=os.environ.get("PLATOON_API_TOKEN"),
@@ -405,7 +485,13 @@ def _build_parser() -> argparse.ArgumentParser:
     _add_membership_args(invite)
     invite.add_argument("name", help="被邀请成员名")
     invite.add_argument("--role", default="member", choices=["owner", "admin", "member"])
-    invite.add_argument("--ttl", type=float, default=None, metavar="SECONDS", help="邀请有效期秒数")
+    invite.add_argument(
+        "--ttl",
+        type=_positive_seconds,
+        default=None,
+        metavar="SECONDS",
+        help="邀请有效期秒数；必须是有限正数",
+    )
 
     accept = sub.add_parser("accept", help="接受成员邀请")
     _add_membership_args(accept)
@@ -431,7 +517,7 @@ def _build_parser() -> argparse.ArgumentParser:
     audit.add_argument("--target", help="按目标过滤")
     audit.add_argument("--outcome", choices=["ok", "denied", "rejected"], help="按结果过滤")
     audit.add_argument("--since", help="只显示该 ISO 时间之后的条目")
-    audit.add_argument("--limit", type=int, help="最多返回最近 N 条")
+    audit.add_argument("--limit", type=_positive_int, help="最多返回最近 N 条；必须是正整数")
 
     permissions = sub.add_parser("permissions", help="显示角色权限矩阵")
     _add_membership_args(permissions)
@@ -505,7 +591,13 @@ def _cmd_serve(args: argparse.Namespace) -> int:
     model = ScriptedFileModel(scripts)
     args.record_dir.mkdir(parents=True, exist_ok=True)
     org = launch(args.spec, model=model, llm=None, record_dir=args.record_dir)
-    server = create_server(org, host=args.host, port=args.port, token=args.token)
+    try:
+        server = create_server(org, host=args.host, port=args.port, token=args.token)
+    except (OSError, OverflowError) as exc:
+        # 绑定失败时组织已经启动，必须在这里收尾，避免后台线程泄漏。
+        org.stop()
+        _print_error("cli_error", f"无法启动 HTTP 服务：{exc}")
+        return EXIT_LOCAL_ERROR
     info = {"event": "listening", "url": server.url, "org": org.spec.name}
     if args.json:
         print(json.dumps(info, ensure_ascii=False))
@@ -920,9 +1012,16 @@ def _load_scripts(path: Path) -> dict[str, list[dict[str, Any]]]:
     import yaml
 
     try:
-        data = yaml.safe_load(path.read_text(encoding="utf-8"))
+        text = path.read_text(encoding="utf-8")
+    except OSError as exc:
+        raise ValueError(f"无法读取脚本文件 {path}：{exc.strerror or exc}") from exc
+    try:
+        data = yaml.safe_load(text)
     except yaml.YAMLError as exc:
-        raise ValueError(str(exc)) from exc
+        mark = getattr(exc, "problem_mark", None)
+        problem = getattr(exc, "problem", None) or "YAML 语法错误"
+        where = f"第 {mark.line + 1} 行第 {mark.column + 1} 列" if mark is not None else "未知位置"
+        raise ValueError(f"脚本 YAML 解析失败（{where}）：{problem}") from exc
     if isinstance(data, dict) and isinstance(data.get("roles"), dict):
         data = data["roles"]
     if not isinstance(data, dict):

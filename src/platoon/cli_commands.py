@@ -166,7 +166,7 @@ def _cmd_permissions(args: argparse.Namespace) -> int:
 class _ReplayGuard:
     """回放不应触碰真实模型；一旦被调用就说明回放路径出了问题。"""
 
-    def next_turn(self, role: str, observation: Any) -> Any:
+    def next_turn(self, role: str, _observation: Any) -> Any:
         raise AssertionError(f"回放不应调用模型：{role}")
 
 

@@ -164,7 +164,7 @@ class ScriptedFileModel:
     def __init__(self, scripts: dict[str, list[dict[str, Any]]]) -> None:
         self._scripts = {role: deque(turns) for role, turns in scripts.items()}
 
-    def next_turn(self, role: str, observation: Any) -> dict[str, Any] | None:
+    def next_turn(self, role: str, _observation: Any) -> dict[str, Any] | None:
         queue = self._scripts.get(role)
         if not queue:
             return {"action": "wait"}

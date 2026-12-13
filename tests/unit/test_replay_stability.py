@@ -156,19 +156,26 @@ def test_loaded_recording_survives_the_source_file_disconnecting(tmp_path: Path)
         org.stop()
 
 
-def test_replay_and_compare_clean_up_temporary_directories(tmp_path: Path) -> None:
+def test_replay_and_compare_clean_up_temporary_directories(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """一次性的回放/对比不应在临时目录留下 ``platoon-replay-*`` 垃圾。"""
     source = Path(__file__).resolve().parents[2] / "examples" / "demo" / "run.json"
     recording = tmp_path / "run.rec"
     recording.write_bytes(source.read_bytes())
 
+    # 只看本用例的临时目录：共享 /tmp 上其他测试/进程的并发清理不应影响判定。
+    isolated = tmp_path / "tmp"
+    isolated.mkdir()
+    monkeypatch.setattr(tempfile, "tempdir", str(isolated))
+
     pattern = ("platoon-replay-*", "platoon-compare-*")
-    before = {path for name in pattern for path in Path(tempfile.gettempdir()).glob(name)}
+    before = {path for name in pattern for path in isolated.glob(name)}
 
     org = Replayer(load_recording(recording)).run()
     org.stop()
     result = compare(recording)
     assert result["changed"] is False
 
-    after = {path for name in pattern for path in Path(tempfile.gettempdir()).glob(name)}
+    after = {path for name in pattern for path in isolated.glob(name)}
     assert after == before

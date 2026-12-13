@@ -482,6 +482,8 @@ CHANGELOG 记录。
 - [x] 新增 `docs/OPS.md`：数据源、指标定义、采集示例、告警分级、仪表盘布局、日志与追踪、
       发布后检查清单与已知边界。
 - [x] 按 P61 相同的 3 轮 × 5 样本刷新基准，记录到 `docs/benchmarks.md` 第 11 节并与 P61 对比。
+- [x] 并行线 `p64-par-bench` 在 P65 / P66 合入后的 `46817c9` 上独立复跑 3×5，记录到
+      `docs/benchmarks.md` 第 12 节，作为第 11 节的交叉验证。
 - [x] 同步 README、用户指南、CHANGELOG、ROADMAP 与验收记录的测试计数和文档入口。
 
 ### 非目标
@@ -496,8 +498,12 @@ CHANGELOG 记录。
       `674 passed, 4 skipped`。
 - 前置修复：`tests/bench/test_bench_thresholds.py` 恢复 `import os`，阈值套件 `27 passed`。
 - 基准：3×5 刷新未发现可复现回归；`task-throughput` 约 3626 tasks/s，CLI 冷启动约 30.6ms。
+- 并行线复跑：`p64-par-bench` 在 `46817c9` 上以相同 3×5 口径独立复跑，未发现回归；
+  `task-throughput` 约 4612 tasks/s，CLI 冷启动约 28.9ms。见
+  [`docs/benchmarks.md`](benchmarks.md) 第 12 节。
 - 运维文档：新增 [`docs/OPS.md`](OPS.md)，基准对比见 [`docs/benchmarks.md`](benchmarks.md) 第 11 节。
-- 验收记录：[`docs/acceptance/p64-monitor-metrics.md`](acceptance/p64-monitor-metrics.md)。
+- 验收记录：[`docs/acceptance/p64-monitor-metrics.md`](acceptance/p64-monitor-metrics.md)、
+  [`docs/acceptance/p64-par-bench.md`](acceptance/p64-par-bench.md)。
 
 ## P65 · API 全流程产品验收（`p65-acceptance`）
 

@@ -72,9 +72,12 @@
 
 ### 文档
 
-- 远程审批 CLI（P67）：在 README、用户指南 6.3 / 8.2 与成员审批教程中补充
-  `platoon approvals` / `platoon takeover` 的用法、默认 URL/令牌、错误语义与 serve 配合方式；
-  FEATURES.md 新增 F-CLI-011，CLI 场景补充远程审批的正常与错误路径。
+- 并行基准复跑（P64）：`p64-par-bench` 在 P65 / P66 合入后的 `46817c9` 上以 3 轮 ×
+  每场景 5 样本独立复跑 spec / decision / pipeline / e2e 与 CLI 冷启动，未发现可复现回归；
+  `task-throughput` 约 4612 tasks/s，CLI 冷启动约 28.9ms。结果写入
+  [`docs/benchmarks.md`](docs/benchmarks.md) 第 12 节，作为第 11 节的交叉验证；数字只作
+  同机观察线，不升级为目标机或跨机器承诺。见
+  [`docs/acceptance/p64-par-bench.md`](docs/acceptance/p64-par-bench.md)。
 - 发布后基准刷新（P64）：按 P61 相同的 3 轮 × 每场景 5 样本，在 `d9e126d` 上刷新
   spec / decision / pipeline / e2e / CLI 基准；任务链路、CLI 与微基准均在 P61 的同一量级，
   `task-throughput` 约 3626 tasks/s、CLI 冷启动约 30.6ms，未发现可复现回归。见

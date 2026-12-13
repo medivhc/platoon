@@ -7,12 +7,13 @@
 
 ### 新增
 
-- CLI 子命令示例校验（P48）：14 个 CLI 子命令的 `--help` 示例统一改用仓库内真实文件
-  （`examples/demo/*`、`examples/tutorial/*`），新增 `tools/check_cli_examples.py` 校验示例
-  可解析、子命令匹配、引用路径存在，并接入 `scripts/check.sh` / `scripts/check.ps1` / CI；
-  新增 `tests/cli/test_cli_usage_examples.py`，实际执行 `validate` / `run → replay` /
-  `compare` / `permissions` 与 `members → invite → accept → role → audit → invite → revoke →
-  remove` 流程。见 [`docs/acceptance/p48-docs-iter.md`](docs/acceptance/p48-docs-iter.md)。
+- 产品验收迭代（P48）：以“安装 → 配置 → 运行 → 报告”视角跑通 `journey_e2e.py`（5/5 阶段）、
+  `smoke_e2e.py`（4/4）与 `members_e2e.py`（8/8），并修复验收脚本的两个断点：安装失败或
+  `--platoon` 指向不存在的入口时，`journey_e2e.py` / `smoke_e2e.py` 会直接抛
+  `FileNotFoundError` traceback 且不产出报告。现在两者的子进程执行统一捕获超时与
+  `OSError`，退出码 `1`、无 traceback、报告仍落盘并写明失败阶段。新增
+  `tests/acceptance/test_acceptance_script_edges.py` 两条边界用例，见
+  [`docs/acceptance/p48-acceptance-iter.md`](docs/acceptance/p48-acceptance-iter.md)。
 - 成员流端到端验收（P46）：新增 `scripts/members_e2e.py`，用真实 CLI 子进程与 HTTP 请求串起
   “写组织 → 启动服务 → 签发邀请 → 浏览器接受页 `303` → 改角色/越权/最后 owner 审计 →
   CLI/HTTP 分页筛选 → 已接受 `409` / 过期 `410` / 撤销 `409` / 未知 `404` → 停止并检查日志脱敏”。

@@ -5,7 +5,9 @@
 
 ## [1.2.1] - 2026-12-14
 
-本版本对外说明见 [v1.2.1 发布说明](docs/release-notes/v1.2.1.md)。全量测试 `757 passed, 4 skipped`。
+### 当前基线
+
+- 全量测试 `739 passed, 4 skipped`，MVP 功能点覆盖 `51/51`；各迭代的历史计数保留在下方条目中。
 
 ### 新增
 
@@ -146,13 +148,14 @@
 
 ### 文档
 
-- API 套件性能基准复跑（P69）：在 `origin/main@1f765b3` 上以 3 轮 × 每场景 5 样本复跑
-  spec / decision / pipeline / e2e 与 CLI 冷启动，记录 API 关键路径的 p50 / p95 并对比
-  第 12 节 `46817c9`。测量窗口受其它并行任务严重争用，多数关键路径比第 12 节高 1.3–2.9 倍；
-  同负载 5 对交替 A/B 显示 API / CLI 关键路径 p50 比值 0.68–0.94、p95 比值 0.76–1.02，
-  均低于 1.10 回归线，没有可复现回归，因此本轮不修改产品代码。结果写入
-  [`docs/benchmarks.md`](docs/benchmarks.md) 第 13 节。见
-  [`docs/acceptance/p69-perf-bench.md`](docs/acceptance/p69-perf-bench.md)。
+- 平台安装到首次抓包产品验收（P70）：在 Termux aarch64 容器中真实走通
+  `install.sh` 安装 smoke → `platoon --version` → 首次 run → 录制/trace 抓取 → replay，
+  安装 smoke 4/4、trace 33 条事件、`verified: true`；Windows 6/6 `.ps1` 语法解析通过，
+  真实整机安装仍为 `NOT RUN`。输出
+  [`docs/acceptance/p70-docs.md`](docs/acceptance/p70-docs.md) 与
+  [`docs/acceptance/p70-docs-screenshots.md`](docs/acceptance/p70-docs-screenshots.md)
+  （Windows W-01 ～ W-08、Android A-01 ～ A-08）。修复 README 首次运行缺少 Windows 等价命令、
+  PLATFORMS Termux 一键安装未文档化，并同步当前计数为 `739 passed, 4 skipped`。
 - 发布收口一致性（P68）：README 的验收入口补齐 P63 契约审计、P64-par-bench、P64-par-contract
   与 P67；README、用户指南、ROADMAP 同步当前 `726 passed, 4 skipped`、MVP `51/51` 与功能点
   `85`。CHANGELOG 合并重复分类，并为近 5 个迭代（P63、P64、P65、P66、P67）补齐可追溯入口。

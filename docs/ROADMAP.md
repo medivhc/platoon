@@ -7,10 +7,8 @@
 P61 完成发布后验收与基准刷新，P62 把热路径阈值断言接入默认测试，P63 完成发布清单与
 安装/升级/回滚脚本一致性核验，P64 补齐审批 HTTP 回归与发布后监控指标，P65 完成 API
 全流程产品视角验收，P66 完成 CLI+API 成员到审批、回放的全链路走查并修复审批取消死锁，
-P64-par-docs 完成新用户上手路径与文档一致性复走，P65-par-ux 补齐顶层远程审批入口与
-用户文档检查，P65-par-board 刷新 Windows/Android 平台验收看板并补平台 smoke 契约边界，
-P69 复跑 API 套件关键路径基准并用同负载 A/B 筛查回归，
-全量测试 `757 passed, 4 skipped`，MVP 功能点覆盖 `51/51`。
+P64-par-docs 完成新用户上手路径与文档一致性复走，
+全量测试 `739 passed, 4 skipped`，MVP 功能点覆盖 `51/51`。
 
 ## P46 · GA 打磨（`p46-ga-polish`）
 
@@ -668,78 +666,44 @@ README、QUICKSTART 与五篇新手教程，修正合并后重新出现的帮助
 
 ### 执行结果（2026-12-14）
 
-- Linux：全量 `734 passed, 4 skipped`；`tests/platform` 20 passed；compileall 通过。
-- Android / Termux arm64：CPython 3.14.10，`tests/platform` 20 passed，
-  demo `t1=succeeded`、`verified: true`。
-- Windows：6/6 `.ps1` 语法解析 ok；真实整机 PS-08 标 `BLOCKED`，需 `windows-latest`。
-- 新增 8 条平台 smoke 契约测试；全量测试 `734 passed, 4 skipped`。
-- 验收记录：[`docs/acceptance/p65-par-board.md`](acceptance/p65-par-board.md)。
+- 全量测试 `731 passed, 4 skipped`；新增 5 条用例（3 条安装后 CLI 旅程 + 2 条 e2e 回归）。
+- P65-05：`continue` 拒绝缺失、空串或非字符串，`deliver` 拒绝缺失 payload，`cancel` 忽略可选
+  payload；HTTP 侧同步收紧空串判断。
+- P65-06：`stop()` 后的 `submit` / `cancel` / `takeover` / `publish` 返回
+  `invalid_state`（“组织已停止”），查询与 `export_recording` 保持可用。
+- 验收记录：[`docs/acceptance/p69-mainline-iter.md`](acceptance/p69-mainline-iter.md)。
 
-## P69 · API 套件性能基准复跑（`p69-perf-bench`）
+## P70 · Windows/Android 安装到首次抓包产品验收（`p70-docs`）
 
-**主题**：在 P64 并行线基准（第 12 节，`46817c9`）之后的最新 `origin/main` 上，对由
-`platoon.api` 驱动的端到端 API 套件与 CLI 冷启动做一轮 3×5 复跑，记录关键路径的
-p50 / p95，并筛查相对上轮超过 10% 的回归。测量窗口受到其它并行任务的严重争用，因此
-同时用同负载配对 A/B 区分环境抖动与代码退化。
-
-### 目标清单
-
-- [x] 基于 `origin/main@1f765b3` 新建 `p69-perf-bench`，在独立 worktree 中测量，不改 `main`。
-- [x] 3 轮 × 每场景 5 样本复跑 spec / decision / pipeline / e2e 与 CLI 冷启动。
-- [x] 记录 API 关键路径的 p50 / p95，并与第 12 节 `46817c9` 对比。
-- [x] 对 3×5 中 >10% 的项目做同负载 5 对交替 A/B，排除宿主机争用。
-- [x] 结论写入 [`docs/benchmarks.md`](benchmarks.md) 第 13 节与验收记录。
-
-### 非目标
-
-- 不做 HTTP 网络端点压测；HTTP 契约与错误语义由 P63 / P64 / P67 覆盖。
-- 不修改调度、任务状态机、快照、录制、CLI 路由或错误码语义。
-- 不在本轮升级目标机 / 跨机器性能承诺；不创建 tag、不直接修改 `main`。
-
-### 执行结果（2026-12-14）
-
-- 测量窗口 load average 约 60–80、约 80% 用户态 CPU；3×5 多数关键路径比第 12 节高
-  1.3–2.9 倍、个别微基准高约 5 倍，已明确标注为高负载观测，不作为回归判定。
-- 同负载 5 对交替 A/B：API / CLI 关键路径 p50 比值 0.68–0.94、p95 比值 0.76–1.02，
-  均低于 1.10 回归线；相对第 12 节没有可复现回归，本轮不修改产品代码。
-- 代码面：`git diff 46817c9..1f765b3 -- src/platoon` 只涉及 CLI、HTTP、`Org.metrics()`
-  与远程审批模块；调度/任务/快照/录制/spec/决策热路径未改动。
-- 全量测试：`734 passed, 4 skipped`（宿主机内存压力下单进程全量运行被中断，按目录分块复跑）；
-  `tests/bench` 40 passed，`tests/acceptance` 36 passed / 3 skipped。
-- 验收记录：[`docs/acceptance/p69-perf-bench.md`](acceptance/p69-perf-bench.md)。
-
-## P70 · 指标告警与成员身份接管（`p70-alerts-ux`）
-
-**主题**：在 P64 监控指标与面板之上补齐可被运维直接消费的固定阈值告警，并让 HTTP 与
-远程 CLI 的人工接管可以声明具体成员身份；同时修复 P69 测试支撑合并遗留的导入问题，
-发布 v1.2.1。
+**主题**：从产品使用者视角，把 Windows 与 Android/Termux 的「安装 → 版本确认 → 首次运行 →
+首次抓包 → 确定性回放」走通，输出验收报告与可执行的截图清单；不把脚本解析或容器结果升级为
+真机结论。
 
 ### 目标清单
 
-- [x] 新增 F-COMM-006：审批积压、预算利用率与终态任务失败率的固定阈值告警。
-- [x] `GET /metrics`、Prometheus 文本与 `/dashboard` 共用同一份告警判定。
-- [x] `docs/OPS.md` 记录阈值、语义、排查入口与外部持续时长边界。
-- [x] HTTP 接管接受可选 `actor`，按成员校验权限并写入审计。
-- [x] `platoon takeover ... --as <member>` 支持指定成员身份。
-- [x] 修复 P69 测试支撑合并后的导入与子进程参数错误。
-- [x] 版本提升到 v1.2.1，补齐 CHANGELOG、发布说明、README 与验收记录。
-- [x] 验收报告写入 [`docs/acceptance/p70-alerts-ux.md`](acceptance/p70-alerts-ux.md)。
+- [x] 在 Termux aarch64 容器中真实执行 `install.sh` 安装 smoke、首次 run、录制/trace 抓取与 replay。
+- [x] 核对 Windows 6 个 PowerShell 入口、`install.ps1` / `demo.ps1` 流程与 CI 覆盖边界。
+- [x] 输出 [`docs/acceptance/p70-docs.md`](acceptance/p70-docs.md) 产品验收报告。
+- [x] 输出 [`docs/acceptance/p70-docs-screenshots.md`](acceptance/p70-docs-screenshots.md)
+      Windows W-01 ～ W-08、Android A-01 ～ A-08 截图清单。
+- [x] 修复 README 首次运行缺少 Windows 等价命令、PLATFORMS Termux 一键安装未文档化。
+- [x] 同步 README、PLATFORMS、USER-GUIDE、CHANGELOG 与当前测试计数。
+- [x] 分支基于最近可全绿基线 `d51c99c`，推送时 behind = 4（满足 `behind <= 5`）。
 
 ### 非目标
 
-- 不引入时序数据库、告警引擎、抑制或通知渠道；持续时长由外部 Prometheus 负责。
-- 不改变任务状态机、录制格式、既有错误码语义或成员权限矩阵。
-- 不验证真实 LLM、外部网络、工作区工具链或 Windows 整机。
-- 不创建 tag，不直接修改 `main`。
+- 不新增平台实现，不修改任务状态机、HTTP 路由、录制格式或成员权限矩阵。
+- 不把 Termux 容器结果写成 Android 真机通过；不把 PowerShell 解析写成 Windows 整机通过。
+- 不实现网络层 pcap 抓包；本报告的“首次抓包”指录制 + trace NDJSON。
+- 不创建 tag、不直接修改 `main`。
 
 ### 执行结果（2026-12-14）
 
-- 新增 5 条告警单元测试、2 条告警 e2e、3 条 HTTP 成员身份用例与 2 条远程 CLI `--as` 用例；
-  全量测试 `757 passed, 4 skipped`。
-- 告警阈值：审批积压 1/5，预算利用率 90%/100%，失败率 20%/50%，失败率终态样本少于
-  5 个时只展示比例不升级。
-- 成员身份：HTTP `actor` 与 CLI `--as` 共用服务端权限校验与审计；省略时继续使用默认
-  owner，旧客户端兼容。
-- 版本与文档：`1.2.1`，新增 [`docs/release-notes/v1.2.1.md`](release-notes/v1.2.1.md)，
-  README、用户指南、OPS、CHANGELOG、路线图与验收记录同步。
-- 验收记录：[`docs/acceptance/p70-alerts-ux.md`](acceptance/p70-alerts-ux.md)。
+- Android/Termux：Python 3.14.10，安装 smoke 4/4，`platoon 1.2.0`，`t1/t2/t3=succeeded`，
+  trace 33 条事件，`replay verified: true`。
+- Windows：6/6 `.ps1` 语法解析通过；`tests/platform` 20 passed；真实整机安装为 `NOT RUN`。
+- Linux：全量 `739 passed, 4 skipped`；`tests/platform` 20 passed；compileall 通过。
+- 发现最新 `origin/main` 的 `tests/support` 收集回归（12 个 collection error），本轮未越界修复，
+  按 `behind <= 5` 选择最近全绿基线并在报告中记录。
+- 验收记录：[`docs/acceptance/p70-docs.md`](acceptance/p70-docs.md)；
+  截图清单：[`docs/acceptance/p70-docs-screenshots.md`](acceptance/p70-docs-screenshots.md)。

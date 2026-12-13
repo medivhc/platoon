@@ -14,7 +14,7 @@ Platoon 核心是纯 Python，跨平台差异集中在解释器位置、shell �
 
 | 平台 | 架构 | 定位 | 测试状态 |
 | --- | --- | --- | --- |
-| Linux | x86_64 / arm64 | 完整节点：组织、工作区、录制回放、HTTP、滚动升级 | 全量 CI；本地 `734 passed, 4 skipped` |
+| Linux | x86_64 / arm64 | 完整节点：组织、工作区、录制回放、HTTP、滚动升级 | 全量 CI；本地 `739 passed, 4 skipped` |
 | macOS | x86_64 / arm64 | 完整节点（除滚动升级的系统级部署脚本） | 与 Linux 同一套 POSIX 路径；未单独执行 |
 | Windows 10/11 | amd64 | 完整 worker 节点；单命令脚本使用 PowerShell | CI `windows-latest`；本地仅脚本解析与分支单测 |
 | Android / Termux | arm64 (aarch64) | 轻量 worker：验收、文档、回放类任务 | CI Termux aarch64 容器；本地 QEMU 复跑通过 |
@@ -56,9 +56,24 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\install.ps1
 `-Report` 与 `-Json`。Git Bash 下也可以继续使用 `./install.sh`；它会自动识别
 `.venv/Scripts/python.exe`。
 
+CI 的 `windows-latest` 会执行 pytest（包含 `scripts/demo.ps1` 的真实运行用例），但
+`install.ps1` 在本仓库 CI 中只做语法解析；真实 Windows 安装与首次抓包请按
+[P70 截图清单](acceptance/p70-docs-screenshots.md) 人工走查并回填证据。
+
 ### 2.3 Android / Termux（arm64）
 
-Termux 里先安装 Python、git 与编译 PyYAML 需要的基础工具：
+Termux 里先安装 Python、git 与编译 PyYAML 需要的基础工具。若使用一键安装，再补一个 `bash`：
+
+```bash
+pkg update
+pkg install python git bash
+PLATOON_PYTHON=python bash install.sh
+source .venv/bin/activate
+platoon --version
+```
+
+`install.sh` 会自动识别 Termux 并使用 POSIX 入口；安装后 smoke 会覆盖
+`init → turn → task → replay`。手动安装与从源码运行：
 
 ```bash
 pkg update

@@ -1,0 +1,163 @@
+{
+  "budgets": [
+    {
+      "suite": "spec",
+      "scenario": "yaml-parse",
+      "params": {
+        "roles": 50
+      },
+      "max_median_ms": 60.0,
+      "reason": "50 角色声明约 7ms；超过 60ms 通常意味着 YAML loader 或声明规模异常"
+    },
+    {
+      "suite": "spec",
+      "scenario": "load",
+      "params": {
+        "roles": 8
+      },
+      "max_median_ms": 20.0,
+      "reason": "8 角色加载应保持在毫秒量级"
+    },
+    {
+      "suite": "spec",
+      "scenario": "load",
+      "params": {
+        "roles": 50
+      },
+      "max_median_ms": 60.0,
+      "reason": "50 角色加载当前约 7ms；超过 60ms 先检查外部调用或重复校验"
+    },
+    {
+      "suite": "decision",
+      "scenario": "build-messages",
+      "params": {
+        "context": "large"
+      },
+      "max_median_ms": 1.0,
+      "reason": "大上下文约 18µs；超过 1ms 通常意味着热路径新增深拷贝或字符串拼接"
+    },
+    {
+      "suite": "decision",
+      "scenario": "parse",
+      "params": {
+        "input": "valid-deliver-4k"
+      },
+      "max_median_ms": 0.2,
+      "reason": "4KB 决策解析约 3µs；超过 0.2ms 先检查解析器是否退化为多次扫描"
+    },
+    {
+      "suite": "decision",
+      "scenario": "decide",
+      "params": {
+        "outcome": "valid"
+      },
+      "max_median_ms": 0.2,
+      "reason": "一次完整决策约 2µs（不含真实模型）"
+    },
+    {
+      "suite": "pipeline",
+      "scenario": "task-create",
+      "params": {},
+      "max_median_ms": 0.05,
+      "reason": "单条任务创建应在数十微秒内"
+    },
+    {
+      "suite": "pipeline",
+      "scenario": "action-delegate",
+      "params": {},
+      "max_median_ms": 0.5,
+      "reason": "委派动作约 9µs；超过 0.5ms 先检查审计或快照写入"
+    },
+    {
+      "suite": "pipeline",
+      "scenario": "scheduler-call",
+      "params": {},
+      "max_median_ms": 0.5,
+      "reason": "调度调用不应回到毫秒级"
+    },
+    {
+      "suite": "pipeline",
+      "scenario": "snapshot-publish",
+      "params": {
+        "tasks": 100,
+        "cache": "warm"
+      },
+      "max_median_ms": 1.0,
+      "reason": "热缓存 100 条任务约 0.04ms；回到毫秒级通常意味着 revision 被误增"
+    },
+    {
+      "suite": "pipeline",
+      "scenario": "snapshot-publish",
+      "params": {
+        "tasks": 100,
+        "cache": "cold"
+      },
+      "max_median_ms": 8.0,
+      "reason": "冷缓存随任务数线性增长，100 条约 0.5ms"
+    },
+    {
+      "suite": "pipeline",
+      "scenario": "recorder-export",
+      "params": {
+        "messages": 200
+      },
+      "max_median_ms": 25.0,
+      "reason": "200 条消息导出约 1.6ms，主要是 JSON 序列化与落盘"
+    },
+    {
+      "suite": "e2e",
+      "scenario": "launch",
+      "params": {
+        "roles": 1
+      },
+      "max_median_ms": 30.0,
+      "reason": "单角色启动约 2ms；超过 30ms 检查顶层重依赖"
+    },
+    {
+      "suite": "e2e",
+      "scenario": "task-direct",
+      "params": {
+        "path": "human->w1"
+      },
+      "max_median_ms": 3.0,
+      "reason": "直接交付约 0.25ms；超过 3ms 通常意味着调度器又变成固定轮询"
+    },
+    {
+      "suite": "e2e",
+      "scenario": "task-pm",
+      "params": {
+        "path": "human->pm->w1->pm"
+      },
+      "max_median_ms": 4.0,
+      "reason": "PM 委派链约 0.45ms；超过 4ms 先检查调度唤醒与审计路径"
+    },
+    {
+      "suite": "e2e",
+      "scenario": "task-throughput",
+      "params": {
+        "tasks_per_round": 10,
+        "rounds": 4
+      },
+      "max_median_ms": 3.0,
+      "reason": "顺序吞吐单任务约 0.18ms；超过 3ms 对应约 10 倍退化"
+    },
+    {
+      "suite": "e2e",
+      "scenario": "stage-submit-to-dispatch",
+      "params": {
+        "pipeline": "human->w1"
+      },
+      "max_median_ms": 3.0,
+      "reason": "submit 到派发约 0.22ms；回到 5ms 量级说明调度轮询退化"
+    },
+    {
+      "suite": "e2e",
+      "scenario": "stage-total",
+      "params": {
+        "pipeline": "human->pm->w1->pm"
+      },
+      "max_median_ms": 5.0,
+      "reason": "PM 链路总耗时约 0.32ms；超过 5ms 说明任一阶段出现数量级退化"
+    }
+  ]
+}

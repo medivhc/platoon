@@ -5,6 +5,15 @@
 
 ## [Unreleased]
 
+### 测试
+
+- 热路径性能阈值断言（P62）：把基准观察线变成默认随 `pytest` 执行的回归保护。新增
+  `tests/bench/test_bench_thresholds.py` 与 `tests/bench/thresholds.json`，覆盖 spec /
+  decision / pipeline / e2e 共 18 个场景；阈值相对当前中位数保留约 8–120 倍余量，专门拦截
+  “调度器回到固定轮询”“快照缓存失效”“解析器退化为多次扫描”等数量级退化。断言会在超限时
+  打印场景、实际中位数、阈值倍数与排查提示，并忽略明显的首样本冷启动。全量测试同步为
+  `621 passed, 4 skipped`。见 [`docs/acceptance/p62-perf-guard.md`](docs/acceptance/p62-perf-guard.md)。
+
 ### 文档
 
 - 新用户走查与核心场景图文（P60）：按 README 快速开始实测安装、demo、run、replay、compare、

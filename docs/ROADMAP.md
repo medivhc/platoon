@@ -4,7 +4,8 @@
 让“下一阶段做什么、做到什么程度算完成”保持可追溯。
 
 当前基线：`main` 已正式发布 v1.2.0，并完成 P58 验收边界、P59 发布定稿与 P60 新用户走查；
-P61 发布后验收与基准刷新后全量测试 `600 passed, 4 skipped`，MVP 功能点覆盖 `50/50`。
+P61 完成发布后验收与基准刷新，P62 把热路径阈值断言接入默认测试后，全量测试
+`621 passed, 4 skipped`，MVP 功能点覆盖 `50/50`。
 
 ## P46 · GA 打磨（`p46-ga-polish`）
 
@@ -403,3 +404,31 @@ CHANGELOG 记录。
 - 3×5 基准：未发现可复现回归；`task-throughput` 约 3667 tasks/s，任务链路较 P55 快 7%～8%，
   微基准持平或略快；`launch` 中位数高约 9%～10%，绝对值仍低于 4ms。
 - 验收记录：[`docs/acceptance/P61.md`](acceptance/P61.md)。
+
+## P62 · 热路径性能阈值断言（`p62-perf-guard`）
+
+**主题**：v1.2.0 已发布且 P61 刷新未发现回归，本轮把性能保护从“按需跑基准”推进到
+“默认测试即拦截数量级退化”。
+
+### 目标清单
+
+- [x] 新增 `tests/bench/thresholds.json`，为 spec / decision / pipeline / e2e 的 18 个关键场景
+      记录中位数上限与排查提示。
+- [x] 新增 `tests/bench/test_bench_thresholds.py`，随默认 `pytest` 运行，逐场景断言中位数
+      不超过阈值；失败时输出场景、实际值、倍数与原因。
+- [x] 阈值相对当前同机中位数保留约 8–120 倍余量，只拦截数量级退化，不把正常抖动判成失败。
+- [x] 配置自身可测试：每个 budget 必须匹配且只匹配一个真实场景，错误断言必须真的抛错。
+- [x] 忽略明显的首样本冷启动，避免一次性预热污染中位数。
+- [x] 同步 `docs/benchmarks.md` 9.4、`tests/bench/README.md`、CHANGELOG 与测试计数。
+
+### 非目标
+
+- 不修改业务行为、任务状态机、录制格式或错误码语义。
+- 不建立新的绝对性能承诺，也不替代 `tools/bench_gate.py` 的同机比例比较。
+- 不创建 tag、不直接修改 `main`。
+
+### 执行结果（2026-12-13）
+
+- 阈值测试：`21 passed`（18 个场景 + 3 条配置/断言自检）。
+- 全量 pytest：`621 passed, 4 skipped`；ruff、format、mypy、可追溯性、文档计数与 CLI 示例全绿。
+- 验收记录：[`docs/acceptance/p62-perf-guard.md`](acceptance/p62-perf-guard.md)。

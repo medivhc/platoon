@@ -25,7 +25,8 @@ python -m tests.bench --suite e2e --throughput-tasks 500 --throughput-rounds 5
 - `bench_decision.py`：上下文构造、模型返回解析、一次完整决策；
 - `bench_pipeline.py`：调度派发、动作执行、任务状态机、快照发布、录制导出；
 - `bench_e2e.py`：真实组织上的启动、任务延迟、顺序吞吐与阶段拆解；
-- `test_bench_smoke.py`：基准脚本自身的冒烟测试，随默认 `pytest` 运行。
+- `test_bench_smoke.py`：基准脚本自身的冒烟测试，随默认 `pytest` 运行；
+- `test_bench_thresholds.py` + `thresholds.json`：热路径中位数阈值断言，随默认 `pytest` 运行。
 
 ## 口径
 
@@ -33,6 +34,7 @@ python -m tests.bench --suite e2e --throughput-tasks 500 --throughput-rounds 5
 - 微基准在计时区间外创建夹具，只测目标函数。
 - 端到端等待前 1ms 用 `sleep(0)` 让出 GIL，之后以 0.2ms 轮询；因此端到端数字包含轮询开销，
   pipeline 阶段拆解则使用调度线程内的真实模型调用时间戳。
-- 默认 `pytest` 只跑冒烟测试；完整基准会受机器负载影响，不作为 CI 门禁。
+- 默认 `pytest` 会跑冒烟测试与热路径阈值断言；完整基准会受机器负载影响，仍不作为 CI 门禁。
+  阈值断言只拦截数量级退化，按比例判断的精确回归继续用 `tools/bench_gate.py`。
 - 微基准直接 import 内部模块，用来分层定位成本；外部行为正确性仍由 `tests/e2e/` 的
   harness 用例保证，两者职责不重叠。

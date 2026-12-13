@@ -39,7 +39,7 @@ LOGGER = logging.getLogger("platoon.httpapi")
 
 _MAX_BODY_BYTES = 1 << 20  # 1 MiB
 _POST_ROUTES = {"/tasks", "/webhook"}
-_GET_ROUTES = {"/health", "/usage", "/budget", "/members"}
+_GET_ROUTES = {"/health", "/usage", "/budget", "/members", "/approvals"}
 
 
 def create_server(
@@ -166,6 +166,12 @@ class _ApiHandler(BaseHTTPRequestHandler):
         if path in _POST_ROUTES:
             self._method_not_allowed("POST")
             return
+        if _is_approval_takeover(path):
+            self._method_not_allowed("POST")
+            return
+        if path == "/approvals":
+            self._approvals()
+            return
         if path == "/usage":
             self._usage(parsed.query)
             return
@@ -192,6 +198,16 @@ class _ApiHandler(BaseHTTPRequestHandler):
             return
         if path.startswith("/invitations/") or path in _GET_ROUTES or path.startswith("/tasks/"):
             self._method_not_allowed("GET")
+            return
+        if _is_approval_takeover(path):
+            task_id = unquote(path[len("/approvals/") : -len("/takeover")].strip("/"))
+            if not task_id:
+                self._error(HTTPStatus.NOT_FOUND, ERR_NOT_FOUND, f"未知路由：{path}")
+                return
+            payload = self._read_json()
+            if payload is None:
+                return
+            self._takeover(task_id, payload)
             return
         if path not in _POST_ROUTES:
             self._error(HTTPStatus.NOT_FOUND, ERR_NOT_FOUND, f"未知路由：{path}")
@@ -233,6 +249,51 @@ class _ApiHandler(BaseHTTPRequestHandler):
         else:
             self._send_json(HTTPStatus.OK, {"org": self.org.spec.name, "agent": agent, **detail})
 
+    def _approvals(self) -> None:
+        """列出等待人工接管的任务；每项带 reason 与 actions。"""
+        waiting = self.org.approvals()
+        self._send_json(
+            HTTPStatus.OK,
+            {
+                "org": self.org.spec.name,
+                "total": len(waiting),
+                "approvals": waiting,
+            },
+        )
+
+    def _takeover(self, task_id: str, payload: dict[str, Any]) -> None:
+        """通过 HTTP 执行一次人工接管，校验动作与 payload 形状。"""
+        decision = payload.get("decision")
+        if not isinstance(decision, str) or decision not in {"continue", "deliver", "cancel"}:
+            self._error(
+                HTTPStatus.BAD_REQUEST,
+                ERR_INVALID_REQUEST,
+                "decision 必须是 continue、deliver 或 cancel",
+            )
+            return
+        body = payload.get("payload")
+        if decision in {"continue", "deliver"} and body is None:
+            self._error(
+                HTTPStatus.BAD_REQUEST,
+                ERR_INVALID_REQUEST,
+                f"decision {decision} 需要 payload",
+            )
+            return
+        if decision == "continue" and not isinstance(body, str):
+            self._error(
+                HTTPStatus.BAD_REQUEST,
+                ERR_INVALID_REQUEST,
+                "continue 的 payload 必须是字符串",
+            )
+            return
+        try:
+            self.org.takeover(task_id, decision, body)
+            snapshot = self.org.task(task_id)
+        except PlatoonError as exc:
+            self._platoon_error(exc)
+            return
+        self._send_json(HTTPStatus.OK, {"task": task_id, **snapshot})
+
     def _task(self, task_id: str) -> None:
         task_id = unquote(task_id)
         try:
@@ -240,6 +301,9 @@ class _ApiHandler(BaseHTTPRequestHandler):
         except PlatoonError as exc:
             self._platoon_error(exc)
             return
+        approval = _approval_detail(self.org, snapshot)
+        if approval is not None:
+            snapshot = {**snapshot, "approval": approval}
         self._send_json(HTTPStatus.OK, snapshot)
 
     def _members(self, query: str) -> None:
@@ -496,6 +560,21 @@ _INVITATION_STATUS_TEXT = {
 
 def _status_for_code(code: str) -> HTTPStatus:
     return _STATUS_BY_CODE.get(code, HTTPStatus.BAD_REQUEST)
+
+
+def _is_approval_takeover(path: str) -> bool:
+    return path.startswith("/approvals/") and path.endswith("/takeover")
+
+
+def _approval_detail(org: Org, snapshot: dict[str, Any]) -> dict[str, Any] | None:
+    """任务处于等待人工接管时，附带 reason 与 actions 供轮询方直接展示。"""
+    if snapshot.get("state") != "awaiting_human":
+        return None
+    task_id = snapshot.get("id")
+    for item in org.approvals():
+        if item.get("id") == task_id:
+            return {"reason": item.get("reason"), "actions": item.get("actions")}
+    return None
 
 
 def _query_int(

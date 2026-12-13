@@ -79,8 +79,8 @@ python tools/check_trace.py              # 可追溯性：每个 [MVP] 功能点
 在当前分支上的预期结果（与本指南编写时一致）：
 
 ```text
-598 passed, 4 skipped                   # 不设置 PLATOON_PENDING
-598 passed, 4 skipped                   # PLATOON_PENDING=xfail
+600 passed, 4 skipped                   # 不设置 PLATOON_PENDING
+600 passed, 4 skipped                   # PLATOON_PENDING=xfail
 功能点 84 个，其中 MVP 50 个；已有测试覆盖的 MVP：50/50
 ```
 
@@ -344,7 +344,8 @@ platoon errors --category member --json
   `run --as <member>` 可直接以指定成员进入 shell。
   输入 `help` 查看完整列表；从管道读取命令时同样可用。
 - `serve` 启动 HTTP 渠道：`POST /tasks`（或 `/webhook`）下发任务、`GET /tasks/<id>` 查询任务、
-  `GET /usage[?agent=...]` 查询用量、`GET /health` 健康检查。`--port 0` 由系统分配端口，
+  `GET /usage[?agent=...]` 查询用量、`GET /health` 健康检查、`GET /approvals` 查询待审批任务、
+  `POST /approvals/<id>/takeover` 执行人工接管。`--port 0` 由系统分配端口，
   `--json` 会先输出一行 `{"event":"listening","url":...}`；设置 `--token` / `PLATOON_API_TOKEN`
   后除 `/health` 外都要求 Bearer 令牌。详见 8.2。
 
@@ -927,7 +928,9 @@ PLATOON_API_TOKEN=secret platoon serve org.yaml --script turns.yaml --port 8080
 | `GET /health` | 健康检查，返回版本、组织名与角色列表；无需鉴权 |
 | `POST /tasks` | 提交 `{"goal", "acceptance", "to"}`，返回 `202` 与任务快照 |
 | `POST /webhook` | 与 `POST /tasks` 等价的 webhook 风格入口 |
-| `GET /tasks/<id>` | 查询任务；未知任务返回 `404 unknown_task` |
+| `GET /tasks/<id>` | 查询任务；未知任务返回 `404 unknown_task`。任务处于 `awaiting_human` 时额外返回 `approval`（`reason` 与 `actions`） |
+| `GET /approvals` | 列出等待人工接管的任务：`{"org", "total", "approvals": [...]}`，每项带 `reason` 与 `actions` |
+| `POST /approvals/<id>/takeover` | 提交 `{"decision": "continue|deliver|cancel", "payload": ...}` 执行人工接管；`continue` / `deliver` 必须带 payload，`continue` 的 payload 必须是字符串，返回 `200` 与任务快照 |
 | `GET /usage[?agent=pm]` | 预算与用量明细；未知角色返回 `400 unknown_agent` |
 | `GET /budget[?agent=pm]` | `/usage` 的兼容别名 |
 | `GET /members[?role=&query=&limit=&offset=]` | 成员名册分页与筛选；返回 `items` / `total` / `limit` / `offset` / `next_offset` |
@@ -944,6 +947,25 @@ URL 里的 token，不需要额外的 Bearer 令牌；`/members` 与任务接口
 字段保持不变。邀请接受页额外使用 `410 invitation_expired`（已过期）、`409 invitation_not_pending`
 （已接受/已撤销）与 `404 invitation_not_found`（token 不存在）。错误响应统一带
 `Cache-Control: no-store`。
+
+外部系统可以用同一组接口完成审批闭环：
+
+```bash
+# 1. 查看哪些任务在等待人工接管，以及每项可用的 decision
+curl -s -H "Authorization: Bearer $PLATOON_API_TOKEN" \
+  http://127.0.0.1:8080/approvals
+
+# 2. 直接交付人工结果；也可以 continue（payload 为给执行方的指示）或 cancel
+curl -s -X POST -H "Authorization: Bearer $PLATOON_API_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"decision": "deliver", "payload": {"artifact": "human.py"}}' \
+  http://127.0.0.1:8080/approvals/t2/takeover
+```
+
+`decision` 非法、`continue` / `deliver` 缺少 payload 或 payload 类型不对时返回
+`400 invalid_request`；任务不在 `awaiting_human` 返回 `400 invalid_state`；未知任务返回
+`404 unknown_task`。
+
 服务默认只监听 `127.0.0.1`；要暴露到网络时请显式设置 `--host` 并配置令牌。
 
 ### 8.3 共享知识（已实现）
@@ -1009,7 +1031,7 @@ python tools/check_trace.py      # 确认你引用的功能点 ID 真实存在
 ## 10. 当前能力边界
 
 下表是当前代码的真实状态（1.2.0 正式发布）。完整测试全绿：
-**598 passed / 4 skipped**（不设置 `PLATOON_PENDING` 也全绿，没有 xfailed；跳过项为 Windows 专用脚本用例与 API 已存在的自检）。
+**600 passed / 4 skipped**（不设置 `PLATOON_PENDING` 也全绿，没有 xfailed；跳过项为 Windows 专用脚本用例与 API 已存在的自检）。
 
 ### 已实现
 
@@ -1115,7 +1137,7 @@ A：捕获 `PlatoonError`，读 `.location`（字段路径）和 `.reason`（原
 A：角色的 `budget` 字段是上限。agent 回合里的 `spend` 动作扣费；`used >= limit` 即判定耗尽，该 agent 名下 `accepted` / `running` 的任务会以 `budget_exhausted` 失败并通知发起方，之后不再为它取回合。用 `org.budget("dev")` 查单个 agent、`org.budget()` 查全组织；需要剩余、模型调用次数/成本、显式 spend 与利用率时用 `org.usage("dev")`，CLI 对应 `usage dev`，HTTP 对应 `GET /usage?agent=dev`。
 
 **Q：外部系统怎么通过 HTTP 触发任务？**
-A：运行 `platoon serve org.yaml --script turns.yaml --port 8080`，然后 `POST /tasks`（或 `/webhook`）提交 `{"goal", "acceptance", "to"}`，用 `GET /tasks/<id>` 跟踪状态，`GET /usage` 查询用量。生产环境请设置 `--token` 或 `PLATOON_API_TOKEN`；服务默认只监听 `127.0.0.1`。详见 8.2。
+A：运行 `platoon serve org.yaml --script turns.yaml --port 8080`，然后 `POST /tasks`（或 `/webhook`）提交 `{"goal", "acceptance", "to"}`，用 `GET /tasks/<id>` 跟踪状态，`GET /usage` 查询用量；需要人工接管时用 `GET /approvals` 查询、`POST /approvals/<id>/takeover` 执行。生产环境请设置 `--token` 或 `PLATOON_API_TOKEN`；服务默认只监听 `127.0.0.1`。详见 8.2。
 
 **Q：`org.supervisor()` 返回什么？**
 A：返回 `{state, reason, task, events}`。有任务打回超限时 `state` 为 `awaiting_human`，`task` 指出任务，`reason` 说明原因；`events` 记录 `agent_lost`、`agent_suspended`、`task_degraded`、`agent_crashed`、`agent_restarted`、`scheduler_panic` 等监督事件（崩溃/panic 事件带 `reason`）。`org.violations(agent)` 返回该 agent 的累计违规次数。

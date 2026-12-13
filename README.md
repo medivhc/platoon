@@ -7,7 +7,7 @@
 > 以及请求限流、崩溃自动恢复、滚动升级与回滚工具；多成员组织提供 owner/admin/member 权限矩阵、
 > token 邀请与浏览器接受页、成员分页筛选、移除/角色变更与可查询审计日志。
 
-> 仓库按 spec-driven TDD 推进，当前 `598 passed, 4 skipped`，MVP 功能点覆盖 `50/50`。
+> 仓库按 spec-driven TDD 推进，当前 `600 passed, 4 skipped`，MVP 功能点覆盖 `50/50`。
 
 **第一次使用按这个顺序走：**
 
@@ -437,6 +437,7 @@ python scripts/rolling_upgrade.py status --root /srv/platoon --json  # 升级/�
 - [P56 发布运维补齐](docs/acceptance/p56-release-ops.md)：升级/回滚边界回归、sdist 完整性与版本一致性校验脚本、近三次迭代 CHANGELOG 核对
 - [P57 审批 UX 与 API 错误语义](docs/acceptance/p57-approval-api-rc.md)：审批下一步动作、统一错误信封与 v1.2.0 发布候选回归
 - [P58 统一 e2e 验收套件](docs/acceptance/p58-e2e-suite.md)：把用户旅程、源码 smoke、成员流与发布端到端验收编排为 `make e2e` 一键运行
+- [P60 发布后审批闭环](docs/acceptance/p60-post-release.md)：v1.2.0 发布物与版本号复核、HTTP 审批查询/接管与超时提示补齐
 - [性能基准](docs/benchmarks.md)：启动/任务延迟、spec / 决策 / pipeline 分层基准与回归观察
 - [发布工程](docs/RELEASE.md)：版本校验、构建、一键安装、安装后 smoke 与一键验收
 - [P14 P3 阶段二错误恢复补强](docs/acceptance/p14-p3-loop.md)：录制版本/必需字段校验、错误注入与修复后回放证据

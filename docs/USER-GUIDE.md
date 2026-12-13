@@ -501,7 +501,8 @@ admin 可以邀请/移除非 owner、撤销邀请，但不能修改角色或邀�
 
 #### 邀请接受页（HTTP）
 
-`invite` 返回的 `accept_path` 可以直接拼到运行中的 HTTP 服务地址上，用浏览器完成“查看邀请 → 接受”：
+`invite` 返回的 `accept_path` 可以直接拼到运行中的 HTTP 服务地址上，用浏览器完成“查看邀请 → 接受”。
+`serve` 是前台阻塞进程；下面的浏览器/curl 步骤请在另一个终端执行，或把服务放到后台：
 
 ```bash
 $ platoon serve org.yaml --record-dir recordings --port 8080

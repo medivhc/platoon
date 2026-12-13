@@ -72,6 +72,11 @@
 
 ### 改进
 
+- 产品上手路径验收（P47）：按“安装 → 首次运行 → 核心场景 → 故障排查”实际走查 demo、
+  tutorial、交互 shell、成员筛选、邀请接受页四种状态与角色审计；README 补充版本化 Python
+  不在 PATH 时的绝对路径安装方式，并把成员章节拆成“原终端邀请 → 另开终端 serve → 回原终端
+  审计”，避免新用户误以为 `serve` 卡死；用户指南同步说明接受页需要另开终端。已知边界与
+  后续建议见 [`docs/acceptance/p47-parallel-docs.md`](docs/acceptance/p47-parallel-docs.md)。
 - 文档一致性巡检（P43）：恢复 README 被合并丢失的“2. 首次运行”章节，删除重复的手动安装引导，
   把 README / 用户指南的测试计数同步为实际的 `496 passed, 4 skipped`；新增
   `tools/check_docs.py`，检查用户旅程章节顺序、14 个子命令在命令速查表中的覆盖、两份文档的

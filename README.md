@@ -42,6 +42,12 @@ platoon --version
 PLATOON_PYTHON=python3.12 ./install.sh
 ```
 
+如果 `python3.12` 等版本化命令不在 `PATH`（例如解释器由 uv 管理），可以直接传绝对路径：
+
+```bash
+./install.sh --python /path/to/python3.12
+```
+
 `install.sh` 创建 venv 时跳过 `ensurepip`，优先用 `uv pip`、回退 `get-pip.py` 引导 pip；全新安装
 需要网络或 uv 缓存，完全离线时用 `--reuse` 复用已安装环境。
 
@@ -243,11 +249,22 @@ platoon members examples/demo/team-org.yaml --record-dir recordings --json
 platoon members examples/demo/team-org.yaml --role admin --limit 20 --offset 0 --json
 platoon permissions examples/demo/team-org.yaml --json
 
-# 邀请 → 接受页 → 改角色 → 审计
+# 邀请：记下输出里的 accept_path
 platoon invite examples/demo/team-org.yaml dave --role member --as alice \
   --record-dir recordings --json
+```
+
+`serve` 是前台阻塞进程。另开一个终端保持服务运行：
+
+```bash
 platoon serve examples/demo/team-org.yaml --record-dir recordings --port 8080
-# 打开返回的 accept_path：http://127.0.0.1:8080/invitations/inv_xxx
+# 浏览器打开 invite 返回的 accept_path：
+# http://127.0.0.1:8080/invitations/inv_xxx
+```
+
+接受完成后回到原终端改角色并审计：
+
+```bash
 platoon role examples/demo/team-org.yaml dave admin --as alice \
   --record-dir recordings --json
 platoon audit examples/demo/team-org.yaml --as alice --action member.role --json

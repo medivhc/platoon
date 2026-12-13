@@ -225,14 +225,38 @@ class Org:
         return int(self._snapshot["violations"].get(agent, 0))
 
     def approvals(self) -> list[dict[str, Any]]:
-        """返回所有等待人工接管的任务，按任务创建顺序排列。"""
-        waiting = [
-            copy.deepcopy(task)
-            for task in self._snapshot["tasks"].values()
-            if task.get("state") == "awaiting_human"
-        ]
+        """返回所有等待人工接管的任务，按任务创建顺序排列。
+
+        每项在任务快照之外附带 ``reason``，概括进入审批的原因（连续打回次数
+        与最近一次打回原因），便于 ``approvals`` 命令直接判断阻塞点。
+        """
+        waiting: list[dict[str, Any]] = []
+        for task in self._snapshot["tasks"].values():
+            if task.get("state") != "awaiting_human":
+                continue
+            item = copy.deepcopy(task)
+            item["reason"] = self._approval_reason_locked(str(item.get("id", "")), item)
+            waiting.append(item)
         waiting.sort(key=lambda task: _task_order(str(task.get("id", ""))))
         return waiting
+
+    def _approval_reason_locked(self, task_id: str, task: dict[str, Any]) -> str:
+        """构造审批原因摘要；不改变任务快照本身。"""
+        try:
+            stored = self.tasks.get(task_id)
+        except PlatoonError:
+            stored = None
+        reasons = list(getattr(stored, "rejection_reasons", []) or [])
+        rejections = int(task.get("rejections", len(reasons)) or 0)
+        if reasons:
+            return (
+                f"连续打回 {rejections} 次（上限 {self.supervisor_impl.max_rejections}），"
+                f"最近一次：{reasons[-1]}"
+            )
+        failure = task.get("failure_reason")
+        if failure:
+            return str(failure)
+        return "等待人工接管"
 
     # ---- 频道、知识、预算 ----------------------------------------------
     def publish(self, channel: str, body: Any, *, actor: str | None = None) -> None:

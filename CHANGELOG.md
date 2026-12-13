@@ -5,6 +5,13 @@
 
 ## [Unreleased]
 
+### 改进
+
+- 审批列表原因摘要（P51）：`Org.approvals()` 与交互式 `approvals` 的每一项现在带
+  `reason`，直接给出连续打回次数、上限与最近一次打回原因，不必再逐条执行
+  `task <id>` 或 `supervisor` 才能判断审批阻塞点。见
+  [`docs/acceptance/p51-approvals-reason.md`](docs/acceptance/p51-approvals-reason.md)。
+
 ## [1.1.0] - 2026-12-13
 
 对外发布说明见 [v1.1.0 release notes](docs/release-notes/v1.1.0.md)。

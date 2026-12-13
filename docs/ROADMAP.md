@@ -126,3 +126,15 @@ CLI、HTTP、持久化与文档之间的缝隙。
   `scripts/verify_release.py` 干净 venv 安装与 `run → replay` 通过。
 - 全量测试：`528 passed, 4 skipped`。
 - 验收记录：[`docs/acceptance/p50-release-finalize.md`](acceptance/p50-release-finalize.md)。
+
+## P51 · 审批列表原因摘要（`p51-approvals-reason`）
+
+**目标**：让 `Org.approvals()` 与交互式 `approvals` 直接说明任务为什么等待人工接管，
+减少“先查 `task <id>` / `supervisor` 才知道原因”的往返。
+
+### 执行结果（2026-12-13）
+
+- `approvals()` 每项新增 `reason`：连续打回次数、打回上限与最近一次打回原因；
+  没有打回记录时回退到失败原因或“等待人工接管”。
+- 更新 FEATURES / 场景 / 用户指南，并补 e2e 与 CLI 断言。
+- 验收记录：[`docs/acceptance/p51-approvals-reason.md`](acceptance/p51-approvals-reason.md)。

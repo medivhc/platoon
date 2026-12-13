@@ -215,11 +215,19 @@ def test_approvals_command_emits_waiting_tasks(capsys: pytest.CaptureFixture[str
 
     class _StubOrg:
         def approvals(self) -> list[dict[str, Any]]:
-            return [{"id": "t2", "state": "awaiting_human", "rejections": 3}]
+            return [
+                {
+                    "id": "t2",
+                    "state": "awaiting_human",
+                    "rejections": 3,
+                    "reason": "连续打回 3 次（上限 2），最近一次：还是不行",
+                }
+            ]
 
     assert cli._dispatch(_StubOrg(), "approvals", as_json=True) is True  # type: ignore[arg-type]
     emitted = json.loads(capsys.readouterr().out)
-    assert emitted == [{"id": "t2", "state": "awaiting_human", "rejections": 3}]
+    assert emitted[0]["reason"].startswith("连续打回 3 次")
+    assert emitted[0]["id"] == "t2"
 
 
 @pytest.mark.feature("F-CLI-002")

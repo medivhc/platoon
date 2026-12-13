@@ -5,8 +5,9 @@
 的 owner，保持旧组织声明与既有 API 的行为不变。
 
 权限矩阵是稳定契约：owner / admin / member 各有明确的动作集合，越权操作会
-抛出 ``permission_denied``，并写入审计日志。审计日志只追加，保存到
-``record_dir/members.json``，支持按动作、成员、目标、结果与时间查询。
+抛出 ``permission_denied``，并写入审计日志。成员与邀请保存到
+``record_dir/members.json`` 快照；审计日志只追加，保存到
+``record_dir/members.audit.jsonl``，支持按动作、成员、目标、结果与时间查询。
 """
 
 from __future__ import annotations
@@ -253,11 +254,12 @@ class Invitation:
 
 
 class MemberRegistry:
-    """成员、邀请与审计的唯一状态；可选保存到 ``record_dir/members.json``。
+    """成员、邀请与审计的唯一状态；可选保存到 ``record_dir``。
 
-    所有公开变更都在文件锁内完成“重新读取 → 修改 → 原子写入”，因此独立的
-    ``platoon members`` / ``platoon invite`` / ``platoon audit`` 命令与运行中的
-    组织可以共享同一份成员状态。
+    成员与邀请写入 ``members.json`` 快照；审计写入只追加的
+    ``members.audit.jsonl``。所有公开变更都在文件锁内完成“重新读取 → 修改 →
+    原子写入/追加”，因此独立的 ``platoon members`` / ``platoon invite`` /
+    ``platoon audit`` 命令与运行中的组织可以共享同一份成员状态。
     """
 
     def __init__(
@@ -270,16 +272,28 @@ class MemberRegistry:
     ) -> None:
         self._lock = threading.RLock()
         self._store = Path(store) if store is not None else None
+        self._audit_path = (
+            self._store.with_name(f"{self._store.stem}.audit.jsonl") if self._store is not None else None
+        )
         self._default_owner = default_owner
         self._now = now or _utcnow
         self._members = self._seed_members(seed or {}, default_owner)
         self._invitations: list[Invitation] = []
         self._audit: list[dict[str, Any]] = []
         self._next_seq = 1
+        self._audit_offset = 0
+        self._audit_fingerprint: tuple[int, int, int] | None = None
+        self._audit_written_seq = 0
+        self._audit_loaded = False
+        self._state_dirty = False
         self._fingerprint = self._current_fingerprint()
-        if self._store is not None and self._store.exists():
+        if self._store is not None:
             with self._file_lock():
-                self._load_store_locked()
+                if self._store.exists():
+                    self._load_store_locked()
+                    self._load_audit_locked(initial=True)
+                else:
+                    self._audit_loaded = True
 
     # ---- 查询 ----------------------------------------------------------
     @property
@@ -488,6 +502,7 @@ class MemberRegistry:
                 expires_at=expires_at,
             )
             self._invitations.append(invitation)
+            self._state_dirty = True
             self._append_audit(
                 actor_name,
                 ACTION_INVITE_MEMBER,
@@ -524,6 +539,7 @@ class MemberRegistry:
                 )
             if self._is_expired_locked(invitation):
                 invitation.status = "expired"
+                self._state_dirty = True
                 self._append_audit(
                     invitation.name,
                     "member.accept",
@@ -563,6 +579,7 @@ class MemberRegistry:
             self._members[member.name] = member
             invitation.status = "accepted"
             invitation.accepted_at = member.joined_at
+            self._state_dirty = True
             self._append_audit(
                 member.name,
                 "member.accept",
@@ -588,6 +605,7 @@ class MemberRegistry:
                 )
             invitation.status = "revoked"
             invitation.revoked_by = actor_name
+            self._state_dirty = True
             self._append_audit(
                 actor_name,
                 ACTION_REVOKE_INVITATION,
@@ -623,6 +641,7 @@ class MemberRegistry:
                     "组织至少需要保留一个 owner",
                 )
             del self._members[name]
+            self._state_dirty = True
             self._append_audit(
                 actor_name,
                 ACTION_REMOVE_MEMBER,
@@ -649,6 +668,7 @@ class MemberRegistry:
                 )
             previous = target.role
             target.role = role
+            self._state_dirty = True
             self._append_audit(
                 actor_name,
                 ACTION_SET_MEMBER_ROLE,
@@ -837,30 +857,38 @@ class MemberRegistry:
                 if fcntl is not None:
                     fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
 
-    def _current_fingerprint(self) -> tuple[int, int, int] | None:
-        if self._store is None:
-            return None
+    @staticmethod
+    def _fingerprint_for(path: Path) -> tuple[int, int, int] | None:
         try:
-            stat = self._store.stat()
+            stat = path.stat()
         except OSError:
             return None
         return (stat.st_mtime_ns, stat.st_size, stat.st_ino)
 
+    def _current_fingerprint(self) -> tuple[int, int, int] | None:
+        if self._store is None:
+            return None
+        return self._fingerprint_for(self._store)
+
     def _refresh_locked(self) -> None:
         fingerprint = self._current_fingerprint()
-        if fingerprint is None or fingerprint == self._fingerprint:
-            return
-        self._load_store_locked()
+        if fingerprint is not None and fingerprint != self._fingerprint:
+            self._load_store_locked()
+        self._refresh_audit_locked()
 
     def _save_locked(self) -> None:
         if self._store is None:
+            return
+        self._flush_audit_locked()
+        if not self._state_dirty and self._store.exists():
+            # 纯审计动作只追加 sidecar，不再重写成员/邀请快照。
             return
         self._store.parent.mkdir(parents=True, exist_ok=True)
         payload = {
             "version": _STORE_VERSION,
             "members": {name: member.to_dict() for name, member in self._members.items()},
             "invitations": [invitation.to_dict() for invitation in self._invitations],
-            "audit": self._audit,
+            "audit": [],
         }
         tmp = self._store.with_name(f".{self._store.name}.{os.getpid()}.tmp")
         tmp.write_text(
@@ -868,6 +896,7 @@ class MemberRegistry:
             encoding="utf-8",
         )
         tmp.replace(self._store)
+        self._state_dirty = False
         self._fingerprint = self._current_fingerprint()
 
     def _load_store_locked(self) -> None:
@@ -931,9 +960,157 @@ class MemberRegistry:
 
         self._members = members
         self._invitations = invitations
-        self._audit = audit
-        self._next_seq = previous_seq + 1
+        self._state_dirty = False
+        if not self._audit_loaded:
+            # 兼容旧格式：审计曾与成员状态一起写在 members.json。新格式渲染时
+            # 会写空数组，真实审计在追加式 sidecar 中。
+            self._audit = audit
+            self._next_seq = previous_seq + 1
         self._fingerprint = self._current_fingerprint()
+
+    def _load_audit_locked(self, *, initial: bool = False) -> None:
+        if self._audit_path is None:
+            self._audit_loaded = True
+            return
+        fingerprint = self._fingerprint_for(self._audit_path)
+        if fingerprint is None:
+            if self._audit_fingerprint is not None:
+                self._audit_offset = 0
+                self._audit_fingerprint = None
+                self._audit_written_seq = 0
+            self._audit_loaded = True
+            return
+        if initial and fingerprint[1] == 0:
+            # 旧快照可能带着审计条目。空 sidecar 先让位给旧数据，随后一次性
+            # 迁移到追加式日志。
+            self._audit_offset = 0
+            self._audit_fingerprint = fingerprint
+            self._audit_written_seq = 0
+            self._audit_loaded = True
+            self._flush_audit_locked()
+            return
+
+        previous_fingerprint = self._audit_fingerprint
+        replaced = previous_fingerprint is None or (
+            fingerprint[2] != previous_fingerprint[2] or fingerprint[1] < self._audit_offset
+        )
+        if initial or replaced:
+            entries, offset = self._read_audit_file_locked(0, previous_seq=0)
+            merged = {entry["seq"]: entry for entry in self._audit}
+            merged.update({entry["seq"]: entry for entry in entries})
+            self._audit = [merged[seq] for seq in sorted(merged)]
+            self._audit_written_seq = entries[-1]["seq"] if entries else 0
+            self._next_seq = max(merged) + 1 if merged else 1
+            self._audit_offset = offset
+            self._audit_fingerprint = fingerprint
+            file_seqs = {entry["seq"] for entry in entries}
+            if any(seq not in file_seqs for seq in merged):
+                # 旧快照、sidecar 重建或轮转后条目可能交错；按 seq 重排一次。
+                self._rewrite_audit_locked()
+            else:
+                self._flush_audit_locked()
+        else:
+            entries, offset = self._read_audit_file_locked(
+                self._audit_offset,
+                previous_seq=self._audit_written_seq,
+            )
+            if entries:
+                merged = {entry["seq"]: entry for entry in self._audit}
+                merged.update({entry["seq"]: entry for entry in entries})
+                self._audit = [merged[seq] for seq in sorted(merged)]
+                self._audit_written_seq = max(self._audit_written_seq, entries[-1]["seq"])
+                self._next_seq = max(merged) + 1
+            self._audit_offset = offset
+            self._audit_fingerprint = fingerprint
+        self._audit_loaded = True
+
+    def _refresh_audit_locked(self) -> None:
+        self._load_audit_locked()
+
+    def _flush_audit_locked(self) -> None:
+        if self._audit_path is None:
+            return
+        pending = sorted(
+            (entry for entry in self._audit if entry["seq"] > self._audit_written_seq),
+            key=lambda entry: entry["seq"],
+        )
+        if not pending:
+            return
+        self._audit_path.parent.mkdir(parents=True, exist_ok=True)
+        with self._audit_path.open("a+b") as handle:
+            handle.seek(0, os.SEEK_END)
+            if handle.tell() > self._audit_offset:
+                # 崩溃可能留下半行；只回退到最后一个完整条目，避免污染后续 JSONL。
+                handle.truncate(self._audit_offset)
+            for entry in pending:
+                line = json.dumps(entry, ensure_ascii=False, default=str, sort_keys=True)
+                handle.write(line.encode("utf-8") + b"\n")
+            handle.flush()
+            stat = os.fstat(handle.fileno())
+        self._audit_offset = stat.st_size
+        self._audit_fingerprint = (stat.st_mtime_ns, stat.st_size, stat.st_ino)
+        self._audit_written_seq = pending[-1]["seq"]
+
+    def _rewrite_audit_locked(self) -> None:
+        if self._audit_path is None:
+            return
+        self._audit_path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = self._audit_path.with_name(f".{self._audit_path.name}.{os.getpid()}.tmp")
+        try:
+            with tmp.open("w", encoding="utf-8") as handle:
+                for entry in self._audit:
+                    line = json.dumps(entry, ensure_ascii=False, default=str, sort_keys=True)
+                    handle.write(line + "\n")
+            tmp.replace(self._audit_path)
+        finally:
+            if tmp.exists():
+                tmp.unlink()
+        stat = self._audit_path.stat()
+        self._audit_offset = stat.st_size
+        self._audit_fingerprint = (stat.st_mtime_ns, stat.st_size, stat.st_ino)
+        self._audit_written_seq = self._audit[-1]["seq"] if self._audit else 0
+
+    def _read_audit_file_locked(
+        self,
+        start: int,
+        *,
+        previous_seq: int,
+    ) -> tuple[list[dict[str, Any]], int]:
+        if self._audit_path is None:
+            return [], start
+        try:
+            with self._audit_path.open("rb") as handle:
+                handle.seek(start)
+                data = handle.read()
+        except OSError as exc:
+            raise self._invalid_audit(f"无法读取审计日志：{exc}") from exc
+        entries: list[dict[str, Any]] = []
+        consumed = 0
+        for raw_line in data.split(b"\n")[:-1]:
+            consumed += len(raw_line) + 1
+            if not raw_line.strip():
+                continue
+            try:
+                payload = json.loads(raw_line.decode("utf-8"))
+            except (UnicodeDecodeError, ValueError) as exc:
+                raise self._invalid_audit(f"审计日志条目不是合法 JSON：{exc}") from exc
+            entry = self._validate_audit_entry(payload, previous_seq)
+            entries.append(entry)
+            previous_seq = entry["seq"]
+        return entries, start + consumed
+
+    def _validate_audit_entry(self, raw: Any, previous_seq: int) -> dict[str, Any]:
+        if not isinstance(raw, dict):
+            raise self._invalid_audit("审计条目必须是对象")
+        seq = raw.get("seq")
+        if isinstance(seq, bool) or not isinstance(seq, int) or seq <= previous_seq:
+            raise self._invalid_audit("审计条目的 seq 必须是递增整数")
+        for field_name in ("at", "actor", "action", "outcome"):
+            if not isinstance(raw.get(field_name), str):
+                raise self._invalid_audit(f"审计条目缺少字符串字段 {field_name}")
+        if raw["outcome"] not in _AUDIT_OUTCOMES:
+            raise self._invalid_audit(f"审计结果非法：{raw['outcome']!r}")
+        return copy.deepcopy(raw)
 
     def _invalid_store(self, reason: str) -> PlatoonError:
         location = str(self._store) if self._store is not None else None
@@ -941,4 +1118,12 @@ class MemberRegistry:
             ERR_INVALID_MEMBERSHIP,
             location=location,
             reason=f"成员状态非法：{reason}",
+        )
+
+    def _invalid_audit(self, reason: str) -> PlatoonError:
+        location = str(self._audit_path) if self._audit_path is not None else None
+        return PlatoonError(
+            ERR_INVALID_MEMBERSHIP,
+            location=location,
+            reason=f"审计日志非法：{reason}",
         )

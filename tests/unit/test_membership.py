@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import copy
 import json
+import threading
 from pathlib import Path
 
 import pytest
@@ -213,6 +214,164 @@ def test_membership_state_persists_and_reloads(tmp_path: Path) -> None:
     second.invite("erin", actor="alice")
     assert "erin" not in second.members()
     assert "erin" in {item["name"] for item in first.list_invitations(actor="alice")}
+
+
+def test_audit_is_appended_to_sidecar_log_without_growing_snapshot(tmp_path: Path) -> None:
+    store = tmp_path / "members.json"
+    registry = _registry(store=store)
+    for index in range(20):
+        registry.record("bob", "task.submit", f"t{index}")
+    snapshot_size = store.stat().st_size
+
+    for index in range(20, 200):
+        registry.record("bob", "task.submit", f"t{index}")
+
+    audit_path = tmp_path / "members.audit.jsonl"
+    assert audit_path.exists()
+    entries = [json.loads(line) for line in audit_path.read_text(encoding="utf-8").splitlines() if line]
+    assert len(entries) == 200
+    assert [entry["seq"] for entry in entries] == list(range(1, 201))
+    assert store.stat().st_size == snapshot_size
+    assert json.loads(store.read_text(encoding="utf-8"))["audit"] == []
+
+
+def test_audit_sidecar_is_visible_across_registries(tmp_path: Path) -> None:
+    store = tmp_path / "members.json"
+    first = _registry(store=store)
+    second = _registry(store=store)
+
+    first.record("bob", "task.submit", "t1")
+    assert [entry["target"] for entry in second.audit_log(actor="alice", action="task.submit")] == ["t1"]
+
+    second.record("bob", "task.submit", "t2")
+    entries = first.audit_log(actor="alice", action="task.submit")
+    assert [entry["target"] for entry in entries] == ["t1", "t2"]
+    assert [entry["seq"] for entry in entries] == [1, 2]
+
+
+def test_concurrent_audit_appends_keep_sequence(tmp_path: Path) -> None:
+    store = tmp_path / "members.json"
+    registries = [_registry(store=store) for _ in range(4)]
+    errors: list[BaseException] = []
+
+    def worker(registry: MemberRegistry, prefix: str) -> None:
+        try:
+            for index in range(25):
+                registry.record("bob", "task.submit", f"{prefix}-{index}")
+        except BaseException as exc:  # pragma: no cover - 只在并发缺陷时触发
+            errors.append(exc)
+
+    threads = [
+        threading.Thread(target=worker, args=(registry, f"w{index}"))
+        for index, registry in enumerate(registries)
+    ]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+
+    assert errors == []
+    audit_path = tmp_path / "members.audit.jsonl"
+    entries = [json.loads(line) for line in audit_path.read_text(encoding="utf-8").splitlines() if line]
+    assert [entry["seq"] for entry in entries] == list(range(1, 101))
+    assert len({entry["target"] for entry in entries}) == 100
+
+
+def test_legacy_audit_snapshot_is_migrated_to_sidecar(tmp_path: Path) -> None:
+    store = tmp_path / "members.json"
+    members = {
+        name: {"name": name, "role": raw["role"], "display_name": raw.get("display_name")}
+        for name, raw in SEED.items()
+    }
+    store.write_text(
+        json.dumps(
+            {
+                "version": 1,
+                "members": members,
+                "invitations": [],
+                "audit": [
+                    {
+                        "seq": 1,
+                        "at": "2026-01-01T00:00:00+00:00",
+                        "actor": "alice",
+                        "action": "org.launch",
+                        "target": "legacy",
+                        "outcome": "ok",
+                    }
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    registry = _registry(store=store)
+    assert [entry["seq"] for entry in registry.audit_log(actor="alice")] == [1]
+    registry.record("bob", "task.submit", "t2")
+
+    audit_path = tmp_path / "members.audit.jsonl"
+    entries = [json.loads(line) for line in audit_path.read_text(encoding="utf-8").splitlines() if line]
+    assert [entry["seq"] for entry in entries] == [1, 2]
+    assert [entry["target"] for entry in entries] == ["legacy", "t2"]
+
+
+def test_legacy_audit_merges_with_existing_sidecar(tmp_path: Path) -> None:
+    store = tmp_path / "members.json"
+    members = {
+        name: {"name": name, "role": raw["role"], "display_name": raw.get("display_name")}
+        for name, raw in SEED.items()
+    }
+    store.write_text(
+        json.dumps(
+            {
+                "version": 1,
+                "members": members,
+                "invitations": [],
+                "audit": [
+                    {
+                        "seq": 1,
+                        "at": "2026-01-01T00:00:00+00:00",
+                        "actor": "alice",
+                        "action": "org.launch",
+                        "target": "legacy",
+                        "outcome": "ok",
+                    }
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+    audit_path = tmp_path / "members.audit.jsonl"
+    audit_path.write_text(
+        json.dumps(
+            {
+                "seq": 2,
+                "at": "2026-01-01T00:00:01+00:00",
+                "actor": "bob",
+                "action": "task.submit",
+                "target": "sidecar",
+                "outcome": "ok",
+            }
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+
+    registry = _registry(store=store)
+    assert [entry["seq"] for entry in registry.audit_log(actor="alice")] == [1, 2]
+    registry.record("bob", "task.submit", "t3")
+    entries = [json.loads(line) for line in audit_path.read_text(encoding="utf-8").splitlines() if line]
+    assert [entry["seq"] for entry in entries] == [1, 2, 3]
+
+
+def test_corrupt_audit_sidecar_is_rejected(tmp_path: Path) -> None:
+    store = tmp_path / "members.json"
+    first = _registry(store=store)
+    first.record("bob", "task.submit", "t1")
+    (tmp_path / "members.audit.jsonl").write_text("{not-json}\n", encoding="utf-8")
+
+    with pytest.raises(PlatoonError) as caught:
+        _registry(store=store)
+    assert caught.value.code == ERR_INVALID_MEMBERSHIP
 
 
 def test_invalid_store_is_rejected(tmp_path: Path) -> None:

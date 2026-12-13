@@ -43,15 +43,17 @@
 - 多成员组织（W-81）：组织声明新增可选 `members`，支持 owner / admin / member 权限矩阵、
   `inv_...` token 邀请与撤销、成员移除、角色变更与最后 owner 保护；任务、取消、接管与发布
   可指定成员身份，审计日志按动作/成员/目标/结果/时间/数量查询并持久化到
-  `record_dir/members.json`。新增 `platoon members` / `invitations` / `invite` / `accept` /
+  `record_dir`。新增 `platoon members` / `invitations` / `invite` / `accept` /
   `revoke` / `remove` / `role` / `audit` / `permissions` 命令与 shell 成员命令。
   见 [`docs/acceptance/w81-org-roles.md`](docs/acceptance/w81-org-roles.md)。
 
 ### 改进
 
-- README 用户旅程重排（P38）：按“安装 → 首次运行 → 核心场景 → 故障排查 → CLI 命令速查”
-  组织入口，补齐每个子命令的可复制示例与 `--help` 示例；新增 `examples/demo/team-org.yaml`
-  作为成员/邀请/审计示例组织，并让 `members` / `invite` / `audit` 等子命令的帮助示例可直接运行。
+- 审计持久化性能（P39）：成员/邀请继续写 `members.json` 快照，审计改为追加式
+  `record_dir/members.audit.jsonl`；纯审计动作不再重写整份成员状态，并在同一文件锁下
+  跨进程读取新条目。500 条顺序任务吞吐从约 390 tasks/s 回到约 3688 tasks/s，
+  `task-direct` 中位从 0.336ms 降到 0.205ms。见
+  [`docs/acceptance/p39-audit-perf.md`](docs/acceptance/p39-audit-perf.md)。
 - CLI 错误旅程加固（P36）：`--wait` / `--ttl` / `--limit` / `--port` 在参数层校验有限性与范围，
   非法值统一退出码 2；`serve` 端口越界不再输出 traceback，端口占用/主机解析失败给出可操作提示，
   绑定失败时先停止已启动的组织；脚本 YAML 语法错误压缩为带行/列的一行提示，文件、目录与

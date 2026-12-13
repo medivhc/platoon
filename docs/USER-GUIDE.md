@@ -79,8 +79,8 @@ python tools/check_trace.py              # 可追溯性：每个 [MVP] 功能点
 在当前分支上的预期结果（与本指南编写时一致）：
 
 ```text
-429 passed, 4 skipped                   # 不设置 PLATOON_PENDING
-429 passed, 4 skipped                   # PLATOON_PENDING=xfail
+420 passed, 4 skipped                   # 不设置 PLATOON_PENDING
+420 passed, 4 skipped                   # PLATOON_PENDING=xfail
 功能点 83 个，其中 MVP 49 个；已有测试覆盖的 MVP：49/49
 ```
 
@@ -423,7 +423,8 @@ $ platoon members org.yaml --record-dir recordings --json
 }
 ```
 
-成员、邀请与审计都持久化在 `<record-dir>/members.json`，下一次命令会重新加载。
+成员与邀请持久化在 `<record-dir>/members.json` 快照，审计追加到
+`<record-dir>/members.audit.jsonl`；下一次命令会重新加载。
 
 #### 邀请 → 接受 → 改角色 → 移除
 
@@ -582,7 +583,7 @@ invalid_org_spec: 无法读取组织声明：[Errno 2] No such file or directory
 | `invitation_exists` | 同一成员已有待接受邀请 | 查看 `--status pending`，或先 `revoke` |
 | `invitation_not_pending` | 邀请已接受/撤销/过期 | 需要时重新 `platoon invite` |
 | `invitation_expired` | 超过 `--ttl` | 重新 `platoon invite` 生成新 token |
-| `invalid_membership` | `record_dir/members.json` 损坏或字段非法 | 检查该文件，必要时按组织声明重建 |
+| `invalid_membership` | `record_dir/members.json` 或 `members.audit.jsonl` 损坏/字段非法 | 检查对应文件，必要时按组织声明重建 |
 
 **HTTP 渠道与本地错误**
 
@@ -831,7 +832,7 @@ python tools/check_trace.py      # 确认你引用的功能点 ID 真实存在
 ## 10. 当前能力边界
 
 下表是当前代码的真实状态（1.0.0 发布包 + Unreleased 增量）。完整测试全绿：
-**429 passed / 4 skipped**（不设置 `PLATOON_PENDING` 也全绿，没有 xfailed；跳过项为 Windows 专用脚本用例与 API 已存在的自检）。
+**420 passed / 4 skipped**（不设置 `PLATOON_PENDING` 也全绿，没有 xfailed；跳过项为 Windows 专用脚本用例与 API 已存在的自检）。
 
 ### 已实现
 
@@ -867,7 +868,7 @@ python tools/check_trace.py      # 确认你引用的功能点 ID 真实存在
 - agent 生命周期：`standby` ↔ `active`，暂停 `suspended`，停止后 `exited`
 - 多成员组织：`members` 声明、owner/admin/member 权限矩阵、`inv_...` token 邀请/接受/撤销、
   成员移除与角色变更、最后 owner 保护、按成员记录任务发起者，以及持久化审计日志
-  （`record_dir/members.json`，重启与并发命令安全）
+  （`record_dir/members.json` 快照 + `members.audit.jsonl` 追加日志，重启与并发命令安全）
 - CLI：`platoon validate`、`platoon run`、`platoon replay`、`platoon compare`、`platoon serve`、
   成员命令 `members` / `invitations` / `invite` / `accept` / `revoke` / `remove` / `role` / `audit` /
   `permissions`、交互式 shell、`--submit` / `--wait` / `--export` / `--json`，以及稳定退出码和 `Ctrl-C` 优雅收尾

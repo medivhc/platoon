@@ -148,3 +148,103 @@ def test_F_REL_001_b_failed_health_check_rolls_back_switched_nodes(tmp_path: Pat
     # node-a 已切到 1.0.0，但 node-b 健康检查失败后必须把 node-a 一起回滚。
     assert _current(root, "node-a") == "0.9.0"
     assert _current(root, "node-b") == "0.9.0"
+
+
+@pytest.mark.feature("F-REL-001")
+def test_F_REL_001_c_first_upgrade_has_no_previous_and_rollback_is_refused(tmp_path: Path) -> None:
+    """首次上线没有旧版本：允许切换，但 rollback 必须明确拒绝而不是制造空链接。"""
+    root = tmp_path / "deploy"
+    _release(root, "node-a", "1.0.0")
+
+    upgraded = _run(
+        "upgrade",
+        "--root",
+        str(root),
+        "--version",
+        "1.0.0",
+        "--node",
+        "node-a",
+        "--no-install",
+        "--health-check",
+        HEALTH,
+        "--json",
+    )
+
+    assert upgraded.returncode == 0, upgraded.stderr
+    assert _current(root, "node-a") == "1.0.0"
+    assert not (root / "node-a" / "previous").is_symlink()
+
+    rolled_back = _run("rollback", "--root", str(root), "--health-check", HEALTH, "--json")
+
+    assert rolled_back.returncode == 1
+    assert "没有可回滚的 previous" in rolled_back.stderr
+    assert _current(root, "node-a") == "1.0.0"
+
+
+@pytest.mark.feature("F-REL-001")
+def test_F_REL_001_d_missing_staged_release_rolls_back_earlier_nodes(tmp_path: Path) -> None:
+    """第二个节点缺少暂存目录时，已切换的第一个节点必须回到旧版本。"""
+    root = tmp_path / "deploy"
+    for node in ("node-a", "node-b"):
+        _release(root, node, "0.9.0")
+        _point_current(root, node, "0.9.0")
+    _release(root, "node-a", "1.0.0")
+
+    result = _run(
+        "upgrade",
+        "--root",
+        str(root),
+        "--version",
+        "1.0.0",
+        "--node",
+        "node-a",
+        "--node",
+        "node-b",
+        "--no-install",
+        "--health-check",
+        HEALTH,
+        "--json",
+    )
+
+    assert result.returncode == 1
+    assert "缺少暂存版本目录" in result.stderr
+    for node in ("node-a", "node-b"):
+        assert _current(root, node) == "0.9.0"
+    # node-a 的 1.0.0 被写入 previous，便于人工排查。
+    assert _previous(root, "node-a") == "1.0.0"
+
+
+@pytest.mark.feature("F-REL-001")
+def test_F_REL_001_e_status_reports_a_dangling_current_without_traceback(tmp_path: Path) -> None:
+    """current 指向已删除版本时，status 应降级为 unhealthy 而不是抛 traceback。"""
+    root = tmp_path / "deploy"
+    _release(root, "node-a", "0.9.0")
+    _point_current(root, "node-a", "1.0.0")  # releases/1.0.0 不存在
+
+    result = _run("status", "--root", str(root), "--health-check", HEALTH, "--json")
+
+    assert result.returncode == 1
+    assert "Traceback" not in result.stderr
+    report = json.loads(result.stdout)
+    assert report["ok"] is False
+    node = report["nodes"][0]
+    assert node["healthy"] is False
+    assert "健康检查无法执行" in node["detail"]
+
+
+@pytest.mark.feature("F-REL-001")
+def test_F_REL_001_f_rollback_reports_nodes_without_previous_but_keeps_others(tmp_path: Path) -> None:
+    """部分节点可回滚、部分节点没有 previous 时，成功的节点仍应完成回滚并统一报错。"""
+    root = tmp_path / "deploy"
+    for node in ("node-a", "node-b"):
+        _release(root, node, "0.9.0")
+        _release(root, node, "1.0.0")
+        _point_current(root, node, "1.0.0")
+    os.symlink(Path("releases") / "0.9.0", root / "node-a" / "previous", target_is_directory=True)
+
+    result = _run("rollback", "--root", str(root), "--health-check", HEALTH, "--json")
+
+    assert result.returncode == 1
+    assert "node-b" in result.stderr
+    assert _current(root, "node-a") == "0.9.0"
+    assert _current(root, "node-b") == "1.0.0"

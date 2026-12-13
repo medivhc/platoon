@@ -35,7 +35,7 @@ from typing import Any
 ROOT = Path(__file__).resolve().parents[1]
 
 QUICK_STEPS = ("version", "trace", "lint", "format", "types", "tests")
-STANDARD_STEPS = (*QUICK_STEPS, "build", "wheel")
+STANDARD_STEPS = (*QUICK_STEPS, "build", "artifact", "wheel")
 FULL_STEPS = (*STANDARD_STEPS, "smoke", "install", "e2e")
 PROFILES: dict[str, tuple[str, ...]] = {
     "quick": QUICK_STEPS,
@@ -138,6 +138,19 @@ def _steps() -> dict[str, Step]:
             description="python -m build，生成 sdist 与 wheel",
             command=lambda ctx: [ctx.python, "-m", "build"],
             timeout=600,
+        ),
+        "artifact": Step(
+            id="artifact",
+            title="sdist 校验",
+            description="检查 tarball 完整性、顶层布局与四处版本一致性",
+            command=lambda ctx: [
+                ctx.python,
+                "scripts/verify_artifact.py",
+                "--dist",
+                "dist",
+                "--json",
+            ],
+            timeout=120,
         ),
         "wheel": Step(
             id="wheel",

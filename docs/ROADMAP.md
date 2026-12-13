@@ -3,8 +3,8 @@
 本文件记录面向 GA 的后续工作。每个阶段先在分支写目标清单，实现完成后回填结果与验收证据，
 让“下一阶段做什么、做到什么程度算完成”保持可追溯。
 
-当前基线：`main` 已合并 P52 稳定性扩展，版本定稿为 `1.1.0`，
-P54 基准刷新后全量测试 `542 passed, 4 skipped`。
+当前基线：`main` 已合并 P55 性能基准复跑，版本定稿为 `1.1.0`，
+P56 发布运维补齐后全量测试 `558 passed, 4 skipped`。
 
 ## P46 · GA 打磨（`p46-ga-polish`）
 
@@ -233,3 +233,25 @@ CLI、HTTP、持久化与文档之间的缝隙。
 - 快照热缓存 1000 任务约 0.144ms、`scheduler-call` 约 15.5µs，均未退化。
 - 本轮只改文档，不改 `src/`；共享容器当前负载与历史记录不同，结论以同机交替基线为准。
 - 验收记录：[`docs/acceptance/p55-bench-refresh.md`](acceptance/p55-bench-refresh.md)。
+
+## P56 · 发布运维补齐（`p56-release-ops`）
+
+**目标**：为滚动升级/回滚补边界回归，新增 sdist 发布物校验脚本，并核对近三次迭代的
+CHANGELOG 记录。
+
+### 目标清单
+
+- [x] 在 `tests/release/test_rolling_upgrade.py` 新增 4 条边界用例：首次上线无
+      `previous`、暂存版本缺失、`current` 悬空、多节点部分回滚失败。
+- [x] 新增 `scripts/verify_artifact.py`：tarball 可完整读取、路径安全、单一顶层目录，
+      文件名/`PKG-INFO`/归档内 `pyproject.toml`/`__version__` 四处版本一致，可选 `--sha256`。
+- [x] 新增 `tests/release/test_release_artifact.py` 12 条边界用例。
+- [x] 把 `artifact` 步骤接入 `scripts/rehearse_release.py`（build 之后、wheel 之前）。
+- [x] 核对 P52 / P54 / P55 的 CHANGELOG 条目与验收链接，补入 P56 记录并同步测试计数。
+- [x] 更新 `docs/RELEASE.md` 的产物校验与发布前清单。
+
+### 执行结果（2026-12-13）
+
+- 全量测试：`558 passed, 4 skipped`；`ruff`、`ruff format --check`、`mypy`、trace、
+  文档/CLI 示例/版本检查全绿。
+- 验收记录：[`docs/acceptance/p56-release-ops.md`](acceptance/p56-release-ops.md)。

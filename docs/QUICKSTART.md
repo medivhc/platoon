@@ -139,7 +139,9 @@ platoon replay examples/demo/run.json --task t1
 ./scripts/launch.sh
 ```
 
-默认打开 `examples/demo/org.yaml`。在提示符下可以输入：
+默认打开 `examples/demo/org.yaml`，但不加载回合脚本；这里只查看组织状态，`submit` 的任务会
+停在运行中。想看完整交付闭环，请像下面这样显式传入 `--script examples/demo/turns.yaml`。
+在提示符下可以输入：
 
 ```text
 agents
@@ -272,7 +274,7 @@ platoon run --help
 - [ ] `./scripts/demo.sh` 退出码为 0
 - [ ] 根任务 `t1` 为 `succeeded`，`children` 为 `["t2", "t3"]`
 - [ ] `recordings/demo/run.json` 含 `messages`、`task_events`、`model_calls`、`human_actions`
-- [ ] `platoon replay examples/demo/run.json --task t1` 输出 `verified: true`
+- [ ] `platoon replay recordings/demo/run.json --task t1` 输出 `verified: true`
 - [ ] `./scripts/launch.sh` 能进入交互式 shell 并执行 `agents` / `quit`
 - [ ] 非法声明和损坏录制都返回稳定错误码，不打印 traceback
 - [ ] `./scripts/clean.sh` 能删掉 `recordings/`，但保留 `.venv`

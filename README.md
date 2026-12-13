@@ -7,7 +7,7 @@
 > 以及请求限流、崩溃自动恢复、滚动升级与回滚工具；多成员组织提供 owner/admin/member 权限矩阵、
 > token 邀请与浏览器接受页、成员分页筛选、移除/角色变更与可查询审计日志。
 
-> 仓库按 spec-driven TDD 推进，当前 `701 passed, 4 skipped`，MVP 功能点覆盖 `50/50`。
+> 仓库按 spec-driven TDD 推进，当前 `681 passed, 4 skipped`，MVP 功能点覆盖 `50/50`。
 
 **第一次使用按这个顺序走：**
 
@@ -101,9 +101,12 @@ platoon replay run.json --json
 想自己敲命令、看状态，进入交互式 shell：
 
 ```bash
-./scripts/launch.sh
+./scripts/launch.sh examples/demo/org.yaml --script examples/demo/turns.yaml
 # 或：platoon run examples/demo/org.yaml --script examples/demo/turns.yaml
 ```
+
+> 不带 `--script` 时角色只保持 `wait`；`submit` 的任务会停在运行中。要跟着下面的示例
+> 看到交付完成，请像上面这样加载 `examples/demo/turns.yaml`。
 
 进入 shell 后可以试：
 
@@ -121,7 +124,7 @@ stop                   # 停止组织
 其他单命令：
 
 ```bash
-./scripts/launch.sh                         # 启动示例组织，进入交互式 shell
+./scripts/launch.sh                         # 启动示例组织，进入交互式 shell（不加载回合）
 ./scripts/launch.sh examples/demo/org.yaml --script examples/demo/turns.yaml
 ./scripts/clean.sh                          # 清理录制、构建产物与缓存，保留 .venv
 ```
@@ -465,7 +468,7 @@ python scripts/rolling_upgrade.py status --root /srv/platoon --json  # 升级/�
 - [P64 审批 HTTP 回归与发布后监控](docs/acceptance/p64-monitor-metrics.md)：审批接管错误语义回归、发布后监控指标文档与 3×5 基准刷新
 - [P65 API 全流程产品验收](docs/acceptance/p65-acceptance.md)：Python/HTTP API 全旅程走查，修复录制污染、回放误报、成员任务终态与审批子任务唤醒
 - [P66 CLI+API 全链路验收](docs/acceptance/p66-cli-api-acceptance.md)：成员邀请到审批、回放的 CLI/HTTP 走查，修复人工取消审批子任务后父任务死锁与 `--submit --wait` 误导提示
-- [P67 顶层远程审批命令](docs/acceptance/p67-remote-approval-cli.md)：新增 `platoon approvals` / `platoon takeover`，补齐运行中 `serve` 的 CLI 审批入口与远程错误语义
+- [P64-par-docs 新用户上手与文档一致性](docs/acceptance/p64-par-docs.md)：按 README / QUICKSTART / 教程复走安装、首跑、审批、成员、回放与 HTTP，修正文档与帮助偏差
 - [发布后监控指标](docs/OPS.md)：健康、审批积压、预算、任务失败与性能基线的采集方式、告警线与排查入口
 - [性能基准](docs/benchmarks.md)：启动/任务延迟、spec / 决策 / pipeline 分层基准与回归观察
 - [发布工程](docs/RELEASE.md)：版本校验、构建、一键安装、安装后 smoke 与一键验收

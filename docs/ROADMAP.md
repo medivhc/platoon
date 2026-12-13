@@ -7,7 +7,8 @@
 P61 完成发布后验收与基准刷新，P62 把热路径阈值断言接入默认测试，P63 完成发布清单与
 安装/升级/回滚脚本一致性核验，P64 补齐审批 HTTP 回归与发布后监控指标，P65 完成 API
 全流程产品视角验收，P66 完成 CLI+API 成员到审批、回放的全链路走查并修复审批取消死锁，
-全量测试 `701 passed, 4 skipped`，MVP 功能点覆盖 `50/50`。
+P64-par-docs 完成新用户上手路径与文档一致性复走，
+全量测试 `681 passed, 4 skipped`，MVP 功能点覆盖 `50/50`。
 
 ## P46 · GA 打磨（`p46-ga-polish`）
 
@@ -568,38 +569,33 @@ CHANGELOG 记录。
   的差异已与实际行为对齐。
 - 验收记录：[`docs/acceptance/p66-cli-api-acceptance.md`](acceptance/p66-cli-api-acceptance.md)。
 
-## P67 · 顶层远程审批命令（`p67-takeover`）
+## P64-par-docs · 新用户上手与文档一致性（`p64-par-docs`）
 
-**主题**：P66 验收把“顶层 CLI 没有 `takeover` 命令”记为 P2：审批接管只能进入 `platoon run`
-的交互式 shell，或手工调用 HTTP 接口。本轮把审批操作补成顶层命令，让长期运行的
-`platoon serve` 也能用 CLI 查询和接管。
+**主题**：只按 README、QUICKSTART、教程与用户指南，从全新 venv 安装开始复走首跑、验收闭环、
+成员、审批、回放/对比与 HTTP 渠道；对照命令行帮助、示例输出和文档承诺，修正会误导新用户的
+偏差，并把 shell 退出录制语义补成与 `stop` 一致。
 
 ### 目标清单
 
-- [x] 新增 `platoon approvals [--url URL] [--token TOKEN] [--timeout SECONDS] [--json]`，
-      通过 `GET /approvals` 列出运行中服务的待审批任务。
-- [x] 新增 `platoon takeover <id> <continue|deliver|cancel> [payload]`，通过
-      `POST /approvals/<id>/takeover` 执行接管；`deliver` payload 按 JSON 解析。
-- [x] 服务地址与令牌支持 `--url` / `--token` 及 `PLATOON_API_URL` / `PLATOON_API_TOKEN`；
-      地址只接受 http(s) 根地址，超时必须是正数。
-- [x] 服务端稳定错误码与 `hint` 原样呈现；连接失败为 `cli_error`（退出码 1），
-      契约错误按错误码目录映射。
-- [x] 新增 12 条真实子进程回归，并在 FEATURES.md、CLI 场景、README、用户指南、教程、
-      CHANGELOG 与验收记录中同步。
-- [x] 全量 pytest、ruff、format、mypy、trace、docs、CLI 示例与构建检查全绿。
+- [x] 安装后 smoke、demo、hello 首跑、rework 打回/返工与确定性回放全部复跑。
+- [x] 成员邀请/接受/改角色/审计/分页与人工审批 `continue` / `deliver` 闭环复跑。
+- [x] 回放、对比、取消、错误路径与 HTTP 健康/鉴权/提交/审批/405/404 复跑。
+- [x] 核对 README、QUICKSTART、教程、FAQ、用户指南与 CLI `--help` 的命令、输出和路径。
+- [x] 修复默认 launch 未加载回合、shell `quit` 导出未停止状态、`deliver` JSON 引号说明缺失。
+- [x] 补齐 help 成员分组、`--wait` 默认值与可执行顶层示例。
+- [x] 验收报告写入 [`docs/acceptance/p64-par-docs.md`](acceptance/p64-par-docs.md)。
 
 ### 非目标
 
-- 不改变任务状态机、审批语义、HTTP 路由或错误码集合。
-- 不新增远程任务提交/查询命令；本轮只补审批的查询与接管。
-- 不把 `platoon run` 的进程内任务持久化；`--submit --wait` 退出后仍需用 `serve` 或 shell 继续。
-- 不创建 tag、不直接修改 `main`。
+- 不验证真实 LLM、外部网络、工作区工具链或 Windows/PowerShell。
+- 不改变任务状态机、录制格式、错误码语义或成员权限矩阵。
+- 不建立性能基线；不创建 tag、不直接修改 `main`。
 
 ### 执行结果（2026-12-14）
 
-- 新增 `src/platoon/remote.py` 与顶层 `approvals` / `takeover` 命令；HTTP 服务端无需改动。
-- 新增 `tests/cli/test_cli_remote_approval.py` 12 条回归，覆盖列表、空态、三种决策、
-      标量 payload、环境变量默认值、缺少 payload、未知任务、非待审批任务、错误令牌、
-      终态重复接管、连接失败与参数校验。
-- 全量测试 `692 passed, 4 skipped`；MVP 功能点覆盖 `51/51`。
-- 验收记录：[`docs/acceptance/p67-remote-approval-cli.md`](acceptance/p67-remote-approval-cli.md)。
+- 全量测试 `681 passed, 4 skipped`；新增 1 条 shell `quit` 自动导出回归，加强 2 条 help 断言。
+- P2 修复：README/QUICKSTART 的默认 launch 示例改为显式加载 demo 回合；shell `quit` / EOF
+  先停止组织再导出（`cancelled/org_stopped`）；教程与 FAQ 补 `takeover deliver` JSON 单引号说明。
+- P3 修复：`platoon --help` 新增成员管理分组，顶层 `run` 示例补 `--submit`，`run --help` 显示
+  `--wait` 默认 5 秒，QUICKSTART 检查单回放路径与教程 JSON 节选标注同步。
+- 验收记录：[`docs/acceptance/p64-par-docs.md`](acceptance/p64-par-docs.md)。

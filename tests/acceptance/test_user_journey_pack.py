@@ -718,7 +718,8 @@ def test_cli_replay_takeover_journey(installed: Installed, tmp_path: Path) -> No
 
     assert recording.is_file(), "人工接管后没有导出录制"
     data = json.loads(recording.read_text(encoding="utf-8"))
-    assert [action["action"] for action in data["human_actions"]] == ["submit", "takeover"]
+    # quit 与 stop 一样先停止组织再导出，因此录制末尾会多一条 stop 人类操作。
+    assert [action["action"] for action in data["human_actions"]] == ["submit", "takeover", "stop"]
     assert data["tasks"][child_id]["rejections"] == 3
 
     replay = _run(

@@ -79,8 +79,8 @@ python tools/check_trace.py              # 可追溯性：每个 [MVP] 功能点
 在当前分支上的预期结果（与本指南编写时一致）：
 
 ```text
-701 passed, 4 skipped                   # 不设置 PLATOON_PENDING
-701 passed, 4 skipped                   # PLATOON_PENDING=xfail
+681 passed, 4 skipped                   # 不设置 PLATOON_PENDING
+681 passed, 4 skipped                   # PLATOON_PENDING=xfail
 功能点 84 个，其中 MVP 50 个；已有测试覆盖的 MVP：50/50
 ```
 
@@ -319,7 +319,7 @@ platoon errors --category member --json
 
 - CLI 命令与输出对应 `FEATURES.md` 第 15 节的 F-CLI-001 ～ F-CLI-011；场景见
   [`specs/cli-scenarios.md`](specs/cli-scenarios.md)。
-- `platoon --help` 按“组织与任务 / 录制与回放 / 渠道 / 远程审批 / 契约”分组，并给出常用示例与退出码表；每个
+- `platoon --help` 按“组织与任务 / 录制与回放 / 渠道 / 成员管理 / 契约”分组，并给出常用示例与退出码表；每个
   子命令的 `--help` 末尾也有可直接运行的示例。出错时 stderr 先给出稳定错误码与原因，再给出
   一行 `提示：...` 修复建议，例如非法声明会建议先运行 `platoon validate`。错误码的分类、退出码与
   HTTP 状态码可用 `platoon errors` 查询，完整表格见 [6.6](#66-错误码目录)。
@@ -347,7 +347,8 @@ platoon errors --category member --json
   并在输出末尾提示 `takeover <id> continue|deliver|cancel`；没有待审批任务时明确输出“没有等待人工审批的任务”。
   JSON 视图的每项还带 `actions`（`continue` / `deliver` / `cancel` 及是否需要 payload）；
   `run --as <member>` 可直接以指定成员进入 shell。
-  输入 `help` 查看完整列表；从管道读取命令时同样可用。
+  输入 `help` 查看完整列表；从管道读取命令时同样可用。`stop`、`quit`、`exit` 或管道 EOF 都会先
+  停止组织（未结束任务进入 `cancelled`，`failure_reason` 为 `org_stopped`），再写 `--export` 录制。
 - `serve` 启动 HTTP 渠道：`POST /tasks`（或 `/webhook`）下发任务、`GET /tasks/<id>` 查询任务、
   `GET /usage[?agent=...]` 查询用量、`GET /health` 健康检查、`GET /approvals` 查询待审批任务、
   `POST /approvals/<id>/takeover` 执行人工接管。`--port 0` 由系统分配端口，
@@ -1063,7 +1064,7 @@ python tools/check_trace.py      # 确认你引用的功能点 ID 真实存在
 ## 10. 当前能力边界
 
 下表是当前代码的真实状态（1.2.0 正式发布）。完整测试全绿：
-**701 passed / 4 skipped**（不设置 `PLATOON_PENDING` 也全绿，没有 xfailed；跳过项为 Windows 专用脚本用例与 API 已存在的自检）。
+**681 passed / 4 skipped**（不设置 `PLATOON_PENDING` 也全绿，没有 xfailed；跳过项为 Windows 专用脚本用例与 API 已存在的自检）。
 
 ### 已实现
 

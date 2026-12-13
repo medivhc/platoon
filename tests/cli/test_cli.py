@@ -272,6 +272,35 @@ def test_run_reads_commands_from_stdin(tmp_path: Path) -> None:
     assert "dev" in result.stdout
 
 
+@pytest.mark.feature("F-CLI-002")
+@pytest.mark.feature("F-LIFE-003")
+def test_shell_quit_exports_unfinished_tasks_as_cancelled(tmp_path: Path) -> None:
+    """quit / EOF 与 stop 一样先停止组织，导出的录制不能留下仍在运行的任务。"""
+    spec = _write(tmp_path / "org.yaml", SPEC)
+    turns = _write(tmp_path / "turns.yaml", "dev:\n  - {action: wait}\n")
+    recording = tmp_path / "quit.json"
+
+    result = _run(
+        [
+            "run",
+            str(spec),
+            "--script",
+            str(turns),
+            "--record-dir",
+            str(tmp_path / "recordings"),
+            "--export",
+            str(recording),
+        ],
+        cwd=tmp_path,
+        input_text="submit --to dev --acceptance 能运行 实现登录\nquit\n",
+    )
+
+    assert result.returncode == 0, result.stderr
+    data = json.loads(recording.read_text(encoding="utf-8"))
+    assert data["tasks"]["t1"]["state"] == "cancelled"
+    assert data["tasks"]["t1"]["failure_reason"] == "org_stopped"
+
+
 @pytest.mark.feature("F-CLI-009")
 def test_run_rejects_non_scripted_roles_without_a_provider(tmp_path: Path) -> None:
     spec = _write(tmp_path / "org.yaml", SPEC.replace("model: scripted", "model: gpt-demo"))

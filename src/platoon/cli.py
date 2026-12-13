@@ -244,6 +244,9 @@ def _cmd_run(args: argparse.Namespace) -> int:
         else:
             _print_banner(org)
             code = _repl(org, as_json=args.json, actor=args.actor)
+        # 先停止组织再导出：quit / EOF 与 stop 一样，录制里不应留下“仍在运行”的假象。
+        # 已经执行过 stop 时它幂等，不会重复取消。
+        org.stop()
         _export_if_requested(org, args)
         return code
     except KeyboardInterrupt:

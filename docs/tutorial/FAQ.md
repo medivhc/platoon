@@ -180,7 +180,8 @@ pm:
 - 第 3 次打回：任务转入 `awaiting_human`，不再自动重做。
 
 之后用 `takeover <id> continue <指示>`、`takeover <id> deliver <JSON>` 或
-`takeover <id> cancel` 处理。
+`takeover <id> cancel` 处理。`deliver` 的 JSON 在交互式 shell 里要用单引号包住：
+`takeover t2 deliver '{"artifact":"manual.zip"}'`。
 
 ### Q14：`--wait` 超时、退出码 3 是什么意思？
 

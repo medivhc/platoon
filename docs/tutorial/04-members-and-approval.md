@@ -58,7 +58,7 @@ platoon members examples/demo/team-org.yaml \
 platoon permissions examples/demo/team-org.yaml --json
 ```
 
-期望看到三个种子成员，`--role admin` 只返回 bob：
+期望看到三个种子成员，`--role admin` 只返回 bob（节选，实际还包含 `joined_at`）：
 
 ```json
 {
@@ -110,7 +110,7 @@ platoon accept examples/demo/team-org.yaml inv_xxx \
   --record-dir recordings/tutorial-members --json
 ```
 
-期望返回新成员：
+期望返回新成员（节选，实际还包含 `joined_at`）：
 
 ```json
 {
@@ -253,6 +253,10 @@ approvals
 | `continue` | 是，人工指示 | 任务回到 `running`，执行方收到指示后继续 |
 | `deliver` | 是，JSON 结果 | 人类直接给出结果，任务结束 |
 | `cancel` | 否 | 任务及其未结束子任务进入 `cancelled` |
+
+`deliver` 的 payload 必须是 JSON；在交互式 shell 里要用单引号包住整个 JSON，例如
+`takeover t2 deliver '{"artifact":"manual.zip"}'`。不加引号时 shell 会把花括号和冒号拆开，
+结果被当成普通字符串包成 `{"value": "{artifact:manual.zip}"}`，不会得到 `artifact` 字段。
 
 > 取消的是 agent 发起的子任务时，发起方 agent 会同时收到 `task_cancelled` 事件，可以继续推进或
 > 失败父任务，不会让父任务永久停在 `running`。示例回合脚本主要演示 `continue` 闭环；`cancel`

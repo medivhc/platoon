@@ -5,6 +5,23 @@
 
 ## [Unreleased]
 
+### 新增
+
+- 发布物校验（P56）：新增 `scripts/verify_artifact.py`，从 `dist/` 定位与
+  `pyproject.toml` 版本一致的 sdist，校验 tarball 可完整读取、无绝对路径/盘符/`..`
+  成员、单一 `platoon-<version>/` 顶层目录，并核对文件名、`PKG-INFO`、归档内
+  `pyproject.toml` 与 `__version__` 的版本一致；支持 `--sha256` 校验与 `--json`
+  摘要。新增 `tests/release/test_release_artifact.py` 12 条边界用例，并把校验接入
+  `scripts/rehearse_release.py` 的 `build → artifact → wheel` 顺序。见
+  [`docs/acceptance/p56-release-ops.md`](docs/acceptance/p56-release-ops.md)。
+- 升级/回滚边界回归（P56）：`tests/release/test_rolling_upgrade.py` 新增 4 条用例，
+  覆盖首次上线无 `previous` 时拒绝回滚、暂存版本缺失时回滚已切换节点、`current`
+  指向已删除版本时 `status` 降级、以及多节点部分回滚失败仍完成可回滚节点。见
+  [`docs/acceptance/p56-release-ops.md`](docs/acceptance/p56-release-ops.md)。
+- 迭代记录补齐（P56）：核对 `origin/main` 最近三次已合入迭代（P52 稳定性、P54 CLI
+  拆分、P55 基准复跑）的 CHANGELOG 条目与验收链接，并补入本轮 P56 记录；测试计数
+  同步为 `558 passed, 4 skipped`。
+
 ### 变更
 
 - 最大模块拆分（P54）：`src/platoon/cli.py` 从 1277 行拆为入口/`run` 命令与

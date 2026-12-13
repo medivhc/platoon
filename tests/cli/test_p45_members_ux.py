@@ -19,8 +19,7 @@ from urllib.parse import quote
 
 import pytest
 
-from tests.support.cli import json_result, run_cli, write_spec
-from tests.support.http import request_raw, serve_org
+from tests.support import json_stdout, run_cli, src_env, write_spec
 
 SPEC = """\
 org: p45-members
@@ -49,14 +48,15 @@ members:
 """
 
 
-_run = run_cli
+def _run(args: list[str], *, cwd: Path, timeout: int = 60) -> subprocess.CompletedProcess[str]:
+    return run_cli(args, cwd=cwd, timeout=timeout)
 
 
 def _spec(tmp_path: Path) -> Path:
     return write_spec(tmp_path, SPEC)
 
 
-_json = json_result
+_json = json_stdout
 
 
 @dataclass
@@ -70,8 +70,53 @@ class RunningServer:
 def server(tmp_path: Path):
     spec = _spec(tmp_path)
     record_dir = tmp_path / "recordings"
-    for url in serve_org(cwd=tmp_path, spec_path=spec, record_dir=record_dir):
-        yield RunningServer(url, spec, record_dir)
+    env = src_env()
+    proc = subprocess.Popen(
+        [
+            sys.executable,
+            "-m",
+            "platoon",
+            "serve",
+            str(spec),
+            "--record-dir",
+            str(record_dir),
+            "--port",
+            "0",
+            "--json",
+        ],
+        cwd=tmp_path,
+        env=env,
+        text=True,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+    )
+    try:
+        assert proc.stdout is not None
+        line = _readline(proc.stdout, timeout=20)
+        if not line:
+            if proc.poll() is None:
+                proc.terminate()
+            assert proc.stderr is not None
+            raise AssertionError(f"HTTP 服务启动失败：{proc.stderr.read()}")
+        info = json.loads(line)
+        assert info["event"] == "listening"
+        yield RunningServer(info["url"], spec, record_dir)
+    finally:
+        try:
+            if proc.poll() is None:
+                if os.name == "nt":
+                    proc.terminate()
+                else:
+                    proc.send_signal(signal.SIGINT)
+                try:
+                    proc.wait(timeout=10)
+                except subprocess.TimeoutExpired:
+                    proc.kill()
+                    proc.wait(timeout=10)
+        finally:
+            for stream in (proc.stdout, proc.stderr):
+                if stream is not None:
+                    stream.close()
 
 
 def _http(

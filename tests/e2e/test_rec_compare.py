@@ -13,6 +13,7 @@ from tests.e2e.harness import (
     expect_error,
     turn,
 )
+from tests.support import dump_json, load_json
 
 pytestmark = pytest.mark.v2
 
@@ -107,11 +108,11 @@ def test_F_REC_003_e_compare_supports_recordings_without_snapshots(api, launch, 
     """旧录制没有 tasks/budget 时，只比较能还原的任务终态，不误报差异。"""
     org, _ = _baseline(launch, model)
     path = org.export_recording(tmp_path / "run.rec")
-    data = json.loads(path.read_text(encoding="utf-8"))
+    data = load_json(path)
     data.pop("tasks")
     data.pop("budget")
     legacy = tmp_path / "legacy.rec"
-    legacy.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+    dump_json(legacy, data)
 
     result = api.compare(legacy)
 

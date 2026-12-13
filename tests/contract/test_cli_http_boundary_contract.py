@@ -45,8 +45,7 @@ from platoon.errors import (
 )
 from tests.contract.conftest import INVITATION_TOKEN
 from tests.contract.schema_support import TOKEN
-from tests.support.cli import run_cli
-from tests.support.http import request_raw
+from tests.support import run_cli
 
 SNAPSHOT_PATH = Path(__file__).with_name("cli_http_boundary_snapshot.json")
 
@@ -129,7 +128,8 @@ def _json_body(status: int, body: bytes) -> dict[str, Any]:
     return json.loads(body)
 
 
-_run_cli = run_cli
+def _run_cli(args: list[str], *, cwd: Path, timeout: int = 60) -> subprocess.CompletedProcess[str]:
+    return run_cli(args, cwd=cwd, timeout=timeout)
 
 
 def _first_error_code(result: subprocess.CompletedProcess[str]) -> str:

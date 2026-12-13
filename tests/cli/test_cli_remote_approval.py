@@ -13,8 +13,7 @@ from typing import Any
 
 import pytest
 
-from tests.support.cli import free_port, run_cli, write_text
-from tests.support.http import request_json, serve_org
+from tests.support import run_cli, src_env
 
 TOKEN = "p67-secret"
 
@@ -52,7 +51,10 @@ dev:
 pytestmark = pytest.mark.mvp
 
 
-_run = run_cli
+def _run(
+    args: list[str], *, cwd: Path, env_extra: dict[str, str] | None = None
+) -> subprocess.CompletedProcess[str]:
+    return run_cli(args, cwd=cwd, env_extra=env_extra)
 
 
 def _request(
@@ -65,9 +67,29 @@ def _request(
 
 
 def _serve(tmp_path: Path):
-    spec = write_text(tmp_path / "org.yaml", SPEC)
-    script = write_text(tmp_path / "script.yaml", SCRIPT)
-    yield from serve_org(
+    spec = tmp_path / "org.yaml"
+    script = tmp_path / "script.yaml"
+    spec.write_text(SPEC, encoding="utf-8")
+    script.write_text(SCRIPT, encoding="utf-8")
+
+    env = src_env()
+    proc = subprocess.Popen(
+        [
+            sys.executable,
+            "-m",
+            "platoon",
+            "serve",
+            str(spec),
+            "--script",
+            str(script),
+            "--record-dir",
+            str(tmp_path / "recordings"),
+            "--port",
+            "0",
+            "--token",
+            TOKEN,
+            "--json",
+        ],
         cwd=tmp_path,
         spec_path=spec,
         script_path=script,

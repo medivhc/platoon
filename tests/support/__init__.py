@@ -1,6 +1,18 @@
-"""测试之间共享的工具代码：子进程、HTTP 探测、服务进程与写入。
+"""跨测试目录共用的路径、环境、子进程与 JSON 工具。"""
 
-这些工具原先散落在 ``tests/cli`` / ``tests/acceptance`` / ``tests/contract`` 的
-各个模块里，同一段实现最多复制了 9 份。集中到这里后，测试文件只保留与用例
-相关的常量与断言；所有函数签名都是原实现的超集，调用点行为不变。
-"""
+from __future__ import annotations
+
+from .cli import REPO, SRC, json_stdout, run_cli, src_env, write_spec
+from .io import dump_json, load_json, write_text
+
+__all__ = [
+    "REPO",
+    "SRC",
+    "dump_json",
+    "json_stdout",
+    "load_json",
+    "run_cli",
+    "src_env",
+    "write_spec",
+    "write_text",
+]

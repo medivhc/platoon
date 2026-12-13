@@ -24,7 +24,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-from ._io import write_json_atomic
+from ._jsonio import write_json_atomic
 from .errors import (
     ERR_INVALID_MEMBER,
     ERR_INVALID_MEMBERSHIP,
@@ -1014,8 +1014,8 @@ class MemberRegistry:
         write_json_atomic(
             self._store,
             payload,
-            default=str,
             tmp_name=f".{self._store.name}.{os.getpid()}.tmp",
+            default=str,
         )
         self._state_dirty = False
         self._fingerprint = self._current_fingerprint()

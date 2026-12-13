@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from tests.support.cli import json_result, run_cli, write_spec
+from tests.support import json_stdout, run_cli, write_spec
 
 SPEC = """\
 org: cli-members
@@ -31,7 +31,7 @@ def _spec(tmp_path: Path) -> Path:
     return write_spec(tmp_path, SPEC)
 
 
-_json = json_result
+_json = json_stdout
 
 
 def test_members_command_lists_declared_members(tmp_path: Path) -> None:

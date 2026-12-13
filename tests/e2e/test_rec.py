@@ -15,6 +15,7 @@ from tests.e2e.harness import (
     stop_org,
     turn,
 )
+from tests.support import dump_json, load_json
 
 pytestmark = pytest.mark.mvp
 
@@ -286,10 +287,10 @@ def test_F_REC_002_f_replay_reports_the_first_divergence(api, launch, model, tmp
     _full_loop(org, model)
     path = org.export_recording(tmp_path / "run.rec")
 
-    data = json.loads(path.read_text(encoding="utf-8"))
+    data = load_json(path)
     data["task_events"].pop()
     tampered = tmp_path / "tampered.rec"
-    tampered.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+    dump_json(tampered, data)
 
     err = expect_error(lambda: api.replay(tampered, model=ScriptedModel()), ERR_REPLAY_DIVERGED)
     assert "task_events" in str(err.reason)
@@ -327,7 +328,7 @@ def test_F_REC_002_u_replay_rejects_a_recording_that_panics(api, launch, model, 
     _full_loop(org, model)
     path = org.export_recording(tmp_path / "panic.rec")
 
-    data = json.loads(path.read_text(encoding="utf-8"))
+    data = load_json(path)
     data["human_actions"].append(
         {
             "action": "takeover",
@@ -336,7 +337,7 @@ def test_F_REC_002_u_replay_rejects_a_recording_that_panics(api, launch, model, 
         }
     )
     tampered = tmp_path / "panic-tampered.rec"
-    tampered.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+    dump_json(tampered, data)
 
     err = expect_error(lambda: api.replay(tampered, model=ScriptedModel()), ERR_REPLAY_DIVERGED)
     assert "调度器" in str(err.reason)
@@ -368,10 +369,10 @@ def test_F_REC_002_n_replay_reports_a_message_divergence(api, launch, model, tmp
     _full_loop(org, model)
     path = org.export_recording(tmp_path / "run.rec")
 
-    data = json.loads(path.read_text(encoding="utf-8"))
+    data = load_json(path)
     data["messages"][0]["event"] = "tampered_event"
     tampered = tmp_path / "tampered-message.rec"
-    tampered.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+    dump_json(tampered, data)
 
     err = expect_error(lambda: api.replay(tampered, model=ScriptedModel()), ERR_REPLAY_DIVERGED)
     assert "messages" in str(err.reason)
@@ -458,10 +459,10 @@ def test_F_REC_002_j_replay_rejects_a_malformed_human_action(
     org.wait_child(root, "dev")
     path = org.export_recording(tmp_path / "base.rec")
 
-    data = json.loads(path.read_text(encoding="utf-8"))
+    data = load_json(path)
     data["human_actions"].append(bad_action)
     tampered = tmp_path / "tampered.rec"
-    tampered.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+    dump_json(tampered, data)
 
     err = expect_error(lambda: api.replay(tampered, model=ScriptedModel()), ERR_INVALID_RECORDING)
     assert fragment in str(err.reason)
@@ -477,10 +478,10 @@ def test_F_REC_002_k_replay_rejects_an_unknown_task_state(api, launch, model, tm
     org.wait_child(root, "dev")
     path = org.export_recording(tmp_path / "base.rec")
 
-    data = json.loads(path.read_text(encoding="utf-8"))
+    data = load_json(path)
     data["task_events"][0]["state"] = "teleported"
     tampered = tmp_path / "tampered.rec"
-    tampered.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+    dump_json(tampered, data)
 
     err = expect_error(lambda: api.replay(tampered, model=ScriptedModel()), ERR_INVALID_RECORDING)
     assert "teleported" in str(err.reason)
@@ -496,10 +497,10 @@ def test_F_REC_002_l_replay_reports_a_human_action_beyond_the_recording(api, lau
     org.wait_child(root, "dev")
     path = org.export_recording(tmp_path / "base.rec")
 
-    data = json.loads(path.read_text(encoding="utf-8"))
+    data = load_json(path)
     data["human_actions"].append({"action": "stop", "payload": {}, "after_seq": 999})
     tampered = tmp_path / "tampered.rec"
-    tampered.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+    dump_json(tampered, data)
 
     err = expect_error(lambda: api.replay(tampered, model=ScriptedModel()), ERR_REPLAY_DIVERGED)
     assert "after_seq=999" in str(err.reason)
@@ -538,13 +539,13 @@ def test_F_REC_002_n_replay_rejects_an_unsupported_recording_version(
     org.wait_child(root, "dev")
     path = org.export_recording(tmp_path / "base.rec")
 
-    data = json.loads(path.read_text(encoding="utf-8"))
+    data = load_json(path)
     if version is None:
         data.pop("version")
     else:
         data["version"] = version
     tampered = tmp_path / "tampered.rec"
-    tampered.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+    dump_json(tampered, data)
 
     err = expect_error(lambda: api.replay(tampered, model=ScriptedModel()), ERR_INVALID_RECORDING)
     assert fragment in str(err.reason)
@@ -561,10 +562,10 @@ def test_F_REC_002_o_replay_rejects_a_recording_without_required_lists(api, laun
     org.wait_child(root, "dev")
     path = org.export_recording(tmp_path / "base.rec")
 
-    data = json.loads(path.read_text(encoding="utf-8"))
+    data = load_json(path)
     data.pop(key)
     tampered = tmp_path / "tampered.rec"
-    tampered.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+    dump_json(tampered, data)
 
     err = expect_error(lambda: api.replay(tampered, model=ScriptedModel()), ERR_INVALID_RECORDING)
     assert key in str(err.reason)
@@ -599,13 +600,13 @@ def test_F_REC_002_p_replay_rejects_malformed_recording_elements(
     org.wait_child(root, "dev")
     path = org.export_recording(tmp_path / "base.rec")
 
-    data = json.loads(path.read_text(encoding="utf-8"))
+    data = load_json(path)
     if isinstance(mutation, list):
         data[target] = mutation
     else:
         data[target][0].update(mutation)
     tampered = tmp_path / "tampered.rec"
-    tampered.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+    dump_json(tampered, data)
 
     err = expect_error(lambda: api.replay(tampered, model=ScriptedModel()), ERR_INVALID_RECORDING)
     assert fragment in str(err.reason)
@@ -636,10 +637,10 @@ def test_F_REC_002_r_replay_allows_a_recording_without_human_actions(api, launch
     """human_actions 是可选的：缺失时视为没有人类操作，而不是损坏录制。"""
     org = launch()
     path = org.export_recording(tmp_path / "empty.rec")
-    data = json.loads(path.read_text(encoding="utf-8"))
+    data = load_json(path)
     data.pop("human_actions")
     without_actions = tmp_path / "without-actions.rec"
-    without_actions.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+    dump_json(without_actions, data)
 
     replayed = api.replay(without_actions, model=ScriptedModel())
     try:

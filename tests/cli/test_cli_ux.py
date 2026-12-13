@@ -8,7 +8,7 @@ from pathlib import Path
 import pytest
 
 import platoon.cli as cli
-from tests.support.cli import run_cli, write_text
+from tests.support import run_cli, write_text
 
 SPEC = """\
 org: ux-demo
@@ -25,8 +25,6 @@ roles:
 
 
 _run = run_cli
-
-
 _write = write_text
 
 

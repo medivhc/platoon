@@ -13,13 +13,10 @@ from pathlib import Path
 
 import pytest
 
-from tests.support.cli import run_cli
+from tests.support import REPO, run_cli, src_env
 from tools import check_cli_examples
 
 pytestmark = pytest.mark.feature("F-CLI-009")
-
-REPO = Path(__file__).resolve().parents[2]
-SRC = REPO / "src"
 
 
 _run = run_cli

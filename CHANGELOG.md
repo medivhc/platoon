@@ -55,6 +55,12 @@
 
 ### 改进
 
+- 文档一致性巡检（P43）：恢复 README 被合并丢失的“2. 首次运行”章节，删除重复的手动安装引导，
+  把 README / 用户指南的测试计数同步为实际的 `496 passed, 4 skipped`；新增
+  `tools/check_docs.py`，检查用户旅程章节顺序、14 个子命令在命令速查表中的覆盖、两份文档的
+  测试计数一致、相对链接可解析，并可在 CI 中用 `--verify-count` 对比 pytest 实际收集数。
+  `scripts/check.sh`、`scripts/check.ps1` 与 GitHub Actions 已接入。见
+  [`docs/acceptance/p43-docs-consistency.md`](docs/acceptance/p43-docs-consistency.md)。
 - README 用户旅程重排（P38）：按“安装 → 首次运行 → 核心场景 → 故障排查 → CLI 命令速查”
   组织入口，补齐每个子命令的可复制示例与 `--help` 示例；新增 `examples/demo/team-org.yaml`
   作为成员/邀请/审计示例组织，并让 `members` / `invite` / `audit` 等子命令的帮助示例可直接运行。

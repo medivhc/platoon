@@ -185,7 +185,17 @@ curl -s -H "Authorization: Bearer secret" localhost:8080/usage
 ```
 
 除 `/health` 外都要带令牌。若不需要鉴权，启动时不要设置 `PLATOON_API_TOKEN`，也不要传
-`--token ""`；空字符串会被当成空令牌，反而让请求返回 `401`。
+`--token ""`；空字符串会被当成空令牌，反而让请求返回 `401`。8080 被占用时把 `--port 8080`
+改成 `--port 0`，再用 `--json` 首行 `url` 里的实际地址替换下面的 URL。
+
+任务打回超限进入 `awaiting_human` 后，也可以在另一个终端用顶层命令查询和接管，不需要再开
+交互式 shell：
+
+```bash
+platoon approvals --url http://127.0.0.1:8080 --token secret
+platoon takeover t2 continue "补上错误处理" \
+  --url http://127.0.0.1:8080 --token secret
+```
 
 完整路由、鉴权与错误码见[用户指南 8.2](USER-GUIDE.md#82-http--webhook-渠道已实现)。
 

@@ -7,7 +7,8 @@
 2. [跑通第一个任务](02-first-task.md)：用一个最小组织下发目标，观察任务从接收到交付。
 3. [走完验收闭环](03-acceptance-loop.md)：上级委派、下级交付、打回重做、验收通过、交回人类，并回放验证。
 4. [成员、邀请与人工审批](04-members-and-approval.md)：邀请接受、改角色、查审计，以及打回超限后
-   用 `approvals` / `takeover` 完成人工接管。
+   在交互式 shell 用 `approvals` / `takeover` 接管；组织由 `platoon serve` 托管时，改用顶层
+   `platoon approvals` / `platoon takeover` 连接运行中的服务。
 5. [回放与对比](05-replay-and-compare.md)：原样回放确认一致，再换脚本或组织声明观察差异。
 
 遇到问题先看 [FAQ](FAQ.md)；需要完整字段与命令说明时，回到 [用户指南](../USER-GUIDE.md)。

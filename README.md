@@ -7,7 +7,7 @@
 > 以及请求限流、崩溃自动恢复、滚动升级与回滚工具；多成员组织提供 owner/admin/member 权限矩阵、
 > token 邀请与浏览器接受页、成员分页筛选、移除/角色变更与可查询审计日志。
 
-> 仓库按 spec-driven TDD 推进，当前 `681 passed, 4 skipped`，MVP 功能点覆盖 `50/50`。
+> 仓库按 spec-driven TDD 推进，当前 `719 passed, 4 skipped`，MVP 功能点覆盖 `51/51`。
 
 **第一次使用按这个顺序走：**
 
@@ -247,10 +247,11 @@ curl -s -H "Authorization: Bearer secret" localhost:8080/usage
   `invalid_request`、`unknown_agent`、`unknown_task`、`rate_limited`。
 - `org.usage()` 与 CLI `usage [agent]` 增加 `remaining`、`model_calls`、`model_cost`、`spend`、
   `utilization`；原有 `org.budget()` / CLI `budget` 的 `{used, limit}` 形状保持兼容。
-- 不进入交互式 shell 也能处理审批：`platoon approvals --url http://127.0.0.1:8080` 查看等待人工
-  接管的任务，再用 `platoon takeover t2 continue "补上错误处理"`、`takeover t2 deliver
-  '{"artifact": "human.py"}'` 或 `takeover t2 cancel` 执行。`--url` / `--token` / `--timeout`
-  也可用 `PLATOON_API_URL` / `PLATOON_API_TOKEN` 提供；`--json` 输出与服务端响应一致。
+- 不进入交互式 shell 也能处理审批：`platoon approvals --url http://127.0.0.1:8080 --token secret`
+  查看等待人工接管的任务，再用同一命令的 `continue` / `deliver` / `cancel` 决策执行，例如
+  `platoon takeover t2 continue "补上错误处理" --token secret` 或
+  `platoon takeover t2 deliver '{"artifact": "human.py"}' --token secret`。`--url` / `--token` /
+  `--timeout` 也可用 `PLATOON_API_URL` / `PLATOON_API_TOKEN` 提供；`--json` 输出与服务端响应一致。
 
 ### 3.6 多成员组织与审计
 
@@ -468,7 +469,9 @@ python scripts/rolling_upgrade.py status --root /srv/platoon --json  # 升级/�
 - [P64 审批 HTTP 回归与发布后监控](docs/acceptance/p64-monitor-metrics.md)：审批接管错误语义回归、发布后监控指标文档与 3×5 基准刷新
 - [P65 API 全流程产品验收](docs/acceptance/p65-acceptance.md)：Python/HTTP API 全旅程走查，修复录制污染、回放误报、成员任务终态与审批子任务唤醒
 - [P66 CLI+API 全链路验收](docs/acceptance/p66-cli-api-acceptance.md)：成员邀请到审批、回放的 CLI/HTTP 走查，修复人工取消审批子任务后父任务死锁与 `--submit --wait` 误导提示
+- [P67 顶层远程审批 CLI](docs/acceptance/p67-remote-approval-cli.md)：`platoon approvals` / `platoon takeover` 连接运行中的 `serve`，补上不进入交互式 shell 的审批路径
 - [P64-par-docs 新用户上手与文档一致性](docs/acceptance/p64-par-docs.md)：按 README / QUICKSTART / 教程复走安装、首跑、审批、成员、回放与 HTTP，修正文档与帮助偏差
+- [P65-par-ux 新用户图文教程与文档检查](docs/acceptance/p65-par-ux.md)：对照最新 main 复核顶层远程审批的可执行示例，修正帮助分组与教程漂移，并加强 `check_docs.py`
 - [发布后监控指标](docs/OPS.md)：健康、审批积压、预算、任务失败与性能基线的采集方式、告警线与排查入口
 - [性能基准](docs/benchmarks.md)：启动/任务延迟、spec / 决策 / pipeline 分层基准与回归观察
 - [发布工程](docs/RELEASE.md)：版本校验、构建、一键安装、安装后 smoke 与一键验收

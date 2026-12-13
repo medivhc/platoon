@@ -181,7 +181,10 @@ pm:
 
 之后用 `takeover <id> continue <指示>`、`takeover <id> deliver <JSON>` 或
 `takeover <id> cancel` 处理。`deliver` 的 JSON 在交互式 shell 里要用单引号包住：
-`takeover t2 deliver '{"artifact":"manual.zip"}'`。
+`takeover t2 deliver '{"artifact":"manual.zip"}'`。如果组织由 `platoon serve` 托管，改用顶层
+`platoon approvals --url http://127.0.0.1:8080 --token secret` 查询，再用
+`platoon takeover t2 continue "补上错误处理" --token secret` 接管，不需要进入交互式 shell；
+`secret` 换成与服务端相同的令牌（或先 `export PLATOON_API_TOKEN`）。
 
 ### Q14：`--wait` 超时、退出码 3 是什么意思？
 

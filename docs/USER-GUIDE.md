@@ -79,9 +79,9 @@ python tools/check_trace.py              # 可追溯性：每个 [MVP] 功能点
 在当前分支上的预期结果（与本指南编写时一致）：
 
 ```text
-681 passed, 4 skipped                   # 不设置 PLATOON_PENDING
-681 passed, 4 skipped                   # PLATOON_PENDING=xfail
-功能点 84 个，其中 MVP 50 个；已有测试覆盖的 MVP：50/50
+719 passed, 4 skipped                   # 不设置 PLATOON_PENDING
+719 passed, 4 skipped                   # PLATOON_PENDING=xfail
+功能点 85 个，其中 MVP 51 个；已有测试覆盖的 MVP：51/51
 ```
 
 > 所有 MVP 功能点均已实现，当前没有 xfailed 用例。`PLATOON_PENDING=xfail` 仍保留：将来新增功能、先写失败用例时，它会把 `NotImplementedError` 记为 xfail，其它失败照常让流水线变红。
@@ -319,7 +319,7 @@ platoon errors --category member --json
 
 - CLI 命令与输出对应 `FEATURES.md` 第 15 节的 F-CLI-001 ～ F-CLI-011；场景见
   [`specs/cli-scenarios.md`](specs/cli-scenarios.md)。
-- `platoon --help` 按“组织与任务 / 录制与回放 / 渠道 / 成员管理 / 契约”分组，并给出常用示例与退出码表；每个
+- `platoon --help` 按“组织与任务 / 录制与回放 / 渠道 / 远程审批 / 成员管理 / 契约”分组，并给出常用示例与退出码表；每个
   子命令的 `--help` 末尾也有可直接运行的示例。出错时 stderr 先给出稳定错误码与原因，再给出
   一行 `提示：...` 修复建议，例如非法声明会建议先运行 `platoon validate`。错误码的分类、退出码与
   HTTP 状态码可用 `platoon errors` 查询，完整表格见 [6.6](#66-错误码目录)。
@@ -327,8 +327,9 @@ platoon errors --category member --json
 - `--submit` 需要配合 `--to`；参数错误会在启动组织之前失败，不会留下录制目录或工作副本。
 - `--wait` 是等待秒数（默认 5 秒），`--wait-state` 可重复指定要等待的状态。等待超时且任务正在
   `awaiting_human` 时，stderr 会输出 `approval_required` 提示，指出任务 ID、原因以及查看/接管命令，
-  避免只看到一个裸 `timeout`。提示同时说明 `--submit --wait` 进程退出后不会保留任务状态；真正的
-  `approvals` / `takeover` 需要在交互式 shell 中执行。
+  避免只看到一个裸 `timeout`。提示同时说明 `--submit --wait` 进程退出后不会保留任务状态；要继续
+  接管，可进入交互式 shell 执行 `approvals` / `takeover`，或在组织由 `platoon serve` 托管时用顶层
+  `platoon approvals` / `platoon takeover` 连接运行中的服务。
 - `--json` 让结果以 JSON 输出，便于脚本消费；`--export` 在退出前导出录制。
 - `replay` 不需要 `--script` 或模型对象：它按录制中的模型回合和人类操作位置（提交、取消、接管、
   发布、停止）重放，并自动比对消息、任务状态事件和人类操作位置；`--json` 同时输出
@@ -962,6 +963,10 @@ URL 里的 token，不需要额外的 Bearer 令牌；`/members` 与任务接口
 （已接受/已撤销）与 `404 invitation_not_found`（token 不存在）。错误响应统一带
 `Cache-Control: no-store`。
 
+> 启动命令行内的 `PLATOON_API_TOKEN=secret` 只作用于 `platoon serve` 进程。另开终端执行
+> 下面的 `curl` 或 `platoon` 命令前，先 `export PLATOON_API_TOKEN=secret`，或显式传
+> `--token secret`；否则变量为空会让请求返回 `401`。
+
 外部系统可以用同一组接口完成审批闭环：
 
 ```bash
@@ -1064,7 +1069,7 @@ python tools/check_trace.py      # 确认你引用的功能点 ID 真实存在
 ## 10. 当前能力边界
 
 下表是当前代码的真实状态（1.2.0 正式发布）。完整测试全绿：
-**681 passed / 4 skipped**（不设置 `PLATOON_PENDING` 也全绿，没有 xfailed；跳过项为 Windows 专用脚本用例与 API 已存在的自检）。
+**719 passed / 4 skipped**（不设置 `PLATOON_PENDING` 也全绿，没有 xfailed；跳过项为 Windows 专用脚本用例与 API 已存在的自检）。
 
 ### 已实现
 

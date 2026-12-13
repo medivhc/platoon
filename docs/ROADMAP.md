@@ -111,6 +111,28 @@ CLI、HTTP、持久化与文档之间的缝隙。
   时的安装行为。
 - 验收记录：[`docs/acceptance/p49-ga-rc.md`](acceptance/p49-ga-rc.md)。
 
+## P50 · 新用户走查与 CLI 示例可执行性（`p50-ux-docs`）
+
+**目标**：以新用户视角复走“安装 → 首跑 → 核心场景”，修正文档与实际输出的偏差；
+确认 14 个 CLI 子命令的 `--help` 示例都能真实执行。
+
+### 目标清单
+
+- [x] `./install.sh` → `platoon --version` → `./scripts/demo.sh` → 随包录制回放全部通过。
+- [x] tutorial 最小任务、返工验收、取消、HTTP、成员邀请/接受/改角色/审计实际走通。
+- [x] 修正 `validate` 摘要、demo 快照与回放摘要中的 4 处可见输出偏差。
+- [x] `serve` 用临时端口探测 `/health`，`invitations` 并入成员链路，补齐全部子命令的
+      示例执行覆盖。
+- [x] 全量测试 `529 passed, 4 skipped`；ruff / format / mypy / trace / version / docs 全绿。
+
+### 执行结果（2026-12-13）
+
+- 修正：tutorial 01/02 的校验输出补 `members: []`，QUICKSTART 的 demo 快照补
+  `progress: []`，tutorial 03 的回放摘要补三条事件计数。
+- 新增 `tests/cli/test_cli_usage_examples.py::test_serve_example_executes`，14 个子命令
+  均有真实示例执行守护；`python tools/check_cli_examples.py` 仍通过 24 条静态示例。
+- 验收记录：[`docs/acceptance/p50-ux-docs.md`](acceptance/p50-ux-docs.md)。
+
 ## P50 · 发布定稿（`p50-release-finalize`）
 
 **目标**：把 P43～P49 的增量定稿为 `1.1.0`，补齐 CHANGELOG 与 release notes，并逐项核对
@@ -127,14 +149,16 @@ CLI、HTTP、持久化与文档之间的缝隙。
 - 全量测试：`528 passed, 4 skipped`。
 - 验收记录：[`docs/acceptance/p50-release-finalize.md`](acceptance/p50-release-finalize.md)。
 
-## P51 · 审批列表原因摘要（`p51-approvals-reason`）
+## P51 · 文档计数与发布记录同步（`p51-docs-sync`）
 
-**目标**：让 `Org.approvals()` 与交互式 `approvals` 直接说明任务为什么等待人工接管，
-减少“先查 `task <id>` / `supervisor` 才知道原因”的往返。
+**目标**：修复 `origin/main` 上被“发布定稿”合并覆盖的 P50 走查记录，并把测试计数同步到
+实际收集数，让 `tools/check_docs.py --verify-count` 与全量测试重新全绿。
 
 ### 执行结果（2026-12-13）
 
-- `approvals()` 每项新增 `reason`：连续打回次数、打回上限与最近一次打回原因；
-  没有打回记录时回退到失败原因或“等待人工接管”。
-- 更新 FEATURES / 场景 / 用户指南，并补 e2e 与 CLI 断言。
-- 验收记录：[`docs/acceptance/p51-approvals-reason.md`](acceptance/p51-approvals-reason.md)。
+- 复现：`origin/main` 收集 `534` 个用例，README 仍写 `529`、用户指南同时存在 `528` 与
+  `529`；`tests/tools/test_check_docs.py` 因此失败。
+- 恢复：把被覆盖的 P50 新用户走查 CHANGELOG 条目与 ROADMAP 章节按 p50-ux-docs 原文补回。
+- 同步：README 与用户指南统一为 `530 passed, 4 skipped`（`530 + 4 = 534`）。
+- 验证：全量测试、ruff、format、mypy、trace、version、docs、CLI 示例检查全部通过。
+- 验收记录：[`docs/acceptance/p51-docs-sync.md`](acceptance/p51-docs-sync.md)。

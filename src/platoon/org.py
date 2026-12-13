@@ -12,6 +12,7 @@ from .bus import ChannelBus
 from .clock import Clock, LogicalClock, RealClock
 from .errors import (
     ERR_INVALID_RECORDING,
+    ERR_INVALID_REQUEST,
     ERR_INVALID_STATE,
     ERR_KB_NOT_FOUND,
     ERR_TASK_ALREADY_ENDED,
@@ -203,6 +204,7 @@ class Org:
         if to not in self.agents_by_name:
             raise PlatoonError(ERR_UNKNOWN_AGENT, reason=f"未定义角色 {to}")
         actor_name = self.membership.require(actor, ACTION_SUBMIT_TASK, target=to)
+        self._require_running()
         self._acquire_request()
         return self.scheduler.call(lambda: self._submit(goal, acceptance, to, actor=actor_name))
 
@@ -220,6 +222,7 @@ class Org:
             owner=task.get("issuer"),
             target=task_id,
         )
+        self._require_running()
         self._acquire_request()
         self.scheduler.call(lambda: self._cancel(task_id, actor=actor_name))
 
@@ -237,7 +240,14 @@ class Org:
     ) -> None:
         if decision not in {"continue", "deliver", "cancel"}:
             raise PlatoonError(ERR_INVALID_STATE, reason=f"未知接管决策 {decision}")
+        # 与 HTTP 渠道共用同一套 payload 规则，避免 Python 调用继续执行空指示
+        # 或把 deliver(None) 悄悄包装成 {"value": None}（P65-05）。
+        if decision in {"continue", "deliver"} and payload is None:
+            raise PlatoonError(ERR_INVALID_REQUEST, reason=f"decision {decision} 需要 payload")
+        if decision == "continue" and (not isinstance(payload, str) or not payload.strip()):
+            raise PlatoonError(ERR_INVALID_REQUEST, reason="continue 的 payload 必须是非空字符串")
         actor_name = self.membership.require(actor, ACTION_TAKEOVER_TASK, target=task_id)
+        self._require_running()
         self._acquire_request()
         self.scheduler.call(lambda: self._takeover(task_id, decision, payload, actor=actor_name))
 
@@ -283,6 +293,7 @@ class Org:
     # ---- 频道、知识、预算 ----------------------------------------------
     def publish(self, channel: str, body: Any, *, actor: str | None = None) -> None:
         actor_name = self.membership.require(actor, ACTION_PUBLISH, target=channel)
+        self._require_running()
         self._acquire_request()
         self.scheduler.call(lambda: self._publish(channel, body, actor=actor_name))
 
@@ -673,6 +684,11 @@ class Org:
                 max_invalid_outputs=self.spec.supervision.max_invalid_outputs,
                 replay=self.replay,
             )
+
+    def _require_running(self) -> None:
+        """停止后拒绝改变组织状态的操作，返回稳定错误而不是调度器内部异常。"""
+        if self._stopped:
+            raise PlatoonError(ERR_INVALID_STATE, reason="组织已停止")
 
     def _acquire_request(self) -> None:
         if self.rate_limiter is not None:

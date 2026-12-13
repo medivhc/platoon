@@ -366,11 +366,11 @@ class _ApiHandler(BaseHTTPRequestHandler):
                 f"decision {decision} 需要 payload",
             )
             return
-        if decision == "continue" and not isinstance(body, str):
+        if decision == "continue" and (not isinstance(body, str) or not body.strip()):
             self._error(
                 HTTPStatus.BAD_REQUEST,
                 ERR_INVALID_REQUEST,
-                "continue 的 payload 必须是字符串",
+                "continue 的 payload 必须是非空字符串",
             )
             return
         try:

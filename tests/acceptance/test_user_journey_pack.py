@@ -163,6 +163,24 @@ pm:
   - {action: wait}
 """
 
+CANCELLED_APPROVAL_TURNS = """\
+pm:
+  - {action: delegate, to: dev, goal: 写代码, acceptance: 能跑}
+  - {action: wait}
+  - {action: reject, reason: 第一次打回}
+  - {action: wait}
+  - {action: reject, reason: 第二次打回}
+  - {action: wait}
+  - {action: reject, reason: 第三次打回}
+  - {action: wait}
+  - {action: accept}
+  - {action: deliver, status: failure, reason: 子任务被人工取消}
+dev:
+  - {action: deliver, status: success, artifact: login-v1}
+  - {action: deliver, status: success, artifact: login-v2}
+  - {action: deliver, status: success, artifact: login-v3}
+"""
+
 MEMBERSHIP_ORG = """\
 org: journey-members
 roles:
@@ -394,6 +412,15 @@ def _wait_task(
             return last
         time.sleep(0.02)
     raise AssertionError(f"等待任务 {task_id} 超时（{timeout}s），最后状态：{last!r}")
+
+
+def _wait_file(path: Path, *, timeout: float = DEFAULT_TIMEOUT) -> None:
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        if path.is_file():
+            return
+        time.sleep(0.02)
+    raise AssertionError(f"等待文件 {path} 超时（{timeout}s）")
 
 
 @contextmanager
@@ -790,6 +817,178 @@ def test_cli_replay_takeover_journey(installed: Installed, tmp_path: Path) -> No
     assert summary["tasks"][root_id]["state"] == "succeeded"
     assert summary["tasks"][child_id]["state"] == "succeeded"
     assert summary["tasks"][child_id]["rejections"] == 3
+
+
+def test_cli_replay_pending_approval_journey(installed: Installed, tmp_path: Path) -> None:
+    """P68 边界：录制停在待审批，回放也必须停在同一个审批点，而不是替人做决定。"""
+    org = _write(tmp_path / "pending-org.yaml", TAKEOVER_ORG)
+    turns = _write(tmp_path / "pending-turns.yaml", TAKEOVER_TURNS)
+    recording = tmp_path / "pending-run.json"
+
+    with _repl(
+        installed,
+        [
+            "run",
+            str(org),
+            "--script",
+            str(turns),
+            "--record-dir",
+            str(tmp_path / "pending-recordings"),
+            "--json",
+        ],
+        cwd=tmp_path,
+    ) as session:
+        created = session.command("submit --to pm --acceptance 可以登录 交付登录功能")
+        root_id = created["task"]
+        delegated = _wait_task(session, root_id, lambda task: bool(task["children"]))
+        child_id = delegated["children"][0]
+        _wait_task(session, child_id, lambda task: task["state"] == "awaiting_human")
+
+        # 先导出待审批快照，再退出；quit 的 stop 不会覆盖这份录制。
+        session.send(f"export {recording}")
+        _wait_file(recording)
+        session.send("quit")
+
+    data = json.loads(recording.read_text(encoding="utf-8"))
+    assert data["tasks"][child_id]["state"] == "awaiting_human"
+    assert [action["action"] for action in data["human_actions"]] == ["submit"]
+
+    replay = _run(
+        [str(installed.platoon), "replay", str(recording), "--json"],
+        cwd=tmp_path,
+    )
+    assert replay.returncode == 0, _output(replay)
+    summary = json.loads(replay.stdout)
+    assert summary["verified"] is True
+    assert summary["tasks"][child_id]["state"] == "awaiting_human"
+    assert summary["tasks"][child_id]["rejections"] == 3
+
+
+def test_cli_replay_cancelled_approval_journey(installed: Installed, tmp_path: Path) -> None:
+    """P68 边界：人工取消审批中的子任务后，回放也要复现子任务取消与父任务失败。"""
+    org = _write(tmp_path / "cancelled-org.yaml", TAKEOVER_ORG)
+    turns = _write(tmp_path / "cancelled-turns.yaml", CANCELLED_APPROVAL_TURNS)
+    recording = tmp_path / "cancelled-approval.json"
+
+    with _repl(
+        installed,
+        [
+            "run",
+            str(org),
+            "--script",
+            str(turns),
+            "--record-dir",
+            str(tmp_path / "cancelled-recordings"),
+            "--export",
+            str(recording),
+            "--json",
+        ],
+        cwd=tmp_path,
+    ) as session:
+        created = session.command("submit --to pm --acceptance 可以登录 交付登录功能")
+        root_id = created["task"]
+        delegated = _wait_task(session, root_id, lambda task: bool(task["children"]))
+        child_id = delegated["children"][0]
+        _wait_task(session, child_id, lambda task: task["state"] == "awaiting_human")
+
+        cancelled = session.command(f"takeover {child_id} cancel")
+        assert cancelled["state"] == "cancelled"
+        failed = _wait_task(session, root_id, lambda task: task["state"] == "failed")
+        assert failed["failure_reason"] == "子任务被人工取消"
+        session.send("quit")
+
+    _wait_file(recording)
+    data = json.loads(recording.read_text(encoding="utf-8"))
+    assert [action["action"] for action in data["human_actions"]] == [
+        "submit",
+        "takeover",
+        "stop",
+    ]
+    assert data["tasks"][child_id]["state"] == "cancelled"
+
+    replay = _run(
+        [str(installed.platoon), "replay", str(recording), "--json"],
+        cwd=tmp_path,
+    )
+    assert replay.returncode == 0, _output(replay)
+    summary = json.loads(replay.stdout)
+    assert summary["verified"] is True
+    assert summary["tasks"][child_id]["state"] == "cancelled"
+    assert summary["tasks"][root_id]["state"] == "failed"
+    assert summary["tasks"][root_id]["failure_reason"] == "子任务被人工取消"
+
+
+def test_cli_install_run_and_error_paths_journey(installed: Installed, tmp_path: Path) -> None:
+    """安装后的 CLI 在声明、启动、回放与远程审批错误路径上都给稳定错误码，不泄露 traceback。"""
+    good = _write(tmp_path / "good-org.yaml", TAKEOVER_ORG)
+
+    valid = _run([str(installed.platoon), "validate", str(good), "--json"], cwd=tmp_path)
+    assert valid.returncode == 0, _output(valid)
+    assert json.loads(valid.stdout)["org"] == "journey-takeover"
+
+    missing = _run(
+        [str(installed.platoon), "validate", str(tmp_path / "missing.yaml")],
+        cwd=tmp_path,
+    )
+    assert missing.returncode == 2, _output(missing)
+    assert "invalid_org_spec" in missing.stderr
+    assert "Traceback" not in missing.stderr
+
+    bad = _write(tmp_path / "bad-org.yaml", "org: bad\nroles:\n  pm:\n    budget: 10\n")
+    invalid = _run([str(installed.platoon), "validate", str(bad)], cwd=tmp_path)
+    assert invalid.returncode == 2, _output(invalid)
+    assert "invalid_org_spec" in invalid.stderr
+    assert "platoon validate" in invalid.stderr
+    assert "Traceback" not in invalid.stderr
+
+    broken_turns = _write(tmp_path / "broken-turns.yaml", "pm:\n  - {action: explode}\n")
+    broken_run = _run(
+        [
+            str(installed.platoon),
+            "run",
+            str(good),
+            "--script",
+            str(broken_turns),
+            "--record-dir",
+            str(tmp_path / "broken-recordings"),
+        ],
+        cwd=tmp_path,
+    )
+    assert broken_run.returncode == 1, _output(broken_run)
+    assert "cli_error" in broken_run.stderr
+    assert "Traceback" not in broken_run.stderr
+
+    not_a_dir = _write(tmp_path / "not-a-dir", "x")
+    bad_record_dir = _run(
+        [str(installed.platoon), "run", str(good), "--record-dir", str(not_a_dir)],
+        cwd=tmp_path,
+    )
+    assert bad_record_dir.returncode == 1, _output(bad_record_dir)
+    assert "cli_error" in bad_record_dir.stderr
+    assert "Traceback" not in bad_record_dir.stderr
+
+    replay_dir = _run([str(installed.platoon), "replay", str(tmp_path)], cwd=tmp_path)
+    assert replay_dir.returncode == 1, _output(replay_dir)
+    assert "cli_error" in replay_dir.stderr
+    assert "replay" in replay_dir.stderr
+    assert "Traceback" not in replay_dir.stderr
+
+    unreachable = _run(
+        [str(installed.platoon), "approvals", "--url", "http://127.0.0.1:1", "--timeout", "1"],
+        cwd=tmp_path,
+    )
+    assert unreachable.returncode == 1, _output(unreachable)
+    assert "cli_error" in unreachable.stderr
+    assert "platoon serve" in unreachable.stderr
+    assert "Traceback" not in unreachable.stderr
+
+    missing_payload = _run(
+        [str(installed.platoon), "takeover", "t1", "continue", "--url", "http://127.0.0.1:1"],
+        cwd=tmp_path,
+    )
+    assert missing_payload.returncode == 2, _output(missing_payload)
+    assert "需要 payload" in missing_payload.stderr
+    assert "Traceback" not in missing_payload.stderr
 
 
 def test_http_channel_journey(installed: Installed, tmp_path: Path) -> None:

@@ -13,6 +13,7 @@ from tests.e2e.harness import (
     ERR_TOOL_NOT_ALLOWED,
     REASON_AGENT_SUSPENDED,
     REASON_ASSIGNEE_LOST,
+    expect_error,
     stays,
     turn,
     wait_until,
@@ -173,6 +174,26 @@ def test_F_SUP_003_d_human_can_cancel(launch, model):
     org = launch()
     t = _rejected_three_times(org, model)
     org.takeover(t["id"], "cancel")
+    org.wait_task(t["id"], "cancelled")
+
+
+@pytest.mark.feature("F-SUP-003")
+def test_F_SUP_003_h_python_takeover_validates_payloads_like_http(launch, model):
+    """P65-05：Python 与 HTTP 的 takeover payload 规则一致，非法输入不改变任务状态。"""
+    org = launch()
+    t = _rejected_three_times(org, model)
+
+    expect_error(lambda: org.takeover(t["id"], "continue", None), "invalid_request")
+    expect_error(lambda: org.takeover(t["id"], "continue", ""), "invalid_request")
+    expect_error(lambda: org.takeover(t["id"], "continue", 123), "invalid_request")
+    expect_error(lambda: org.takeover(t["id"], "deliver", None), "invalid_request")
+
+    # 被拒绝的接管不能改变状态，也不能污染录制。
+    assert org.task(t["id"])["state"] == "awaiting_human"
+    assert [item["id"] for item in org.approvals()] == [t["id"]]
+
+    # cancel 的 payload 可选，仍然可以关闭审批。
+    org.takeover(t["id"], "cancel", {"ignored": True})
     org.wait_task(t["id"], "cancelled")
 
 

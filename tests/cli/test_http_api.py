@@ -41,6 +41,40 @@ pm:
   - {action: deliver, status: success, artifact: http-1}
 """
 
+APPROVAL_SPEC = """\
+org: approval-demo
+roles:
+  pm:
+    reports_to: null
+    budget: 10000
+    model: scripted
+  dev:
+    reports_to: pm
+    budget: 10000
+    model: scripted
+supervision:
+  heartbeat_timeout_s: 1.0
+  max_rejections: 2
+  max_violations: 2
+  max_invalid_outputs: 2
+"""
+
+APPROVAL_SCRIPT = """\
+pm:
+  - {action: delegate, to: dev, goal: 实现登录接口, acceptance: 单测通过}
+  - {action: wait}
+  - {action: reject, reason: 缺少错误处理}
+  - {action: wait}
+  - {action: reject, reason: 还是不行}
+  - {action: wait}
+  - {action: reject, reason: 第三次仍不行}
+  - {action: wait}
+dev:
+  - {action: deliver, status: success, artifact: login_v1.py}
+  - {action: deliver, status: success, artifact: login_v2.py}
+  - {action: deliver, status: success, artifact: login_v3.py}
+"""
+
 pytestmark = pytest.mark.v2
 
 
@@ -71,13 +105,12 @@ def _request(
         return exc.code, body
 
 
-@pytest.fixture
-def server(tmp_path: Path):
+def _serve(tmp_path: Path, spec_text: str, script_text: str):
     spec = tmp_path / "org.yaml"
     script = tmp_path / "script.yaml"
     record_dir = tmp_path / "recordings"
-    spec.write_text(SPEC, encoding="utf-8")
-    script.write_text(SCRIPT, encoding="utf-8")
+    spec.write_text(spec_text, encoding="utf-8")
+    script.write_text(script_text, encoding="utf-8")
 
     env = os.environ.copy()
     existing = env.get("PYTHONPATH")
@@ -133,6 +166,27 @@ def server(tmp_path: Path):
             for stream in (proc.stdout, proc.stderr):
                 if stream is not None:
                     stream.close()
+
+
+@pytest.fixture
+def server(tmp_path: Path):
+    yield from _serve(tmp_path, SPEC, SCRIPT)
+
+
+@pytest.fixture
+def approval_server(tmp_path: Path):
+    yield from _serve(tmp_path, APPROVAL_SPEC, APPROVAL_SCRIPT)
+
+
+def _wait_for_approval(url: str, *, timeout: float = 10.0) -> dict[str, Any]:
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        status, page = _request(f"{url}/approvals")
+        assert status == 200
+        if page["total"]:
+            return page["approvals"][0]
+        time.sleep(0.05)
+    raise AssertionError("等待审批任务超时")
 
 
 def _readline(stream: Any, *, timeout: float) -> str:
@@ -263,6 +317,116 @@ def test_F_COMM_004_method_not_allowed_is_distinct_from_unknown_route(server: st
     assert status == 405
     assert error["error"] == "method_not_allowed"
     assert headers["Allow"] == "POST"
+
+
+@pytest.mark.feature("F-COMM-004")
+def test_F_COMM_004_approvals_endpoint_lists_waiting_tasks(approval_server: str):
+    status, created = _request(
+        f"{approval_server}/tasks",
+        method="POST",
+        payload={"goal": "交付登录功能", "acceptance": "可以登录", "to": "pm"},
+    )
+    assert status == 202
+    assert created["task"] == "t1"
+
+    item = _wait_for_approval(approval_server)
+    assert item["id"] == "t2"
+    assert item["state"] == "awaiting_human"
+    assert "连续打回 3 次" in item["reason"]
+    actions = {action["decision"]: action for action in item["actions"]}
+    assert set(actions) == {"continue", "deliver", "cancel"}
+    assert actions["continue"]["requires_payload"] is True
+    assert actions["deliver"]["requires_payload"] is True
+    assert actions["cancel"]["requires_payload"] is False
+
+    status, page = _request(f"{approval_server}/approvals")
+    assert status == 200
+    assert page["org"] == "approval-demo"
+    assert page["total"] == 1
+    assert page["approvals"][0]["id"] == "t2"
+
+    # 只轮询任务的客户端也能直接看到审批原因与下一步动作。
+    status, task = _request(f"{approval_server}/tasks/t2")
+    assert status == 200
+    assert task["approval"]["reason"] == item["reason"]
+    assert task["approval"]["actions"] == item["actions"]
+
+
+@pytest.mark.feature("F-COMM-004")
+def test_F_COMM_004_takeover_endpoint_validates_and_completes(approval_server: str):
+    status, created = _request(
+        f"{approval_server}/tasks",
+        method="POST",
+        payload={"goal": "交付登录功能", "acceptance": "可以登录", "to": "pm"},
+    )
+    assert status == 202
+    root = created["task"]
+    task_id = _wait_for_approval(approval_server)["id"]
+
+    status, error, headers = _request(f"{approval_server}/approvals/{task_id}/takeover", include_headers=True)
+    assert status == 405
+    assert error["error"] == "method_not_allowed"
+    assert headers["Allow"] == "POST"
+
+    status, error, headers = _request(
+        f"{approval_server}/approvals", method="POST", payload={}, include_headers=True
+    )
+    assert status == 405
+    assert error["error"] == "method_not_allowed"
+    assert headers["Allow"] == "GET"
+
+    status, error = _request(f"{approval_server}/approvals", token=None)
+    assert status == 401
+    assert error["error"] == "unauthorized"
+
+    takeover = f"{approval_server}/approvals/{task_id}/takeover"
+    status, error = _request(takeover, method="POST", payload={"decision": "explode"})
+    assert status == 400
+    assert error["error"] == "invalid_request"
+    assert "continue" in error["reason"]
+
+    status, error = _request(takeover, method="POST", payload={"decision": "continue"})
+    assert status == 400
+    assert error["error"] == "invalid_request"
+    assert "payload" in error["reason"]
+
+    status, error = _request(takeover, method="POST", payload={"decision": "deliver", "payload": None})
+    assert status == 400
+    assert error["error"] == "invalid_request"
+
+    status, error = _request(takeover, method="POST", payload={"decision": "continue", "payload": 123})
+    assert status == 400
+    assert error["error"] == "invalid_request"
+
+    status, error = _request(
+        f"{approval_server}/approvals/t-missing/takeover",
+        method="POST",
+        payload={"decision": "cancel"},
+    )
+    assert status == 404
+    assert error["error"] == "unknown_task"
+
+    status, error = _request(
+        f"{approval_server}/approvals/{root}/takeover",
+        method="POST",
+        payload={"decision": "cancel"},
+    )
+    assert status == 400
+    assert error["error"] == "invalid_state"
+
+    status, task = _request(
+        takeover,
+        method="POST",
+        payload={"decision": "deliver", "payload": {"artifact": "human.py"}},
+    )
+    assert status == 200
+    assert task["task"] == task_id
+    assert task["state"] == "succeeded"
+    assert task["result"] == {"artifact": "human.py"}
+
+    status, page = _request(f"{approval_server}/approvals")
+    assert status == 200
+    assert page["total"] == 0
 
 
 @pytest.mark.feature("F-COMM-004")

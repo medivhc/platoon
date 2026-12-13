@@ -93,10 +93,14 @@ def _wait_for_state(
                 first = waiting[0]
                 ids = "、".join(str(task["id"]) for task in waiting[:3])
                 more = " 等" if len(waiting) > 3 else ""
+                reason = str(first.get("reason") or "等待人工接管")
+                if len(reason) > 80:
+                    reason = reason[:77] + "..."
                 print(
                     f"approval_required: {len(waiting)} 个任务正在等待人工审批"
-                    f"（{ids}{more}）；在交互式 shell 中运行 approvals 查看，"
-                    f"再用 takeover {first['id']} continue|deliver|cancel（其他任务同理）。",
+                    f"（{ids}{more}）；原因：{reason}。"
+                    f"用 takeover {first['id']} continue|deliver|cancel 处理，"
+                    f"或运行 approvals 查看列表 / GET /approvals 查询。",
                     file=sys.stderr,
                 )
                 announced = True

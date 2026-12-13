@@ -49,6 +49,10 @@
 
 ### 改进
 
+- 性能基准复跑（P41）：在 P39 合入后的 `a5225ea` 上交替复跑任务吞吐、CLI 响应与安装耗时，
+  `docs/benchmarks.md` 新增第 7 节；分支与基线差异均小于 10%，顺序吞吐约 3694 tasks/s，
+  `task-direct` / `task-pm` 中位约 0.20 / 0.39ms，CLI `--version` 约 21.6ms，干净安装约
+  3.8s。分支未修改 `src/`。见 [`docs/acceptance/p41-perf-bench.md`](docs/acceptance/p41-perf-bench.md)。
 - 审计持久化性能（P39）：成员/邀请继续写 `members.json` 快照，审计改为追加式
   `record_dir/members.audit.jsonl`；纯审计动作不再重写整份成员状态，并在同一文件锁下
   跨进程读取新条目。500 条顺序任务吞吐从约 390 tasks/s 回到约 3688 tasks/s，

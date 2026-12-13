@@ -16,7 +16,7 @@ python -m tests.bench --suite e2e --throughput-tasks 500 --throughput-rounds 5
 ```
 
 结果默认输出 Markdown；`--json` 输出机器可读格式，`--output PATH` 写入文件。当前基线数字与
-环境说明见 [docs/benchmarks.md](../../docs/benchmarks.md) 第 6 节。
+环境说明见 [docs/benchmarks.md](../../docs/benchmarks.md) 第 6–7 节。
 
 ## 目录
 

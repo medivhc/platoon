@@ -6,6 +6,7 @@ import copy
 import shutil
 import tempfile
 from collections import defaultdict, deque
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -13,7 +14,7 @@ from . import _timing
 from .errors import ERR_INVALID_RECORDING, ERR_REPLAY_DIVERGED, PlatoonError
 from .org import Org
 from .recorder import Recording, load_recording
-from .spec import parse_spec
+from .spec import OrgSpec, parse_spec
 
 _INVALID = {"action": "__invalid__"}
 
@@ -61,13 +62,7 @@ class Replayer:
         self.model = model
 
     def run(self) -> Org:
-        spec_data = self.recording.get("org")
-        if not isinstance(spec_data, dict):
-            raise _invalid("录制缺少组织声明，无法回放")
-        try:
-            spec = parse_spec(spec_data)
-        except PlatoonError as exc:
-            raise _invalid(f"组织声明无法重建：{exc.reason or exc}") from exc
+        spec = _spec_from_recording(self.recording, invalid=_invalid, action="回放")
 
         replay_model = ReplayModel(list(self.recording.get("model_calls") or []))
         record_dir = Path(tempfile.mkdtemp(prefix="platoon-replay-"))
@@ -167,6 +162,22 @@ def _compare(kind: str, expected: list[Any], actual: list[Any]) -> None:
             raise _diverged(f"{kind} 在第 {index} 项分叉：录制 {expected[index]!r}，回放 {actual[index]!r}")
     if len(expected) != len(actual):
         raise _diverged(f"{kind} 长度不一致：录制 {len(expected)}，回放 {len(actual)}")
+
+
+def _spec_from_recording(
+    recording: Recording,
+    *,
+    invalid: Callable[[str], PlatoonError],
+    action: str,
+) -> OrgSpec:
+    """从录制里的组织声明重建 ``OrgSpec``；错误文案由调用方（回放/对比）决定。"""
+    data = recording.get("org")
+    if not isinstance(data, dict):
+        raise invalid(f"录制缺少组织声明，无法{action}")
+    try:
+        return parse_spec(data)
+    except PlatoonError as exc:
+        raise invalid(f"组织声明无法重建：{exc.reason or exc}") from exc
 
 
 def _invalid(reason: str) -> PlatoonError:

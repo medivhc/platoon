@@ -4,9 +4,6 @@ from __future__ import annotations
 
 import io
 import json
-import os
-import subprocess
-import sys
 import tomllib
 from pathlib import Path
 from typing import Any
@@ -14,9 +11,9 @@ from typing import Any
 import pytest
 
 import platoon.cli as cli
+from tests.support.cli import run_cli, write_text
 
 REPO = Path(__file__).resolve().parents[2]
-SRC = REPO / "src"
 
 SPEC = """\
 org: cli-demo
@@ -71,25 +68,10 @@ dev:
 """
 
 
-def _run(args: list[str], *, cwd: Path, input_text: str | None = None) -> subprocess.CompletedProcess[str]:
-    env = os.environ.copy()
-    existing = env.get("PYTHONPATH")
-    env["PYTHONPATH"] = str(SRC) + (os.pathsep + existing if existing else "")
-    return subprocess.run(
-        [sys.executable, "-m", "platoon", *args],
-        cwd=cwd,
-        env=env,
-        input=input_text,
-        text=True,
-        capture_output=True,
-        timeout=120,
-        check=False,
-    )
+_run = run_cli
 
 
-def _write(path: Path, text: str) -> Path:
-    path.write_text(text, encoding="utf-8")
-    return path
+_write = write_text
 
 
 def test_pyproject_declares_console_script() -> None:

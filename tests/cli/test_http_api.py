@@ -6,22 +6,15 @@
 from __future__ import annotations
 
 import json
-import os
-import queue
-import signal
-import subprocess
-import sys
-import threading
 import time
 from pathlib import Path
 from typing import Any
-from urllib.error import HTTPError
-from urllib.request import Request, urlopen
 
 import pytest
 
-REPO = Path(__file__).resolve().parents[2]
-SRC = REPO / "src"
+from tests.support.cli import write_text
+from tests.support.http import request_json, request_text, serve_org
+
 TOKEN = "w18-secret"
 
 SPEC = """\
@@ -104,102 +97,30 @@ def _request(
     raw: bytes | None = None,
     include_headers: bool = False,
 ) -> Any:
-    data = raw if raw is not None else (json.dumps(payload).encode("utf-8") if payload is not None else None)
-    headers = {"Content-Type": "application/json"}
-    if token is not None:
-        headers["Authorization"] = f"Bearer {token}"
-    request = Request(url, data=data, method=method, headers=headers)
-    try:
-        with urlopen(request, timeout=10) as response:
-            body = json.loads(response.read())
-            if include_headers:
-                return response.status, body, dict(response.headers)
-            return response.status, body
-    except HTTPError as exc:
-        body = json.loads(exc.read())
-        if include_headers:
-            return exc.code, body, dict(exc.headers)
-        return exc.code, body
+    return request_json(
+        url,
+        token=token,
+        method=method,
+        payload=payload,
+        raw=raw,
+        include_headers=include_headers,
+    )
 
 
-def _request_text(
-    url: str,
-    *,
-    method: str = "GET",
-    token: str | None = TOKEN,
-) -> tuple[int, str, dict[str, str]]:
-    headers = {}
-    if token is not None:
-        headers["Authorization"] = f"Bearer {token}"
-    request = Request(url, method=method, headers=headers)
-    try:
-        with urlopen(request, timeout=10) as response:
-            return response.status, response.read().decode("utf-8"), dict(response.headers)
-    except HTTPError as exc:
-        return exc.code, exc.read().decode("utf-8"), dict(exc.headers)
+def _request_text(url: str, *, token: str | None = TOKEN) -> tuple[int, str, dict[str, str]]:
+    return request_text(url, token=token)
 
 
 def _serve(tmp_path: Path, spec_text: str, script_text: str):
-    spec = tmp_path / "org.yaml"
-    script = tmp_path / "script.yaml"
-    record_dir = tmp_path / "recordings"
-    spec.write_text(spec_text, encoding="utf-8")
-    script.write_text(script_text, encoding="utf-8")
-
-    env = os.environ.copy()
-    existing = env.get("PYTHONPATH")
-    env["PYTHONPATH"] = str(SRC) + (os.pathsep + existing if existing else "")
-    proc = subprocess.Popen(
-        [
-            sys.executable,
-            "-m",
-            "platoon",
-            "serve",
-            str(spec),
-            "--script",
-            str(script),
-            "--record-dir",
-            str(record_dir),
-            "--port",
-            "0",
-            "--token",
-            TOKEN,
-            "--json",
-        ],
+    spec = write_text(tmp_path / "org.yaml", spec_text)
+    script = write_text(tmp_path / "script.yaml", script_text)
+    yield from serve_org(
         cwd=tmp_path,
-        env=env,
-        text=True,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
+        spec_path=spec,
+        script_path=script,
+        record_dir=tmp_path / "recordings",
+        token=TOKEN,
     )
-    try:
-        assert proc.stdout is not None
-        line = _readline(proc.stdout, timeout=20)
-        if not line:
-            detail = _stderr_when_stopped(proc)
-            raise AssertionError(f"HTTP 服务启动失败：{detail}")
-        info = json.loads(line)
-        assert info["event"] == "listening"
-        yield info["url"]
-    finally:
-        try:
-            if proc.poll() is None:
-                # Windows 的 Popen.send_signal(SIGINT) 不能可靠地走 Ctrl+C 路径；
-                # 清理阶段用 terminate 即可，服务语义由 POSIX CI 覆盖。
-                if os.name == "nt":
-                    proc.terminate()
-                else:
-                    proc.send_signal(signal.SIGINT)
-                try:
-                    proc.wait(timeout=10)
-                except subprocess.TimeoutExpired:
-                    proc.kill()
-                    proc.wait(timeout=10)
-        finally:
-            # 显式关闭管道，避免解释器退出时触发 ResourceWarning。
-            for stream in (proc.stdout, proc.stderr):
-                if stream is not None:
-                    stream.close()
 
 
 @pytest.fixture
@@ -226,27 +147,6 @@ def _wait_for_approval(url: str, *, timeout: float = 10.0) -> dict[str, Any]:
             return page["approvals"][0]
         time.sleep(0.05)
     raise AssertionError("等待审批任务超时")
-
-
-def _readline(stream: Any, *, timeout: float) -> str:
-    """从管道读一行，带超时；兼容 Windows 上 select 不支持管道的事实。"""
-    lines: queue.Queue[str] = queue.Queue(maxsize=1)
-    threading.Thread(target=lambda: lines.put(stream.readline()), daemon=True).start()
-    try:
-        return lines.get(timeout=timeout)
-    except queue.Empty:
-        return ""
-
-
-def _stderr_when_stopped(proc: subprocess.Popen[str]) -> str:
-    if proc.poll() is None:
-        proc.terminate()
-        try:
-            proc.wait(timeout=5)
-        except subprocess.TimeoutExpired:
-            proc.kill()
-    assert proc.stderr is not None
-    return proc.stderr.read()
 
 
 @pytest.mark.feature("F-COMM-004")

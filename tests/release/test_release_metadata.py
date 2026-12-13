@@ -7,8 +7,9 @@ import os
 import re
 import subprocess
 import sys
-import tomllib
 from pathlib import Path
+
+from tests.support.cli import project_version
 
 REPO = Path(__file__).resolve().parents[2]
 EXPECTED_VERSION = "1.2.0"
@@ -37,8 +38,7 @@ def _run(
 
 
 def _project_version() -> str:
-    data = tomllib.loads((REPO / "pyproject.toml").read_text(encoding="utf-8"))
-    return str(data["project"]["version"])
+    return project_version()
 
 
 def test_project_version_is_the_current_release() -> None:

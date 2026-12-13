@@ -14,6 +14,7 @@ from pathlib import Path
 
 import pytest
 
+from tests.support.cli import run_cli
 from tools import check_cli_examples
 
 pytestmark = pytest.mark.feature("F-CLI-009")
@@ -22,19 +23,7 @@ REPO = Path(__file__).resolve().parents[2]
 SRC = REPO / "src"
 
 
-def _run(args: list[str], *, cwd: Path) -> subprocess.CompletedProcess[str]:
-    env = os.environ.copy()
-    existing = env.get("PYTHONPATH")
-    env["PYTHONPATH"] = str(SRC) + (os.pathsep + existing if existing else "")
-    return subprocess.run(
-        [sys.executable, "-m", "platoon", *args],
-        cwd=cwd,
-        env=env,
-        text=True,
-        capture_output=True,
-        timeout=120,
-        check=False,
-    )
+_run = run_cli
 
 
 def _example(command: str, index: int = 0) -> list[str]:

@@ -8,10 +8,7 @@ P34 补齐了错误码到提示的映射，但没有覆盖“用户真的按错�
 from __future__ import annotations
 
 import json
-import os
 import socket
-import subprocess
-import sys
 from pathlib import Path
 from typing import Any
 
@@ -20,11 +17,10 @@ import pytest
 import platoon.api as api
 import platoon.cli as cli
 import platoon.httpapi as httpapi
+from tests.support.cli import assert_no_traceback, run_cli, write_spec
 
 pytestmark = pytest.mark.feature("F-CLI-009")
 
-REPO = Path(__file__).resolve().parents[2]
-SRC = REPO / "src"
 
 SPEC = """\
 org: journey
@@ -36,32 +32,14 @@ roles:
 """
 
 
-def _run(
-    args: list[str], *, cwd: Path, input_text: str | None = None, timeout: int = 60
-) -> subprocess.CompletedProcess[str]:
-    env = os.environ.copy()
-    existing = env.get("PYTHONPATH")
-    env["PYTHONPATH"] = str(SRC) + (os.pathsep + existing if existing else "")
-    return subprocess.run(
-        [sys.executable, "-m", "platoon", *args],
-        cwd=cwd,
-        env=env,
-        input=input_text,
-        text=True,
-        capture_output=True,
-        timeout=timeout,
-        check=False,
-    )
+_run = run_cli
 
 
 def _spec(tmp_path: Path) -> Path:
-    path = tmp_path / "org.yaml"
-    path.write_text(SPEC, encoding="utf-8")
-    return path
+    return write_spec(tmp_path, SPEC)
 
 
-def _assert_no_traceback(result: subprocess.CompletedProcess[str]) -> None:
-    assert "Traceback" not in result.stderr, result.stderr
+_assert_no_traceback = assert_no_traceback
 
 
 @pytest.mark.parametrize("args", [["run"], ["validate"], ["replay"], ["compare"], ["serve"]])

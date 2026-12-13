@@ -14,6 +14,8 @@ from pathlib import Path
 
 import pytest
 
+from tests.support.cli import write_text
+
 REPO = Path(__file__).resolve().parents[2]
 SCRIPTS = REPO / "scripts"
 DEMO = REPO / "examples" / "demo"
@@ -67,9 +69,7 @@ def _run(
 
 
 def _write(path: Path, text: str) -> Path:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(text, encoding="utf-8")
-    return path
+    return write_text(path, text, ensure_parent=True)
 
 
 def test_five_minute_demo_runs_and_replays(tmp_path: Path) -> None:

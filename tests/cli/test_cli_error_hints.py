@@ -10,9 +10,7 @@ from __future__ import annotations
 
 import io
 import json
-import os
 import subprocess
-import sys
 import time
 from pathlib import Path
 from typing import Any
@@ -30,11 +28,10 @@ from platoon.kb import KnowledgeBase, KnowledgeEntry
 from platoon.membership import MemberRegistry
 from platoon.task import TaskTable
 from platoon.workspace import Workspace
+from tests.support.cli import run_cli, write_text
 
 pytestmark = pytest.mark.feature("F-CLI-009")
 
-REPO = Path(__file__).resolve().parents[2]
-SRC = REPO / "src"
 
 SPEC = """\
 org: hint-demo
@@ -88,25 +85,10 @@ rate_limit:
 """
 
 
-def _run(args: list[str], *, cwd: Path, input_text: str | None = None) -> subprocess.CompletedProcess[str]:
-    env = os.environ.copy()
-    existing = env.get("PYTHONPATH")
-    env["PYTHONPATH"] = str(SRC) + (os.pathsep + existing if existing else "")
-    return subprocess.run(
-        [sys.executable, "-m", "platoon", *args],
-        cwd=cwd,
-        env=env,
-        input=input_text,
-        text=True,
-        capture_output=True,
-        timeout=120,
-        check=False,
-    )
+_run = run_cli
 
 
-def _write(path: Path, text: str) -> Path:
-    path.write_text(text, encoding="utf-8")
-    return path
+_write = write_text
 
 
 def _exported_run(tmp_path: Path) -> Path:

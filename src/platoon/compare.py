@@ -14,8 +14,8 @@ from . import _timing
 from .errors import ERR_INVALID_RECORDING, ERR_REPLAY_DIVERGED, PlatoonError
 from .org import Org
 from .recorder import Recording, load_recording
-from .replay import ReplayModel, _reject_scheduler_panics
-from .spec import OrgSpec, load_spec, parse_spec
+from .replay import ReplayModel, _reject_scheduler_panics, _spec_from_recording
+from .spec import OrgSpec, load_spec
 
 _TASK_FIELDS = ("state", "rejections", "result", "failure_reason")
 _BUDGET_FIELDS = ("used", "limit")
@@ -77,13 +77,7 @@ def compare(
 
 
 def _recording_spec(recording: Recording) -> OrgSpec:
-    data = recording.get("org")
-    if not isinstance(data, dict):
-        raise _invalid("录制缺少组织声明，无法对比")
-    try:
-        return parse_spec(data)
-    except PlatoonError as exc:
-        raise _invalid(f"组织声明无法重建：{exc.reason or exc}") from exc
+    return _spec_from_recording(recording, invalid=_invalid, action="对比")
 
 
 def _baseline(recording: Recording, spec: OrgSpec) -> dict[str, Any]:

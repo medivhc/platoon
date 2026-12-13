@@ -10,25 +10,17 @@
 from __future__ import annotations
 
 import json
-import os
-import queue
-import signal
-import subprocess
-import sys
-import threading
 import time
 from dataclasses import dataclass
 from http.client import HTTPMessage
 from pathlib import Path
 from typing import Any
-from urllib.error import HTTPError
 from urllib.parse import quote
-from urllib.request import HTTPRedirectHandler, Request, build_opener, urlopen
 
 import pytest
 
-REPO = Path(__file__).resolve().parents[2]
-SRC = REPO / "src"
+from tests.support.cli import json_result, run_cli, write_spec
+from tests.support.http import request_raw, serve_org
 
 SPEC = """\
 org: p45-members
@@ -57,30 +49,14 @@ members:
 """
 
 
-def _run(args: list[str], *, cwd: Path, timeout: int = 60) -> subprocess.CompletedProcess[str]:
-    env = os.environ.copy()
-    existing = env.get("PYTHONPATH")
-    env["PYTHONPATH"] = str(SRC) + (os.pathsep + existing if existing else "")
-    return subprocess.run(
-        [sys.executable, "-m", "platoon", *args],
-        cwd=cwd,
-        env=env,
-        text=True,
-        capture_output=True,
-        timeout=timeout,
-        check=False,
-    )
+_run = run_cli
 
 
 def _spec(tmp_path: Path) -> Path:
-    path = tmp_path / "org.yaml"
-    path.write_text(SPEC, encoding="utf-8")
-    return path
+    return write_spec(tmp_path, SPEC)
 
 
-def _json(result: subprocess.CompletedProcess[str]) -> Any:
-    assert result.returncode == 0, result.stderr
-    return json.loads(result.stdout)
+_json = json_result
 
 
 @dataclass
@@ -90,68 +66,12 @@ class RunningServer:
     record_dir: Path
 
 
-def _readline(stream: Any, *, timeout: float) -> str:
-    lines: queue.Queue[str] = queue.Queue(maxsize=1)
-    threading.Thread(target=lambda: lines.put(stream.readline()), daemon=True).start()
-    try:
-        return lines.get(timeout=timeout)
-    except queue.Empty:
-        return ""
-
-
 @pytest.fixture
 def server(tmp_path: Path):
     spec = _spec(tmp_path)
     record_dir = tmp_path / "recordings"
-    env = os.environ.copy()
-    existing = env.get("PYTHONPATH")
-    env["PYTHONPATH"] = str(SRC) + (os.pathsep + existing if existing else "")
-    proc = subprocess.Popen(
-        [
-            sys.executable,
-            "-m",
-            "platoon",
-            "serve",
-            str(spec),
-            "--record-dir",
-            str(record_dir),
-            "--port",
-            "0",
-            "--json",
-        ],
-        cwd=tmp_path,
-        env=env,
-        text=True,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
-    )
-    try:
-        assert proc.stdout is not None
-        line = _readline(proc.stdout, timeout=20)
-        if not line:
-            if proc.poll() is None:
-                proc.terminate()
-            assert proc.stderr is not None
-            raise AssertionError(f"HTTP 服务启动失败：{proc.stderr.read()}")
-        info = json.loads(line)
-        assert info["event"] == "listening"
-        yield RunningServer(info["url"], spec, record_dir)
-    finally:
-        try:
-            if proc.poll() is None:
-                if os.name == "nt":
-                    proc.terminate()
-                else:
-                    proc.send_signal(signal.SIGINT)
-                try:
-                    proc.wait(timeout=10)
-                except subprocess.TimeoutExpired:
-                    proc.kill()
-                    proc.wait(timeout=10)
-        finally:
-            for stream in (proc.stdout, proc.stderr):
-                if stream is not None:
-                    stream.close()
+    for url in serve_org(cwd=tmp_path, spec_path=spec, record_dir=record_dir):
+        yield RunningServer(url, spec, record_dir)
 
 
 def _http(
@@ -162,18 +82,13 @@ def _http(
     headers: dict[str, str] | None = None,
     follow_redirects: bool = True,
 ) -> tuple[int, HTTPMessage, bytes]:
-    request = Request(url, data=data, method=method, headers=headers or {})
-    opener = urlopen if follow_redirects else build_opener(_NoRedirect).open
-    try:
-        with opener(request, timeout=10) as response:
-            return response.status, response.headers, response.read()
-    except HTTPError as exc:
-        return exc.code, exc.headers, exc.read()
-
-
-class _NoRedirect(HTTPRedirectHandler):
-    def redirect_request(self, req, fp, code, msg, headers, newurl):  # type: ignore[override]
-        return None
+    return request_raw(
+        url,
+        method=method,
+        data=data,
+        headers=headers,
+        follow_redirects=follow_redirects,
+    )
 
 
 def _invite(spec: Path, record_dir: Path, name: str, *, ttl: str | None = None) -> dict[str, Any]:

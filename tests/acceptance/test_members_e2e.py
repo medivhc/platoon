@@ -45,6 +45,13 @@ def test_members_e2e_covers_invitation_acceptance_audit_and_paging(tmp_path: Pat
     assert all(phase["ok"] for phase in phases.values()), phases
 
     evidence = summary["evidence"]
+    assert evidence["invite"]["boundaries"] == {
+        "duplicate": {"exit_code": 2, "error": "member_exists"},
+        "duplicate_member_unchanged": True,
+        "invalid_role": {"exit_code": 2, "error": "invalid choice"},
+        "invalid_ttl": {"exit_code": 2, "error": "大于 0"},
+    }
+
     assert evidence["accept"]["form_status"] == 303
     assert evidence["accept"]["member"] == {"name": "dave", "role": "member", "invited_by": "bob"}
 
@@ -55,16 +62,37 @@ def test_members_e2e_covers_invitation_acceptance_audit_and_paging(tmp_path: Pat
         "target": "alice",
         "detail": {"from": "owner", "to": "member"},
     }
+    assert evidence["role"]["boundaries"] == {
+        "unknown_member": {"exit_code": 2, "error": "member_not_found"},
+        "invalid_role": {"exit_code": 2, "error": "invalid choice"},
+    }
 
     assert evidence["paging"]["cli_next_offset"] == 2
     assert evidence["paging"]["cli_last_page"] == ["erin", "frank"]
+    assert evidence["paging"]["cli_offset_past_end"] == {
+        "items": 0,
+        "total": 6,
+        "next_offset": None,
+    }
+    assert evidence["paging"]["cli_query_miss_total"] == 0
     assert evidence["paging"]["http_role_total"] == 3
+    assert evidence["paging"]["http_offset_past_end_items"] == 0
+    assert evidence["paging"]["http_offset_past_end_total"] == 6
     assert evidence["paging"]["invalid_limit_status"] == 400
+    assert evidence["paging"]["invalid_negative_limit_status"] == 400
 
     assert evidence["states"]["accepted"] == 409
     assert evidence["states"]["expired"] == 410
     assert evidence["states"]["revoked"] == 409
     assert evidence["states"]["unknown"] == 404
+    assert evidence["states"]["revoke_again"] == {
+        "exit_code": 2,
+        "error": "invitation_not_pending",
+    }
+    assert evidence["states"]["unknown_revoke"] == {
+        "exit_code": 2,
+        "error": "invitation_not_found",
+    }
 
     assert evidence["stop"]["invitation_log_lines"] > 0
     assert evidence["stop"]["redacted"] is True
@@ -74,7 +102,11 @@ def test_members_e2e_covers_invitation_acceptance_audit_and_paging(tmp_path: Pat
     for needle in (
         "邀请 → 接受页 → 角色/审计 → 分页筛选 → 过期/撤销",
         "浏览器接受页：查看邀请并以表单接受",
+        "邀请边界",
         "角色审计 ok",
+        "角色边界",
+        "分页边界",
+        "撤销边界",
         "日志脱敏",
         "结论：**通过**",
     ):

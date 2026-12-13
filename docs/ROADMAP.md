@@ -3,8 +3,8 @@
 本文件记录面向 GA 的后续工作。每个阶段先在分支写目标清单，实现完成后回填结果与验收证据，
 让“下一阶段做什么、做到什么程度算完成”保持可追溯。
 
-当前基线：`main` 已合并 P56 发布运维补齐与 P57 审批 UX / API 错误语义，版本进入 `1.2.0`
-发布候选；P58 统一 e2e 验收套件完成后全量测试 `596 passed, 4 skipped`。
+当前基线：`main` 已合并 P56 发布运维补齐，版本定稿为 `1.1.0`；
+P58 GA 验收边界加固后全量测试 `561 passed, 4 skipped`。
 
 ## P46 · GA 打磨（`p46-ga-polish`）
 
@@ -256,61 +256,30 @@ CHANGELOG 记录。
   文档/CLI 示例/版本检查全绿。
 - 验收记录：[`docs/acceptance/p56-release-ops.md`](acceptance/p56-release-ops.md)。
 
-## P57 · 审批 UX、API 错误语义与发布候选（`p57-approval-api-rc`）
+## P58 · GA 验收边界加固（`p58-ga-acceptance`）
 
-**目标**：在 v1.1.0 的基础上完善人工审批的下一步指引，把 CLI 与 HTTP 的错误语义收敛到
-同一份稳定契约，并把增量定稿为 v1.2.0 发布候选。
-
-### 目标清单
-
-- [x] `Org.approvals()` 每项新增 `actions`（`continue` / `deliver` / `cancel` 与
-      `requires_payload`），交互式 `approvals` 输出下一步 `takeover` 提示，空列表明确说明。
-- [x] `--wait` 超时的 `approval_required` 提示给出待审批数量与最多三个任务 ID。
-- [x] 新增共享 `error_hints.py`；CLI 与 HTTP 复用同一份错误码建议。
-- [x] HTTP 错误信封保留 `error` / `reason`，新增 `status` / `hint`；`401` 带
-      `WWW-Authenticate`，`405` 带 `Allow`，错误响应带 `Cache-Control: no-store`。
-- [x] 新增 `method_not_allowed` / `internal_error`，未捕获异常不再向客户端泄露 traceback。
-- [x] 版本三处提升为 `1.2.0`，新增 release notes，并同步 README / 用户指南 / 快速上手 /
-      发布工程与测试计数。
-- [x] 全量回归、lint、格式、类型、trace、文档计数、版本一致性全部通过。
-
-### 非目标
-
-- 不改变既有任务状态机、审批决策语义、错误码字符串或录制格式。
-- 不新增 HTTP 审批路由；本轮只统一既有错误语义与 CLI 审批指引。
-- 不创建 tag、不直接修改 `main`；发布动作留给协调者验收后执行。
-
-## P58 · 统一 e2e 验收套件（`p58-e2e-suite`）
-
-**目标**：把 P48/P49 合入的多个验收脚本收敛为一个可一键运行、可复核的 e2e 套件入口，
-让维护者不必记住各脚本的参数与报告位置。
+**目标**：在 `origin/main` 最新提交上补充成员流、审批流、回放稳定性三条 GA 验收脚本的
+边界断言与回归，确保发布前的用户路径不仅覆盖“顺利走通”，也覆盖失败输入与重复执行。
 
 ### 目标清单
 
-- [x] 新增 `scripts/e2e_suite.py`：编排 `journey`（安装 → 组织 → 下发 → 审批/返工 → 回放）、
-      `smoke`（init → turn → task → replay）、`members`（邀请 → 接受 → 角色/审计 → 分页 →
-      过期/撤销）与 `release`（录制 → 回放 → 错误恢复）四条既有验收路径。
-- [x] 新增根目录 `Makefile`：`make e2e` 运行完整套件，`make e2e-quick` 只跑 smoke + members，
-      `make e2e-json` 输出机器可读摘要，`make e2e-list` 只列出命令。
-- [x] 入口支持 `--profile`、`--only`、`--skip`、`--fail-fast`、`--timeout`、`--dry-run` 与
-      `--json`；失败、超时、启动错误都写入结果，不中断聚合报告。
-- [x] 聚合 Markdown 报告记录每步状态、耗时、退出码、覆盖证据、子报告与失败尾部；样例见
-      [`docs/acceptance/p58-e2e-suite.md`](acceptance/p58-e2e-suite.md)。
-- [x] 新增 `tests/acceptance/test_e2e_suite.py`，覆盖计划顺序、筛选、dry-run、成功/失败捕获、
-      JSON 容错与报告证据。
-- [x] 顺带修复 P57 合并遗留的 `cli_common` 退出码 re-export、`httpapi` 错误码导入与错误码目录
-      缺项，并同步 README / 用户指南测试计数。
-
-### 非目标
-
-- 不改变四条子脚本自身的场景、判定或报告格式，只负责编排与聚合。
-- 不新增业务功能、任务状态或错误码语义；`method_not_allowed` / `internal_error` 仅补目录登记。
-- 不修改并行分支，不直接修改 `main`。
+- [x] 成员流 `scripts/members_e2e.py`：补重复邀请 `member_exists`、非法角色/ttl、
+      未知成员改角色 `member_not_found`、分页越界 offset/无命中查询、重复撤销
+      `invitation_not_pending` 与未知撤销 `invitation_not_found`。
+- [x] 审批流 `scripts/journey_e2e.py`：把 t2 状态事件固定为
+      `accepted → running → delivered → running → delivered → succeeded`，核对
+      issuer/assignee、单次 submit 人类操作；新增 `t2` 子集回放与未知任务过滤断言。
+- [x] 回放稳定性 `scripts/e2e_release.py`：新增重复回放一致性、缺失录制、结构缺失录制、
+      空录制与未知任务过滤五条边界检查，全部要求稳定错误码且无 traceback。
+- [x] 新增/扩展 `tests/acceptance/` 回归：发布回放边界用例、成员脚本缺失 CLI 的失败报告、
+      并在既有成员/旅程用例中断言新证据。
+- [x] 同步 README、USER-GUIDE、ROADMAP、CHANGELOG 与 `tests/acceptance/README.md`。
+- [x] 全量门槛通过：`PLATOON_PENDING=xfail pytest tests -q`、ruff、mypy、
+      `tools/check_trace.py`、`tools/check_version.py`、`tools/check_docs.py --verify-count`。
 
 ### 执行结果（2026-12-13）
 
-- `make e2e`：4/4 子套件通过，聚合报告见
-  [`docs/acceptance/p58-e2e-suite.md`](acceptance/p58-e2e-suite.md)。
-- 全量测试：`596 passed, 4 skipped`；`ruff`、`ruff format --check`、`mypy`、trace、
-  文档/CLI 示例/版本检查全绿。
-
+- 成员流 8/8 阶段、审批旅程 5/5 阶段、发布回放 15/15 检查（`--skip-runtime` 14/14）全部通过。
+- 全量测试：`561 passed, 4 skipped`；跳过项为 3 条 Windows/PowerShell 用例 +
+  1 条 `platoon.api` 自检。
+- 验收记录：[`docs/acceptance/p58-ga-acceptance.md`](acceptance/p58-ga-acceptance.md)。

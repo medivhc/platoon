@@ -7,40 +7,13 @@
 
 ### 新增
 
-- 统一 e2e 验收套件（P58）：新增 `scripts/e2e_suite.py` 与根目录 `Makefile`，把 P48/P49
-  合入的用户旅程、源码 smoke、成员流与发布端到端四条验收脚本编排为 `make e2e`
-  （`journey + smoke + members + release`）一次运行；`make e2e-quick` 只跑
-  `smoke + members`。入口支持 `--profile` / `--only` / `--skip` / `--fail-fast` /
-  `--dry-run` / `--json`，聚合输出每步状态、耗时、覆盖证据与失败尾部，样例见
-  [`docs/acceptance/p58-e2e-suite.md`](docs/acceptance/p58-e2e-suite.md)。新增
-  `tests/acceptance/test_e2e_suite.py` 守住计划、筛选、JSON 摘要与报告格式。
-
-### 修复
-
-- 修复 `p57-approval-api-rc` 合并后的回归（P58 顺带）：恢复 `cli_common` 对退出码常量的
-  re-export，补齐 `httpapi` 对 `permission_denied` / `method_not_allowed` 等错误码的导入；
-  把 P57 新增的 `method_not_allowed` 与 `internal_error` 补入错误码目录和用户指南 6.6，
-  使目录、CLI、HTTP 映射与文档重新一致，全量测试恢复为 `596 passed, 4 skipped`。
-
-## [1.2.0] - 2026-12-13
-
-### 新增
-
-- 审批 UX 完善（P57）：`Org.approvals()` 的每项在 `reason` 之外新增 `actions`，列出
-  `continue` / `deliver` / `cancel` 三种决策及是否需要 payload，CLI、HTTP 客户端与其他 UI
-  可复用同一份下一步动作，不需要各自硬编码。交互式 shell 的 `approvals` 在没有待审批任务时
-  明确提示，在有任务时追加 `takeover <id> continue|deliver|cancel`；`--wait` 超时提示会给出
-  待审批任务数量与最多三个任务 ID。见
-  [`docs/acceptance/p57-approval-api-rc.md`](docs/acceptance/p57-approval-api-rc.md)。
-- API 错误语义统一（P57）：新增 `src/platoon/error_hints.py`，把错误码到可执行建议的映射从
-  CLI 抽成共享模块；HTTP 错误信封在保留 `error` / `reason` 的同时增加 `status` 与 `hint`，
-  `401` 附 `WWW-Authenticate: Bearer`，`405` 附 `Allow`，错误响应统一 `Cache-Control: no-store`。
-  新增 `method_not_allowed` 与 `internal_error` 两个稳定错误码：前者区分“路径存在但方法不对”
-  与未知路由，后者把未捕获异常收敛为 500 且不泄露 traceback。见
-  [`docs/acceptance/p57-approval-api-rc.md`](docs/acceptance/p57-approval-api-rc.md)。
-- 发布候选 v1.2.0（P57）：版本三处统一提升为 `1.2.0`，新增
-  [`docs/release-notes/v1.2.0.md`](docs/release-notes/v1.2.0.md)，同步 README / 用户指南 /
-  快速上手 / 发布工程的版本与测试计数。
+- GA 验收边界加固（P58）：成员流脚本补重复邀请 `member_exists`、非法角色/ttl、未知成员
+  改角色、分页越界 offset/无命中查询、重复/未知撤销；审批旅程固定
+  `accepted → running → delivered → running → delivered → succeeded` 事件序列，并把 `t2`
+  子集回放与未知任务过滤纳入断言；发布回放验收新增重复回放一致性、缺失/结构缺失/空录制
+  与未知任务五条边界检查。新增发布回放验收与成员脚本缺失 CLI 的 acceptance 回归，全量
+  测试同步为 `561 passed, 4 skipped`。见
+  [`docs/acceptance/p58-ga-acceptance.md`](docs/acceptance/p58-ga-acceptance.md)。
 - 发布物校验（P56）：新增 `scripts/verify_artifact.py`，从 `dist/` 定位与
   `pyproject.toml` 版本一致的 sdist，校验 tarball 可完整读取、无绝对路径/盘符/`..`
   成员、单一 `platoon-<version>/` 顶层目录，并核对文件名、`PKG-INFO`、归档内

@@ -355,7 +355,79 @@ def _invite(ctx: Context) -> tuple[str, dict[str, Any]]:
     _expect(pending.get("status") == "pending", f"JSON 邀请状态不符：{pending!r}")
     _expect(pending.get("name") == "dave", f"JSON 邀请成员不符：{pending!r}")
 
-    detail = "dave/grace/heidi 已签发；JSON 查询 dave 为 pending，accept_path 可用"
+    duplicate = _run(
+        ctx,
+        "invite",
+        str(ctx.spec),
+        "bob",
+        "--role",
+        "member",
+        "--as",
+        "bob",
+        "--record-dir",
+        str(ctx.record_dir),
+        "--json",
+    )
+    _expect(duplicate.returncode == 2, f"重复邀请已存在成员应退出 2：{_output(duplicate)}")
+    _expect("member_exists" in duplicate.stderr, f"重复邀请错误码不符：{duplicate.stderr!r}")
+    _expect("Traceback" not in duplicate.stderr, "重复邀请不应输出 traceback")
+
+    existing = _json_result(
+        _run(
+            ctx,
+            "members",
+            str(ctx.spec),
+            "--query",
+            "bob",
+            "--record-dir",
+            str(ctx.record_dir),
+            "--json",
+        ),
+        "members --query bob",
+    )
+    _expect(
+        existing.get("total") == 1 and existing["items"][0].get("role") == "admin",
+        f"重复邀请改动了既有成员：{existing!r}",
+    )
+
+    invalid_role = _run(
+        ctx,
+        "invite",
+        str(ctx.spec),
+        "zoe",
+        "--role",
+        "superuser",
+        "--as",
+        "bob",
+        "--record-dir",
+        str(ctx.record_dir),
+        "--json",
+    )
+    _expect(invalid_role.returncode == 2, f"非法邀请角色应退出 2：{_output(invalid_role)}")
+    _expect("invalid choice" in invalid_role.stderr, f"非法邀请角色提示不符：{invalid_role.stderr!r}")
+    _expect("Traceback" not in invalid_role.stderr, "非法邀请角色不应输出 traceback")
+
+    invalid_ttl = _run(
+        ctx,
+        "invite",
+        str(ctx.spec),
+        "zoe",
+        "--role",
+        "member",
+        "--ttl",
+        "0",
+        "--as",
+        "bob",
+        "--record-dir",
+        str(ctx.record_dir),
+        "--json",
+    )
+    _expect(invalid_ttl.returncode == 2, f"非法 ttl 应退出 2：{_output(invalid_ttl)}")
+    _expect("大于 0" in invalid_ttl.stderr, f"非法 ttl 提示不符：{invalid_ttl.stderr!r}")
+
+    detail = (
+        "dave/grace/heidi 已签发；JSON 查询 dave 为 pending；重复邀请 member_exists、非法角色/ttl 均退出 2"
+    )
     return detail, {
         "dave": {
             "token": _redact(dave["token"]),
@@ -372,6 +444,12 @@ def _invite(ctx: Context) -> tuple[str, dict[str, Any]]:
             "accept_path": "/invitations/<token>",
         },
         "json_status": pending["status"],
+        "boundaries": {
+            "duplicate": {"exit_code": duplicate.returncode, "error": "member_exists"},
+            "duplicate_member_unchanged": True,
+            "invalid_role": {"exit_code": invalid_role.returncode, "error": "invalid choice"},
+            "invalid_ttl": {"exit_code": invalid_ttl.returncode, "error": "大于 0"},
+        },
     }
 
 
@@ -505,6 +583,40 @@ def _role(ctx: Context) -> tuple[str, dict[str, Any]]:
     _expect(rejected.returncode == 2, f"最后 owner 保护应退出 2：{_output(rejected)}")
     _expect("last_owner" in rejected.stderr, f"最后 owner 错误码不符：{rejected.stderr!r}")
 
+    unknown = _run(
+        ctx,
+        "role",
+        str(ctx.spec),
+        "nobody",
+        "admin",
+        "--as",
+        "alice",
+        "--record-dir",
+        str(ctx.record_dir),
+        "--json",
+    )
+    _expect(unknown.returncode == 2, f"未知成员改角色应退出 2：{_output(unknown)}")
+    _expect("member_not_found" in unknown.stderr, f"未知成员错误码不符：{unknown.stderr!r}")
+    _expect("Traceback" not in unknown.stderr, "未知成员改角色不应输出 traceback")
+
+    invalid_role = _run(
+        ctx,
+        "role",
+        str(ctx.spec),
+        "carol",
+        "superuser",
+        "--as",
+        "alice",
+        "--record-dir",
+        str(ctx.record_dir),
+        "--json",
+    )
+    _expect(invalid_role.returncode == 2, f"非法角色值应退出 2：{_output(invalid_role)}")
+    _expect(
+        "invalid choice" in invalid_role.stderr,
+        f"非法角色值提示不符：{invalid_role.stderr!r}",
+    )
+
     entries = _json_result(
         _run(
             ctx,
@@ -552,7 +664,7 @@ def _role(ctx: Context) -> tuple[str, dict[str, Any]]:
 
     detail = (
         "dave member→admin；bob 越权改 carol 被拒（denied）；"
-        "alice 降级唯一 owner 被拒（rejected）；审计可按 outcome 过滤"
+        "alice 降级唯一 owner 被拒（rejected）；未知成员/非法角色值与审计过滤均符合契约"
     )
     return detail, {
         "ok": {"target": "dave", "detail": ok_entry["detail"]},
@@ -562,6 +674,10 @@ def _role(ctx: Context) -> tuple[str, dict[str, Any]]:
             "requested_role": denied_entry.get("detail", {}).get("requested_role"),
         },
         "rejected": {"target": "alice", "detail": rejected_entry["detail"]},
+        "boundaries": {
+            "unknown_member": {"exit_code": unknown.returncode, "error": "member_not_found"},
+            "invalid_role": {"exit_code": invalid_role.returncode, "error": "invalid choice"},
+        },
     }
 
 
@@ -638,6 +754,40 @@ def _paging(ctx: Context) -> tuple[str, dict[str, Any]]:
     _expect(by_display.get("total") == 1, f"显示名筛选数量不符：{by_display!r}")
     _expect(by_display["items"][0]["name"] == "carol", f"显示名筛选结果不符：{by_display!r}")
 
+    past_end = _json_result(
+        _run(
+            ctx,
+            "members",
+            str(ctx.spec),
+            "--limit",
+            "2",
+            "--offset",
+            "99",
+            "--record-dir",
+            str(ctx.record_dir),
+            "--json",
+        ),
+        "members --offset 99",
+    )
+    _expect(past_end.get("items") == [], f"越界 offset 应返回空页：{past_end!r}")
+    _expect(past_end.get("total") == 6, f"越界 offset 应保留总数：{past_end!r}")
+    _expect(past_end.get("next_offset") is None, f"越界 offset 的 next_offset 应为 null：{past_end!r}")
+
+    miss = _json_result(
+        _run(
+            ctx,
+            "members",
+            str(ctx.spec),
+            "--query",
+            "zzz",
+            "--record-dir",
+            str(ctx.record_dir),
+            "--json",
+        ),
+        "members --query zzz",
+    )
+    _expect(miss.get("total") == 0 and miss.get("items") == [], f"无命中查询应返回空列表：{miss!r}")
+
     status, _, body = _http(f"{ctx.url}/members?{urlencode({'role': 'member', 'limit': 2})}")
     _expect(status == 200, f"HTTP /members 状态不符：{status}")
     http_page = json.loads(body)
@@ -660,6 +810,16 @@ def _paging(ctx: Context) -> tuple[str, dict[str, Any]]:
     _expect(status == 400, f"HTTP 非法 limit 状态不符：{status}")
     _expect(json.loads(body).get("error") == "invalid_request", f"HTTP 非法 limit 错误码不符：{body!r}")
 
+    status, _, body = _http(f"{ctx.url}/members?limit=-1")
+    _expect(status == 400, f"HTTP 负数 limit 状态不符：{status}")
+    _expect(json.loads(body).get("error") == "invalid_request", f"HTTP 负数 limit 错误码不符：{body!r}")
+
+    status, _, body = _http(f"{ctx.url}/members?{urlencode({'offset': 99})}")
+    _expect(status == 200, f"HTTP 越界 offset 状态不符：{status}")
+    http_past_end = json.loads(body)
+    _expect(http_past_end.get("items") == [], f"HTTP 越界 offset 应返回空页：{http_past_end!r}")
+    _expect(http_past_end.get("total") == 6, f"HTTP 越界 offset 应保留总数：{http_past_end!r}")
+
     bad = _run(
         ctx,
         "members",
@@ -675,7 +835,8 @@ def _paging(ctx: Context) -> tuple[str, dict[str, Any]]:
 
     detail = (
         "CLI role=admin 2 人；limit/offset 第一页 next_offset=2、末页 null；"
-        "显示名 zhang 命中 carol；HTTP 分页与 400 校验一致"
+        "显示名 zhang 命中 carol；越界 offset/无命中查询返回空页；"
+        "HTTP 分页与 limit=0/-1 的 400 校验一致"
     )
     return detail, {
         "cli_role_total": role_page["total"],
@@ -683,10 +844,19 @@ def _paging(ctx: Context) -> tuple[str, dict[str, Any]]:
         "cli_next_offset": first["next_offset"],
         "cli_last_page": [item["name"] for item in last["items"]],
         "cli_query_total": by_display["total"],
+        "cli_offset_past_end": {
+            "items": len(past_end["items"]),
+            "total": past_end["total"],
+            "next_offset": past_end["next_offset"],
+        },
+        "cli_query_miss_total": miss["total"],
         "http_role_total": http_page["total"],
         "http_next_offset": http_page["next_offset"],
         "http_query_total": http_query["total"],
+        "http_offset_past_end_items": len(http_past_end["items"]),
+        "http_offset_past_end_total": http_past_end["total"],
         "invalid_limit_status": 400,
+        "invalid_negative_limit_status": 400,
     }
 
 
@@ -764,6 +934,41 @@ def _states(ctx: Context) -> tuple[str, dict[str, Any]]:
     _expect(status == 409, f"已撤销邀请应返回 409：{status}")
     _expect(json.loads(body).get("error") == "invitation_not_pending", f"撤销错误码不符：{body!r}")
 
+    revoke_again = _run(
+        ctx,
+        "revoke",
+        str(ctx.spec),
+        heidi["token"],
+        "--as",
+        "bob",
+        "--record-dir",
+        str(ctx.record_dir),
+        "--json",
+    )
+    _expect(revoke_again.returncode == 2, f"重复撤销应退出 2：{_output(revoke_again)}")
+    _expect(
+        "invitation_not_pending" in revoke_again.stderr,
+        f"重复撤销错误码不符：{revoke_again.stderr!r}",
+    )
+    _expect("Traceback" not in revoke_again.stderr, "重复撤销不应输出 traceback")
+
+    unknown_revoke = _run(
+        ctx,
+        "revoke",
+        str(ctx.spec),
+        "inv_missing",
+        "--as",
+        "bob",
+        "--record-dir",
+        str(ctx.record_dir),
+        "--json",
+    )
+    _expect(unknown_revoke.returncode == 2, f"撤销未知邀请应退出 2：{_output(unknown_revoke)}")
+    _expect(
+        "invitation_not_found" in unknown_revoke.stderr,
+        f"撤销未知邀请错误码不符：{unknown_revoke.stderr!r}",
+    )
+
     status, _, body = _http(
         f"{ctx.url}/invitations/inv_missing",
         headers={"Accept": "application/json"},
@@ -771,7 +976,10 @@ def _states(ctx: Context) -> tuple[str, dict[str, Any]]:
     _expect(status == 404, f"未知 token 应返回 404：{status}")
     _expect(json.loads(body).get("error") == "invitation_not_found", f"未知 token 错误码不符：{body!r}")
 
-    detail = "accepted→409；expired→410 且页面显示已过期；revoked→409 且页面显示已撤销；unknown→404"
+    detail = (
+        "accepted→409；expired→410 且页面显示已过期；revoked→409 且页面显示已撤销；"
+        "unknown→404；重复撤销 not_pending、未知撤销 not_found 均退出 2"
+    )
     return detail, {
         "accepted": 409,
         "expired": 410,
@@ -779,6 +987,8 @@ def _states(ctx: Context) -> tuple[str, dict[str, Any]]:
         "unknown": 404,
         "expired_page": "已过期",
         "revoked_page": "已撤销",
+        "revoke_again": {"exit_code": revoke_again.returncode, "error": "invitation_not_pending"},
+        "unknown_revoke": {"exit_code": unknown_revoke.returncode, "error": "invitation_not_found"},
     }
 
 
@@ -895,6 +1105,8 @@ def _render(
     ok_detail = ok_role.get("detail", {})
     rejected_detail = rejected_role.get("detail", {})
     accepted_member = accept.get("member", {})
+    invite_boundaries = invite.get("boundaries", {})
+    role_boundaries = role.get("boundaries", {})
     evidence_rows = [
         (
             "服务与探活",
@@ -903,6 +1115,12 @@ def _render(
         (
             "邀请",
             f"dave/grace/heidi 均 `pending`；dave JSON 查询 `{invite.get('json_status', '—')}`",
+        ),
+        (
+            "邀请边界",
+            f"重复邀请 `{invite_boundaries.get('duplicate', {}).get('error', '—')}`；"
+            f"非法角色 `{invite_boundaries.get('invalid_role', {}).get('error', '—')}`；"
+            f"非法 ttl `{invite_boundaries.get('invalid_ttl', {}).get('error', '—')}`",
         ),
         (
             "接受页",
@@ -934,6 +1152,11 @@ def _render(
             f"`{rejected_detail.get('from', '—')} → {rejected_detail.get('to', '—')}`",
         ),
         (
+            "角色边界",
+            f"未知成员 `{role_boundaries.get('unknown_member', {}).get('error', '—')}`；"
+            f"非法角色 `{role_boundaries.get('invalid_role', {}).get('error', '—')}`",
+        ),
+        (
             "CLI 分页",
             f"role=admin `{paging.get('cli_role_total', '—')}` 人；"
             f"首页 `{paging.get('cli_first_page', '—')}`，"
@@ -952,11 +1175,24 @@ def _render(
             f"非法 limit=`{paging.get('invalid_limit_status', '—')}`",
         ),
         (
+            "分页边界",
+            f"CLI 越界 offset 返回 `{paging.get('cli_offset_past_end', {}).get('items', '—')}` 条 / "
+            f"total=`{paging.get('cli_offset_past_end', {}).get('total', '—')}`；"
+            f"无命中 total=`{paging.get('cli_query_miss_total', '—')}`；"
+            f"HTTP 越界 `{paging.get('http_offset_past_end_items', '—')}` 条；"
+            f"负数 limit=`{paging.get('invalid_negative_limit_status', '—')}`",
+        ),
+        (
             "邀请状态",
             f"已接受 `{states.get('accepted', '—')}`；"
             f"过期 `{states.get('expired', '—')}`；"
             f"撤销 `{states.get('revoked', '—')}`；"
             f"未知 `{states.get('unknown', '—')}`",
+        ),
+        (
+            "撤销边界",
+            f"重复撤销 `{states.get('revoke_again', {}).get('error', '—')}`；"
+            f"未知撤销 `{states.get('unknown_revoke', {}).get('error', '—')}`",
         ),
         (
             "日志脱敏",
@@ -990,9 +1226,10 @@ def _render(
             "## 结论",
             "",
             "- 邀请接受页覆盖浏览器表单与 JSON 查询，接受后成员立即可查。",
+            "- 重复邀请、非法角色与非法 ttl 都返回稳定错误码，不产生 traceback。",
             "- 角色变更的成功、越权与最后 owner 保护都能按 `member.role` 追溯。",
-            "- 成员列表在 CLI 与 HTTP 上使用同一份分页/筛选契约。",
-            "- 已接受、过期、已撤销与未知 token 的 HTTP 状态稳定。",
+            "- 成员列表在 CLI 与 HTTP 上使用同一份分页/筛选契约，越界 offset 返回空页但保留总数。",
+            "- 已接受、过期、已撤销与未知 token 的 HTTP 状态稳定，重复/未知撤销返回稳定错误码。",
             "- 服务日志未出现邀请 token。",
             "",
         ]

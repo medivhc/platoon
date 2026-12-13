@@ -207,11 +207,29 @@ CLI、HTTP、持久化与文档之间的缝隙。
 
 ### 执行结果（2026-12-13）
 
-- 审计追加中位约 5.3k → 46.7k records/s（约 8.9×）；`task-direct` 中位 -23.1%、
-  `task-pm` -14.0%、`task-throughput` +24.5%；50 路并发同轮 A/B 方向一致更快。
-- 启动、CLI、安装与 workspace 的差异全部小于 10%；5 轮时出现的
-  `launch-workspace roles=1` p95 表观 +11.6% 在 9 轮 × 100 下回落到中位 -14.6%、
-  p95all -47.7%。
-- 全量测试：`542 passed, 4 skipped`（跳过项为 3 条 Windows/PowerShell 用例 +
-  1 条 `platoon.api` 自检）。
-- 验收记录：[`docs/acceptance/p54-bench-refresh.md`](acceptance/p54-bench-refresh.md)。
+- `cli.py` 由 1277 行降至 235 行（约 -82%），四个新模块分别承担参数解析、共享工具、
+  子命令实现与交互 shell。
+- 全量测试：`541 passed, 4 skipped`；`ruff`、`ruff format --check`、`mypy`、构建、
+  trace、文档/CLI 示例/版本检查全绿。
+- 验收记录：[`docs/acceptance/p54-refactor-iter.md`](acceptance/p54-refactor-iter.md)。
+
+## P55 · 性能基准 3×5 复跑（`p55-bench-refresh`）
+
+**目标**：在 P52 稳定性扩展合入后复跑性能基准，与 P52 前数据对比，确认没有把回放稳定性
+修复变成性能回归。
+
+### 目标清单
+
+- [x] 基于 `origin/main@4520b65` 新建 `p55-bench-refresh`，不改 `main`。
+- [x] 按 3 轮 × 每场景 5 样本复跑 spec / decision / pipeline / e2e 与 CLI 冷启动。
+- [x] 用 P52 前 `a2cc8df` 独立 worktree 在同一时段逐轮交替对照。
+- [x] 刷新 `docs/benchmarks.md`（第 8 节）并新增验收记录。
+
+### 执行结果（2026-12-13）
+
+- 未发现超过 10% 的可复现回归：`task-direct` 约 0.245ms（+2.3%）、`task-pm` 约 0.417ms
+  （+3.5%）、`task-throughput` 约 3086 tasks/s（基线 2571 tasks/s）、CLI 冷启动约 32.2ms
+  （基线 33.5ms）。
+- 快照热缓存 1000 任务约 0.144ms、`scheduler-call` 约 15.5µs，均未退化。
+- 本轮只改文档，不改 `src/`；共享容器当前负载与历史记录不同，结论以同机交替基线为准。
+- 验收记录：[`docs/acceptance/p55-bench-refresh.md`](acceptance/p55-bench-refresh.md)。

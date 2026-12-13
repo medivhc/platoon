@@ -7,6 +7,11 @@
 
 ### 新增
 
+- CLI 错误提示覆盖（P34）：为全部契约错误码补齐 `提示：...` 修复建议，覆盖成员/邀请、限流、
+  工作区、委派、知识写入与 HTTP 渠道等此前只有错误码的路径；新增
+  `tests/cli/test_cli_error_hints.py` 的 34 条端到端/分层用例，保证每个错误码至少有一条触发用例。
+  用户指南新增 6.5 节“CLI 错误提示与排查”，按错误码列出触发场景与建议。见
+  [`docs/acceptance/p34-error-ergonomics.md`](docs/acceptance/p34-error-ergonomics.md)。
 - 安装复跑（P28）：`./install.sh --reuse` 复用已安装的 `.venv`，跳过 pip 与系统 Python 版本检查；
   适合离线、CI 缓存和重复验收。安装失败时统一给出可操作的重试提示。
 - 审批可发现性（P28）：`Org.approvals()` 与交互式 `approvals` 命令列出 `awaiting_human` 任务；

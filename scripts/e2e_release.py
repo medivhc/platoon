@@ -107,6 +107,15 @@ def _json(result: subprocess.CompletedProcess[str]) -> dict[str, Any]:
     return data if isinstance(data, dict) else {}
 
 
+def _task_signature(data: dict[str, Any]) -> dict[str, Any]:
+    """只取回放结局字段，忽略耗时等非确定性信息。"""
+    fields = ("state", "issuer", "assignee", "result", "failure_reason", "rejections", "children")
+    return {
+        task_id: {field: snapshot.get(field) for field in fields}
+        for task_id, snapshot in data.get("tasks", {}).items()
+    }
+
+
 def _collect(tmp: Path, *, skip_runtime: bool) -> list[Check]:
     checks: list[Check] = []
 
@@ -216,6 +225,100 @@ def _collect(tmp: Path, *, skip_runtime: bool) -> list[Check]:
             compare,
             condition=compare_data.get("changed") is False,
             detail="changed=false",
+        )
+    )
+
+    replay_again = _platoon(["replay", str(recording), "--json"], cwd=tmp)
+    again_data = _json(replay_again)
+    checks.append(
+        _check(
+            "回放",
+            "重复回放结果稳定",
+            "两次回放的 tasks/消息/事件/人类操作完全一致",
+            replay_again,
+            condition=(
+                replay_again.returncode == 0
+                and again_data.get("verified") is True
+                and _task_signature(again_data) == _task_signature(replay_data)
+                and again_data.get("message_count") == replay_data.get("message_count")
+                and again_data.get("task_event_count") == replay_data.get("task_event_count")
+                and again_data.get("human_action_count") == replay_data.get("human_action_count")
+            ),
+            detail="两次回放 tasks/messages/events/actions 一致",
+        )
+    )
+
+    missing_recording = _platoon(["replay", str(tmp / "missing-recording.json")], cwd=tmp)
+    checks.append(
+        _check(
+            "错误恢复",
+            "缺失录制文件返回稳定错误",
+            "退出码 1，cli_error，无 traceback",
+            missing_recording,
+            condition=(
+                missing_recording.returncode == 1
+                and "cli_error" in missing_recording.stderr
+                and "Traceback" not in missing_recording.stderr
+            ),
+            expect_code=1,
+            detail="退出码 1；cli_error；无 traceback",
+        )
+    )
+
+    schema_only = tmp / "schema-only.json"
+    schema_only.write_text(json.dumps({"version": 1}), encoding="utf-8")
+    schema_replay = _platoon(["replay", str(schema_only)], cwd=tmp)
+    checks.append(
+        _check(
+            "错误恢复",
+            "结构缺失录制返回稳定错误",
+            "退出码 2，invalid_recording，指出缺少 messages",
+            schema_replay,
+            condition=(
+                schema_replay.returncode == 2
+                and "invalid_recording" in schema_replay.stderr
+                and "messages" in schema_replay.stderr
+                and "Traceback" not in schema_replay.stderr
+            ),
+            expect_code=2,
+            detail="退出码 2；invalid_recording；缺少 messages",
+        )
+    )
+
+    empty = tmp / "empty.json"
+    empty.write_text("", encoding="utf-8")
+    empty_replay = _platoon(["replay", str(empty)], cwd=tmp)
+    checks.append(
+        _check(
+            "错误恢复",
+            "空录制返回稳定错误",
+            "退出码 2，invalid_recording，无 traceback",
+            empty_replay,
+            condition=(
+                empty_replay.returncode == 2
+                and "invalid_recording" in empty_replay.stderr
+                and "JSON" in empty_replay.stderr
+                and "Traceback" not in empty_replay.stderr
+            ),
+            expect_code=2,
+            detail="退出码 2；invalid_recording；不是合法 JSON",
+        )
+    )
+
+    unknown_task = _platoon(["replay", str(recording), "--task", "t404", "--json"], cwd=tmp)
+    checks.append(
+        _check(
+            "错误恢复",
+            "未知任务过滤返回稳定错误",
+            "退出码 2，unknown_task，无 traceback",
+            unknown_task,
+            condition=(
+                unknown_task.returncode == 2
+                and "unknown_task" in unknown_task.stderr
+                and "Traceback" not in unknown_task.stderr
+            ),
+            expect_code=2,
+            detail="退出码 2；unknown_task；无 traceback",
         )
     )
 

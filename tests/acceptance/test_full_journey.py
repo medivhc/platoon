@@ -74,6 +74,17 @@ def test_install_create_org_submit_approve_and_replay(tmp_path: Path) -> None:
     assert summary["replay"]["tasks"]["t1"]["state"] == "succeeded"
     assert summary["replay"]["tasks"]["t2"]["state"] == "succeeded"
     assert summary["replay"]["tasks"]["t2"]["rejections"] == 1
+    assert summary["replay"]["approval_subset"] == {
+        "verified": True,
+        "tasks": ["t2"],
+        "rejections": 1,
+        "result": {"artifact": "hello-v2"},
+    }
+    assert summary["replay"]["unknown_task"] == {
+        "exit_code": 2,
+        "error": "unknown_task",
+        "traceback": False,
+    }
 
     text = report.read_text(encoding="utf-8")
     for needle in (
@@ -82,5 +93,7 @@ def test_install_create_org_submit_approve_and_replay(tmp_path: Path) -> None:
         "下发任务并等待成功交付",
         "PM 审批：打回、返工并验收通过",
         "确定性回放并核对审批结果",
+        "审批子集回放",
+        "未知任务回放",
     ):
         assert needle in text

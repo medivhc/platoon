@@ -16,6 +16,7 @@ import pytest
 
 REPO = Path(__file__).resolve().parents[2]
 JOURNEY = REPO / "scripts" / "journey_e2e.py"
+MEMBERS = REPO / "scripts" / "members_e2e.py"
 SMOKE = REPO / "scripts" / "smoke_e2e.py"
 
 
@@ -59,6 +60,46 @@ def test_journey_e2e_writes_report_when_install_fails(tmp_path: Path) -> None:
     text = report.read_text(encoding="utf-8")
     assert "结论：**失败**（0/5）" in text
     assert "找不到 Python" in text
+
+
+def test_members_e2e_writes_failure_report_when_cli_missing(tmp_path: Path) -> None:
+    report = tmp_path / "members-failed.md"
+    missing = tmp_path / "missing-platoon"
+    result = subprocess.run(
+        [
+            sys.executable,
+            str(MEMBERS),
+            "--platoon",
+            str(missing),
+            "--report",
+            str(report),
+            "--json",
+        ],
+        cwd=REPO,
+        text=True,
+        capture_output=True,
+        timeout=120,
+        check=False,
+    )
+
+    assert result.returncode == 1
+    assert "Traceback" not in result.stderr
+    summary = json.loads(result.stdout)
+    assert summary["ok"] is False
+    phases = {phase["name"]: phase for phase in summary["phases"]}
+    assert phases["prepare"]["ok"] is False
+    assert str(missing) in phases["prepare"]["detail"]
+    assert phases["serve"]["ok"] is False
+    assert phases["invite"]["ok"] is False
+    assert phases["accept"]["ok"] is False
+    assert phases["role"]["ok"] is False
+    assert phases["paging"]["ok"] is False
+    assert phases["states"]["ok"] is False
+    assert phases["stop"]["ok"] is True
+
+    text = report.read_text(encoding="utf-8")
+    assert "结论：**失败**（1/8）" in text
+    assert str(missing) in text
 
 
 def test_smoke_e2e_reports_missing_platoon_without_traceback(tmp_path: Path) -> None:

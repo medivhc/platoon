@@ -3,8 +3,8 @@
 本文件记录面向 GA 的后续工作。每个阶段先在分支写目标清单，实现完成后回填结果与验收证据，
 让“下一阶段做什么、做到什么程度算完成”保持可追溯。
 
-当前基线：`main` 已合并 P55 性能基准复跑，版本定稿为 `1.1.0`，
-P56 发布运维补齐后全量测试 `558 passed, 4 skipped`。
+当前基线：`main` 已合并 P56 发布运维补齐，版本定稿为 `1.1.0`；
+P58 GA 验收边界加固后全量测试 `561 passed, 4 skipped`。
 
 ## P46 · GA 打磨（`p46-ga-polish`）
 
@@ -255,3 +255,31 @@ CHANGELOG 记录。
 - 全量测试：`558 passed, 4 skipped`；`ruff`、`ruff format --check`、`mypy`、trace、
   文档/CLI 示例/版本检查全绿。
 - 验收记录：[`docs/acceptance/p56-release-ops.md`](acceptance/p56-release-ops.md)。
+
+## P58 · GA 验收边界加固（`p58-ga-acceptance`）
+
+**目标**：在 `origin/main` 最新提交上补充成员流、审批流、回放稳定性三条 GA 验收脚本的
+边界断言与回归，确保发布前的用户路径不仅覆盖“顺利走通”，也覆盖失败输入与重复执行。
+
+### 目标清单
+
+- [x] 成员流 `scripts/members_e2e.py`：补重复邀请 `member_exists`、非法角色/ttl、
+      未知成员改角色 `member_not_found`、分页越界 offset/无命中查询、重复撤销
+      `invitation_not_pending` 与未知撤销 `invitation_not_found`。
+- [x] 审批流 `scripts/journey_e2e.py`：把 t2 状态事件固定为
+      `accepted → running → delivered → running → delivered → succeeded`，核对
+      issuer/assignee、单次 submit 人类操作；新增 `t2` 子集回放与未知任务过滤断言。
+- [x] 回放稳定性 `scripts/e2e_release.py`：新增重复回放一致性、缺失录制、结构缺失录制、
+      空录制与未知任务过滤五条边界检查，全部要求稳定错误码且无 traceback。
+- [x] 新增/扩展 `tests/acceptance/` 回归：发布回放边界用例、成员脚本缺失 CLI 的失败报告、
+      并在既有成员/旅程用例中断言新证据。
+- [x] 同步 README、USER-GUIDE、ROADMAP、CHANGELOG 与 `tests/acceptance/README.md`。
+- [x] 全量门槛通过：`PLATOON_PENDING=xfail pytest tests -q`、ruff、mypy、
+      `tools/check_trace.py`、`tools/check_version.py`、`tools/check_docs.py --verify-count`。
+
+### 执行结果（2026-12-13）
+
+- 成员流 8/8 阶段、审批旅程 5/5 阶段、发布回放 15/15 检查（`--skip-runtime` 14/14）全部通过。
+- 全量测试：`561 passed, 4 skipped`；跳过项为 3 条 Windows/PowerShell 用例 +
+  1 条 `platoon.api` 自检。
+- 验收记录：[`docs/acceptance/p58-ga-acceptance.md`](acceptance/p58-ga-acceptance.md)。

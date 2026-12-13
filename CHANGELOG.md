@@ -7,6 +7,13 @@
 
 ### 新增
 
+- GA 验收边界加固（P58）：成员流脚本补重复邀请 `member_exists`、非法角色/ttl、未知成员
+  改角色、分页越界 offset/无命中查询、重复/未知撤销；审批旅程固定
+  `accepted → running → delivered → running → delivered → succeeded` 事件序列，并把 `t2`
+  子集回放与未知任务过滤纳入断言；发布回放验收新增重复回放一致性、缺失/结构缺失/空录制
+  与未知任务五条边界检查。新增发布回放验收与成员脚本缺失 CLI 的 acceptance 回归，全量
+  测试同步为 `561 passed, 4 skipped`。见
+  [`docs/acceptance/p58-ga-acceptance.md`](docs/acceptance/p58-ga-acceptance.md)。
 - 发布物校验（P56）：新增 `scripts/verify_artifact.py`，从 `dist/` 定位与
   `pyproject.toml` 版本一致的 sdist，校验 tarball 可完整读取、无绝对路径/盘符/`..`
   成员、单一 `platoon-<version>/` 顶层目录，并核对文件名、`PKG-INFO`、归档内

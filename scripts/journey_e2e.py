@@ -268,30 +268,41 @@ def _approval(recording: Path) -> tuple[Phase, dict[str, Any], dict[str, Any]]:
     t1 = tasks.get("t1", {})
     t2 = tasks.get("t2", {})
     events = [entry.get("state") for entry in data.get("task_events", []) if entry.get("task") == "t2"]
+    human_actions = data.get("human_actions", [])
+    expected_events = ["accepted", "running", "delivered", "running", "delivered", "succeeded"]
     ok = (
         t1.get("state") == "succeeded"
         and t1.get("result") == {"artifact": EXPECTED_ARTIFACT}
+        and t1.get("issuer") == "human"
         and t2.get("state") == "succeeded"
+        and t2.get("issuer") == "pm"
+        and t2.get("assignee") == "dev"
         and t2.get("rejections") == 1
         and t2.get("result") == {"artifact": EXPECTED_ARTIFACT}
-        and events.count("delivered") == 2
-        and events[-1:] == ["succeeded"]
+        and t2.get("failure_reason") is None
+        and events == expected_events
+        and len(human_actions) == 1
+        and human_actions[0].get("action") == "submit"
+        and human_actions[0].get("actor") == "human"
+        and human_actions[0].get("payload", {}).get("to") == "pm"
     )
     approval = {
         "t1": t1,
         "t2": t2,
         "events": events,
+        "human_actions": human_actions,
         "recording": {
             "version": data.get("version"),
             "task_count": len(tasks),
             "model_calls": len(data.get("model_calls", [])),
-            "human_actions": data.get("human_actions", []),
+            "human_actions": human_actions,
         },
     }
     detail = (
-        f"t2 交付→打回→返工→验收；rejections={t2.get('rejections')}；最终产物={t2.get('result')}"
+        f"t2 交付→打回→返工→验收；事件序列={events}；rejections={t2.get('rejections')}；"
+        f"最终产物={t2.get('result')}"
         if ok
-        else f"t1={t1.get('state')}；t2={t2.get('state')}；events={events}"
+        else f"t1={t1.get('state')}；t2={t2.get('state')}；events={events}；human={human_actions}"
     )
     return (
         Phase("approval", "PM 审批：打回、返工并验收通过", ok, detail, time.monotonic() - started),
@@ -319,6 +330,38 @@ def _replay(
     expected_events = len(recorded.get("task_events", []))
     expected_actions = len(recorded.get("human_actions", []))
     tasks = summary.get("tasks", {})
+
+    subset = _run(
+        [str(platoon), "replay", str(recording), "--task", "t2", "--json"],
+        cwd=work,
+        env=env,
+        timeout=timeout,
+    )
+    try:
+        subset_summary = _last_json(subset.stdout)
+    except ValueError:
+        subset_summary = {}
+    subset_tasks = subset_summary.get("tasks", {})
+    subset_t2 = subset_tasks.get("t2", {})
+    subset_ok = (
+        subset.returncode == 0
+        and subset_summary.get("verified") is True
+        and set(subset_tasks) == {"t2"}
+        and subset_t2.get("state") == "succeeded"
+        and subset_t2.get("rejections") == 1
+        and subset_t2.get("result") == {"artifact": EXPECTED_ARTIFACT}
+    )
+
+    unknown = _run(
+        [str(platoon), "replay", str(recording), "--task", "t404", "--json"],
+        cwd=work,
+        env=env,
+        timeout=timeout,
+    )
+    unknown_ok = (
+        unknown.returncode == 2 and "unknown_task" in unknown.stderr and "Traceback" not in unknown.stderr
+    )
+
     ok = (
         result.returncode == 0
         and summary.get("verified") is True
@@ -329,14 +372,28 @@ def _replay(
         and tasks.get("t2", {}).get("state") == "succeeded"
         and tasks.get("t2", {}).get("rejections") == 1
         and tasks.get("t2", {}).get("result") == {"artifact": EXPECTED_ARTIFACT}
+        and subset_ok
+        and unknown_ok
     )
     detail = (
         f"verified={summary.get('verified')}；model_calls={summary.get('model_calls')}；"
         f"messages={summary.get('message_count')}/{expected_messages}；"
-        f"events={summary.get('task_event_count')}/{expected_events}；t1/t2 均为 succeeded"
+        f"events={summary.get('task_event_count')}/{expected_events}；t1/t2 均为 succeeded；"
+        f"t2 子集回放 rejections={subset_t2.get('rejections')}；未知任务退出码={unknown.returncode}"
         if ok
-        else _output(result)
+        else (f"{_output(result)}\n子集回放：{_output(subset)}\n未知任务：{_output(unknown)}")
     )
+    summary["approval_subset"] = {
+        "verified": subset_summary.get("verified"),
+        "tasks": sorted(subset_tasks),
+        "rejections": subset_t2.get("rejections"),
+        "result": subset_t2.get("result"),
+    }
+    summary["unknown_task"] = {
+        "exit_code": unknown.returncode,
+        "error": "unknown_task" if "unknown_task" in unknown.stderr else None,
+        "traceback": "Traceback" in unknown.stderr,
+    }
     return Phase("replay", "确定性回放并核对审批结果", ok, detail, time.monotonic() - started), summary
 
 
@@ -426,6 +483,8 @@ def _render(
         f"`t1={replay_tasks.get('t1', {}).get('state')}`，t2=`{replay_t2.get('state')}`，"
         f"t2.rejections=`{replay_t2.get('rejections')}`"
     )
+    approval_subset = replay.get("approval_subset", {})
+    unknown_task = replay.get("unknown_task", {})
 
     lines.extend(
         [
@@ -454,6 +513,12 @@ def _render(
             f"| 人类操作 | `{human_actions}` |",
             f"| 回放 | {replay_evidence} |",
             f"| 回放任务 | {replay_tasks_evidence} |",
+            f"| 审批子集回放 | `tasks={approval_subset.get('tasks', '—')}`，"
+            f"`verified={approval_subset.get('verified', '—')}`，"
+            f"`rejections={approval_subset.get('rejections', '—')}` |",
+            f"| 未知任务回放 | 退出码 `{unknown_task.get('exit_code', '—')}`，"
+            f"`{unknown_task.get('error', '—')}`，"
+            f"traceback=`{unknown_task.get('traceback', '—')}` |",
             "",
             "## 复现",
             "",
@@ -569,6 +634,8 @@ def main(argv: list[str] | None = None) -> int:
             "verified": replay.get("verified"),
             "model_calls": replay.get("model_calls"),
             "tasks": replay.get("tasks", {}),
+            "approval_subset": replay.get("approval_subset"),
+            "unknown_task": replay.get("unknown_task"),
         },
         "report": str(args.report),
     }

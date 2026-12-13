@@ -1,10 +1,10 @@
 # P46 成员管理端到端验收：邀请 → 接受页 → 角色/审计 → 分页筛选 → 过期/撤销
 
-> 生成时间：2026-12-13 19:10:30 CST
-> 分支 / 提交：`p58-ga-acceptance` / `2793cf7`
-> 环境：Python 3.12.11，Linux 5.15.0-139-generic
-> CLI：源码树 `python -m platoon`（PYTHONPATH=src）
-> 命令：`python scripts/members_e2e.py --source`
+> 生成时间：2026-12-14 07:05:13 CST
+> 分支 / 提交：`p-next-accept` / `c551559`
+> 环境：Python 3.13.5，Linux 5.15.0-139-generic
+> CLI：`install.sh` 安装（/tmp/platoon-p46-members-2aw1ak59/venv）
+> 命令：`python scripts/members_e2e.py --install`
 > 结论：**通过**（8/8）
 
 ## 验收阶段
@@ -12,19 +12,19 @@
 | 阶段 | 用户操作 | 结果 | 证据 | 耗时 |
 | --- | --- | --- | --- | --- |
 | prepare | 写入组织声明并校验 | 通过 | org=ga-members；roles=pm；成员=5（owner/admin/member） | 0.05s |
-| serve | 启动 HTTP 服务并通过 /health 探活 | 通过 | http://127.0.0.1:35953；/health 200；org=ga-members；roles=['pm'] | 0.10s |
-| invite | 签发待接受邀请（普通/过期/待撤销） | 通过 | dave/grace/heidi 已签发；JSON 查询 dave 为 pending；重复邀请 member_exists、非法角色/ttl 均退出 2 | 0.57s |
-| accept | 浏览器接受页：查看邀请并以表单接受 | 通过 | 接受页 200/HTML/no-store；表单接受 303 跳回页面；页面显示已接受；dave 入册 | 0.21s |
-| role | 角色变更：成功/越权/最后 owner 保护写入审计 | 通过 | dave member→admin；bob 越权改 carol 被拒（denied）；alice 降级唯一 owner 被拒（rejected）；未知成员/非法角色值与审计过滤均符合契约 | 0.63s |
-| paging | 成员列表：CLI 与 HTTP 分页筛选 | 通过 | CLI role=admin 2 人；limit/offset 第一页 next_offset=2、末页 null；显示名 zhang 命中 carol；越界 offset/无命中查询返回空页；HTTP 分页与 limit=0/-1 的 400 校验一致 | 0.39s |
-| states | 邀请状态：已接受 409、过期 410、撤销 409、未知 404 | 通过 | accepted→409；expired→410 且页面显示已过期；revoked→409 且页面显示已撤销；unknown→404；重复撤销 not_pending、未知撤销 not_found 均退出 2 | 1.55s |
+| serve | 启动 HTTP 服务并通过 /health 探活 | 通过 | http://127.0.0.1:45971；/health 200；org=ga-members；roles=['pm'] | 0.06s |
+| invite | 签发待接受邀请（普通/过期/待撤销） | 通过 | dave/grace/heidi 已签发；JSON 查询 dave 为 pending；重复邀请 member_exists、非法角色/ttl 均退出 2 | 0.33s |
+| accept | 浏览器接受页：查看邀请并以表单接受 | 通过 | 接受页 200/HTML/no-store；表单接受 303 跳回页面；页面显示已接受；dave 入册 | 0.06s |
+| role | 角色变更：成功/越权/最后 owner 保护写入审计 | 通过 | dave member→admin；bob 越权改 carol 被拒（denied）；alice 降级唯一 owner 被拒（rejected）；未知成员/非法角色值与审计过滤均符合契约 | 0.35s |
+| paging | 成员列表：CLI 与 HTTP 分页筛选 | 通过 | CLI role=admin 2 人；limit/offset 第一页 next_offset=2、末页 null；显示名 zhang 命中 carol；越界 offset/无命中查询返回空页；HTTP 分页与 limit=0/-1 的 400 校验一致 | 0.34s |
+| states | 邀请状态：已接受 409、过期 410、撤销 409、未知 404 | 通过 | accepted→409；expired→410 且页面显示已过期；revoked→409 且页面显示已撤销；unknown→404；重复撤销 not_pending、未知撤销 not_found 均退出 2 | 1.41s |
 | stop | 停止服务并检查邀请 token 未进入日志 | 通过 | 退出码=0；捕获 stderr 16 行，其中邀请请求 10 行；token 未出现，路径已脱敏为 /invitations/<redacted> | 0.02s |
 
 ## 关键证据
 
 | 检查项 | 实际结果 |
 | --- | --- |
-| 服务与探活 | `http://127.0.0.1:35953`，`/health` 返回 `ga-members` |
+| 服务与探活 | `http://127.0.0.1:45971`，`/health` 返回 `ga-members` |
 | 邀请 | dave/grace/heidi 均 `pending`；dave JSON 查询 `pending` |
 | 邀请边界 | 重复邀请 `member_exists`；非法角色 `invalid choice`；非法 ttl `大于 0` |
 | 接受页 | `200` `text/html`，`no-store` |
@@ -53,7 +53,7 @@ python scripts/members_e2e.py --platoon .venv/bin/platoon
 脚本在临时目录中创建 org.yaml、recordings 与服务进程，不会改写仓库里的示例或录制；
 所有成员操作都通过真实 CLI 子进程完成，邀请页通过 HTTP 请求验证。
 
-本次验收总耗时：3.5s。
+本次验收总耗时：6.3s。
 
 ## 结论
 

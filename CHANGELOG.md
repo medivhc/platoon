@@ -7,7 +7,8 @@
 
 ### 当前基线
 
-- 全量测试 `739 passed, 4 skipped`，MVP 功能点覆盖 `51/51`；各迭代的历史计数保留在下方条目中。
+- 全量测试 `761 passed, 4 skipped`，MVP 功能点覆盖 `51/51`；各迭代的历史计数保留在下方条目中。
+  对外发布说明见 [v1.2.1 release notes](docs/release-notes/v1.2.1.md)。
 
 ### 新增
 

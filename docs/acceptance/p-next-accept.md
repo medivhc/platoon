@@ -8,8 +8,9 @@
 - 复用的既有验收脚本：`scripts/journey_e2e.py`、`scripts/members_e2e.py --install`、
   `scripts/smoke_e2e.py`、`scripts/e2e_release.py`（由 `scripts/e2e_suite.py --profile full`
   统一编排）
-- 结论：**通过，未发现产品缺陷，不需要修改实现。** 四个用户路径全部在干净 venv 或源码树上
-  真实通过；本轮只刷新验收证据与建立索引，并把三份脚本自动报告更新到当前基线。
+- 结论：**用户路径全部通过，未发现功能性产品缺陷。** 四个用户路径都在干净 venv 或源码树上
+  真实通过；验收过程中发现 3 处 `main` 的发布门禁/文档一致性问题（测试工具合并残留、
+  CHANGELOG 计数与发布说明链接、`httpapi.py` 超出模块行数上限），已在本分支修复并复跑全绿。
 
 ## 1. 验收口径
 
@@ -93,8 +94,8 @@ python scripts/e2e_suite.py --profile full --json
 
 ## 6. 产品视角观察
 
-本轮没有发现需要开缺陷的 P1/P2 问题，也没有需要改实现或改文档的偏差。三条值得保留的
-产品事实：
+本轮没有发现需要开缺陷的用户可见 P1/P2 问题；发现的 3 个问题都在发布门禁与文档一致性
+层面（见第 8 节），不影响用户路径。三条值得保留的产品事实：
 
 - 干净 venv 安装后立刻有可用的 `platoon`，安装脚本会把下一步指引和版本号一起打印；
   安装到首跑不需要额外配置。
@@ -110,11 +111,36 @@ python scripts/e2e_suite.py --profile full --json
   [`p27-user-journey.md`](p27-user-journey.md)（5/5）、
   [`p46-members-e2e.md`](p46-members-e2e.md)（8/8）、
   [`p58-e2e-suite.md`](p58-e2e-suite.md)（4/4）。
-- 本轮不改 `src/`、不改测试预期、不改错误码契约。
+- 当前基线测试计数统一为 `761 passed, 4 skipped`（README / USER-GUIDE / ROADMAP / CHANGELOG）。
+- 本轮不改错误码契约与测试断言语义。
 
-## 8. 质量门禁
+## 8. 验收中发现并修复的 `main` 门禁问题
 
-- 全量测试：`749 passed, 4 skipped`（与 README / ROADMAP / CHANGELOG 当前基线一致）。
-- `tests/bench` 40 passed；`tests/acceptance` 39 passed / 3 skipped。
+`origin/main@0ad1bf8` 的合并说明写着“749 passed, 4 skipped”，但该提交上实际：
+
+1. **测试工具合并残留**：`tests/cli/test_cli_exit_contract.py`、`test_cli_members.py` 对
+   `write_spec` / `assert_no_traceback` 重复导入（ruff `F811`）；
+   `tests/cli/test_http_api.py` 的 `_serve` 引用了未定义的 `record_dir`（`F821`，运行时
+   `NameError`），是上一轮 `tests/support` 冲突后的再次残留。已按调用点去重并补上
+   `record_dir = tmp_path / "recordings"`。
+2. **CHANGELOG 与当前基线不一致**：顶部计数仍是 `739 passed`，缺少
+   `release-notes/v1.2.1.md` 链接，导致 `test_check_docs` 与
+   `test_release_docs_link_the_one_command_install_and_notes` 失败。已同步为 `761 passed`
+   并补上发布说明链接。
+3. **模块健康度守卫失败**：`p75-refactor` 新引入的 `tools/check_health.py` 上限为 1000 行，
+   而 `src/platoon/httpapi.py` 已有 1037 行。已把纯函数 `_metric_label`、
+   `_render_prometheus`、`_render_dashboard_page` 抽到
+   `src/platoon/_http_views.py`（246 行），`httpapi.py` 降到 789 行；行为不变，
+   `/metrics` 与 `/dashboard` 的 30 条契约用例全部通过。
+
+这三项都不是本轮产品路径引入的，但会让“全量测试全绿”的门禁失真；修复后全量恢复
+`761 passed, 4 skipped`。
+
+## 9. 质量门禁
+
+- 全量测试：`761 passed, 4 skipped`（765 collected，按目录分块执行；与 README /
+  USER-GUIDE / ROADMAP / CHANGELOG 当前基线一致）。
+- `tests/tools` 15 passed（含 `check_health` 仓库守卫）、`tests/bench` 40 passed、
+  `tests/acceptance` 39 passed / 3 skipped。
 - `ruff check`、`ruff format --check`、`mypy`、`check_docs.py --verify-count`、
   `check_trace.py`、`check_version.py`、`check_cli_examples.py`：全部通过。

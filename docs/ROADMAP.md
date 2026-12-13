@@ -10,7 +10,7 @@ P61 完成发布后验收与基准刷新，P62 把热路径阈值断言接入默
 P64-par-docs 完成新用户上手路径与文档一致性复走，P65-par-ux 补齐顶层远程审批入口与
 用户文档检查，P65-par-board 刷新 Windows/Android 平台验收看板并补平台 smoke 契约边界，
 P69 复跑 API 套件关键路径基准并用同负载 A/B 筛查回归，
-全量测试 `749 passed, 4 skipped`，MVP 功能点覆盖 `51/51`。
+全量测试 `761 passed, 4 skipped`，MVP 功能点覆盖 `51/51`。
 
 ## P46 · GA 打磨（`p46-ga-polish`）
 

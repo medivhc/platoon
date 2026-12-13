@@ -108,7 +108,7 @@ approval_required: ... 请在交互式 shell 中运行 approvals 查看列表，
 | --- | --- | --- | --- |
 | P66-03 | 教程 §3.1 的 `approval_required` 示例仍是旧文案，且把单行输出拆成多行 | 与真实 stderr 不一致，用户按示例找不到 `原因：` 后的完整提示 | 已改为真实输出，并注明实际为一行 |
 | P66-04 | 教程 §2.2 把“重复邀请”统一写成 `invitation_exists` | 已有 pending 邀请才是 `invitation_exists`；邀请一个已是成员的名字是 `member_exists` | 已拆分描述，并与用户指南错误码表一致 |
-| P66-05 | 顶层 CLI 没有 `takeover` 命令 | 审批接管只能在 `platoon run` 的交互式 shell 中完成；`--submit --wait` 用户需要重新进入 shell | 本轮已在提示与教程中说明；新增顶层 `platoon takeover` 涉及命令面与权限设计，留作后续需求 |
+| P66-05 | 顶层 CLI 没有 `takeover` 命令 | 审批接管只能在 `platoon run` 的交互式 shell 中完成；`--submit --wait` 用户需要重新进入 shell | 本轮已在提示与教程中说明；P67 已新增顶层 `platoon approvals` / `platoon takeover`，补齐运行中 serve 的远程审批缺口 |
 | P66-06 | 没有独立 `/replay` HTTP 路由 | 回放通过 CLI / `platoon.api.replay()` 与录制文件完成 | 属既有边界，已在验收范围与非目标中说明，不视为缺陷 |
 
 ## 4. 修复实现
@@ -161,5 +161,5 @@ approval_required: ... 请在交互式 shell 中运行 approvals 查看列表，
 存在一个真实的父任务死锁，本轮已修复并补上 CLI/e2e 与 HTTP 双层回归。`--submit --wait`
 的提示不再把用户引向已退出的进程，教程中的审批与邀请错误码也与实际行为一致。
 
-剩余 P2 主要是顶层 CLI 缺少 `takeover` 命令与无 `/replay` HTTP 路由，均为产品面扩展而非
-当前链路的错误；建议后续按需求评审再决定是否新增。
+剩余 P2 中，顶层 CLI 缺少 `takeover` 已在 P67 通过 `platoon approvals` / `platoon takeover`
+补齐；无 `/replay` HTTP 路由仍为产品面扩展，而非当前链路的错误，建议后续按需求评审再决定是否新增。

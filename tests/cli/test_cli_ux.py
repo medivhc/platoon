@@ -63,13 +63,14 @@ def test_top_level_help_groups_commands_and_shows_examples(tmp_path: Path) -> No
     result = _run(["--help"], cwd=tmp_path)
 
     assert result.returncode == cli.EXIT_OK, result.stderr
-    for group in ("组织与任务", "录制与回放", "渠道"):
+    for group in ("组织与任务", "录制与回放", "渠道", "远程审批"):
         assert group in result.stdout
     # 只匹配分组标题（行首缩进两格），避免命中子命令说明里的同名字样。
     assert (
         result.stdout.index("  组织与任务")
         < result.stdout.index("  录制与回放")
         < result.stdout.index("  渠道")
+        < result.stdout.index("  远程审批")
     )
     assert "示例：" in result.stdout
     assert "platoon validate examples/demo/org.yaml" in result.stdout
@@ -86,6 +87,8 @@ def test_each_subcommand_help_has_a_runnable_example(tmp_path: Path) -> None:
         "replay": "platoon replay examples/demo/run.json",
         "compare": "platoon compare examples/demo/run.json",
         "serve": "platoon serve examples/demo/org.yaml",
+        "approvals": "platoon approvals",
+        "takeover": "platoon takeover t2 continue",
         "members": "platoon members examples/demo/team-org.yaml",
         "invitations": "platoon invitations examples/demo/team-org.yaml",
         "invite": "platoon invite examples/demo/team-org.yaml dave",

@@ -163,7 +163,7 @@
 
 **Given** 已安装或从源码运行的 CLI  
 **When** 执行 `platoon --help`  
-**Then** 命令按“组织与任务 / 录制与回放 / 渠道”分组，并给出常用示例与退出码表；
+**Then** 命令按“组织与任务 / 录制与回放 / 渠道 / 远程审批”分组，并给出常用示例与退出码表；
 每个子命令的 `--help` 末尾都有可直接运行的示例。
 
 ### F-CLI-009-d 参数错误指向帮助
@@ -205,3 +205,46 @@ stderr 为空。
 **Given** 用户指南中的错误码目录表  
 **When** 对照 `platoon errors --json`  
 **Then** 两张表的错误码集合、分类、退出码与 HTTP 状态码完全一致；每个错误码都有修复提示。
+
+## F-CLI-011 远程审批命令
+
+### F-CLI-011-a 远程列出待审批任务
+
+**Given** 一个运行中的 `platoon serve`，其中已有任务进入 `awaiting_human`  
+**When** 执行 `platoon approvals --url <url> --token <token> --json`  
+**Then** 退出码为 `0`，stdout 是与 `GET /approvals` 一致的 `{"org", "total", "approvals"}`；
+人类可读输出列出任务 ID、审批原因与 `platoon takeover <id>` 提示。
+
+### F-CLI-011-b 远程继续任务
+
+**Given** 一个等待人工接管的子任务  
+**When** 执行 `platoon takeover <id> continue <指示> --url <url> --token <token> --json`  
+**Then** 退出码为 `0`，任务离开 `awaiting_human` 并按指示继续；组织随后可正常推进。
+
+### F-CLI-011-c 远程人工交付与取消
+
+**Given** 一个等待人工接管的子任务  
+**When** 执行 `platoon takeover <id> deliver '{"artifact": "..."}'` 或
+`platoon takeover <id> cancel`  
+**Then** 交付时任务进入 `succeeded` 并把 payload 记录为结果，取消时任务进入 `cancelled`；
+两种情况都会从 `GET /approvals` 中移除。
+
+### F-CLI-011-d 缺少 payload
+
+**Given** `continue` 或 `deliver` 决策  
+**When** 执行 `platoon takeover <id> <decision>` 但没有 payload  
+**Then** 命令在发起网络请求前以退出码 `2` 失败，stderr 说明需要 payload，不打印 traceback。
+
+### F-CLI-011-e 服务端契约错误与连接失败
+
+**Given** 未知任务、非待审批任务、错误令牌或无法连接的服务地址  
+**When** 执行远程审批命令  
+**Then** 服务端错误码（如 `unknown_task` / `invalid_state` / `unauthorized` /
+`task_already_ended`）原样输出并带修复提示，退出码按错误码目录映射；连接失败输出
+`cli_error` 与退出码 `1`，不打印 traceback。
+
+### F-CLI-011-f 参数校验
+
+**Given** 非 http(s) 的 `--url`、非正的 `--timeout` 或未知 `decision`  
+**When** 执行远程审批命令  
+**Then** 在 argparse 阶段以退出码 `2` 失败，提示指向对应子命令帮助，不发起网络请求。

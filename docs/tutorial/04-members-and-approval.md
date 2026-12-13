@@ -216,7 +216,9 @@ timeout: 任务 t1 未在 5.0s 内进入 ['cancelled', 'failed', 'succeeded']
 > `approval_required` 实际输出为一行，这里为便于阅读保留原始换行位置。
 
 `--submit --wait` 只用于观察状态：超时退出后组织与任务随之停止，不能在同一进程里继续接管。
-要做人工接管，请用下面的交互式 shell 方式启动组织，按提示执行 `approvals` 与 `takeover`。
+要做人工接管，可以用下面的交互式 shell 方式启动组织，按提示执行 `approvals` 与 `takeover`；
+如果组织由 `platoon serve` 托管，也可以在另一个终端用顶层 `platoon approvals` / `platoon takeover`
+完成（见 3.4）。
 
 ### 3.2 用 approvals 查看下一步动作
 
@@ -302,7 +304,28 @@ sequenceDiagram
     PM->>H: accept + deliver（t1 succeeded）
 ```
 
-### 3.4 导出与回放
+### 3.4 用 serve 与顶层命令远程审批
+
+如果组织长期运行在 HTTP 渠道里，不需要为了接管再开一个交互式 shell：
+
+```bash
+# 终端 1：启动服务；--json 的首行会给出实际监听地址
+PLATOON_API_TOKEN=secret platoon serve examples/tutorial/approval-org.yaml \
+  --script examples/tutorial/approval-turns.yaml \
+  --record-dir recordings/tutorial-approval --port 8080 --json
+
+# 终端 2：查询待审批任务，再按决策接管
+platoon approvals --url http://127.0.0.1:8080 --token "$PLATOON_API_TOKEN"
+platoon takeover t2 continue "补上错误处理再提交" \
+  --url http://127.0.0.1:8080 --token "$PLATOON_API_TOKEN"
+```
+
+`approvals` 的 `--json` 输出与 `GET /approvals` 相同；`takeover` 的 `--json` 输出任务快照。
+`--url` 默认取 `PLATOON_API_URL` 或 `http://127.0.0.1:8080`，`--token` 默认取
+`PLATOON_API_TOKEN`。`continue` / `deliver` 缺少 payload 时命令在联网前就返回参数错误；
+未知任务、非待审批任务和错误令牌会原样给出服务端错误码与提示。
+
+### 3.5 导出与回放
 
 ```text
 export recordings/tutorial-approval/run.json

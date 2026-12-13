@@ -10,12 +10,14 @@ from typing import TYPE_CHECKING, Any
 
 from . import __version__
 from .cli_common import (
+    EXIT_CONTRACT_ERROR,
     EXIT_LOCAL_ERROR,
     EXIT_OK,
     ScriptedFileModel,
     _emit,
     _export_if_requested,
     _load_scripts,
+    _maybe_json,
     _print_error,
 )
 
@@ -92,6 +94,64 @@ def _cmd_serve(args: argparse.Namespace) -> int:
             _export_if_requested(org, args)
         finally:
             org.stop()
+    return EXIT_OK
+
+
+def _cmd_approvals(args: argparse.Namespace) -> int:
+    """远程列出等待人工接管的任务（F-CLI-011）。"""
+    from .remote import approvals as fetch_approvals
+
+    page = fetch_approvals(args.url, token=args.token, timeout=args.timeout)
+    if args.json:
+        _emit(page, True)
+        return EXIT_OK
+
+    waiting = page.get("approvals")
+    if not isinstance(waiting, list) or not waiting:
+        print("没有等待人工审批的任务。")
+        return EXIT_OK
+    _emit(waiting, False)
+    print("提示：用 platoon takeover <id> continue|deliver|cancel 处理；多个任务可先按 reason 判断优先级。")
+    return EXIT_OK
+
+
+def _takeover_payload(decision: str, tokens: list[str]) -> tuple[Any, str | None]:
+    """把位置参数转成接管 payload；返回 ``(payload, 错误提示)``。"""
+    text = " ".join(tokens).strip()
+    if decision == "continue":
+        if not text:
+            return None, "takeover continue 需要 payload 指示，例如 `takeover t2 continue 补上错误处理`"
+        return text, None
+    if decision == "deliver":
+        if not text:
+            return None, 'takeover deliver 需要 payload，例如 `takeover t2 deliver \'{"artifact": "x"}\'`'
+        return _maybe_json(text), None
+    return None, None
+
+
+def _cmd_takeover(args: argparse.Namespace) -> int:
+    """远程执行一次人工接管（F-CLI-011）。"""
+    from .remote import takeover as remote_takeover
+
+    payload, error = _takeover_payload(args.decision, args.payload)
+    if error is not None:
+        _print_error("cli_error", error)
+        return EXIT_CONTRACT_ERROR
+    snapshot = remote_takeover(
+        args.url,
+        args.task_id,
+        args.decision,
+        payload,
+        token=args.token,
+        timeout=args.timeout,
+    )
+    if args.json:
+        _emit(snapshot, True)
+        return EXIT_OK
+    print(f"已接管 {args.task_id}（{args.decision}）：{snapshot.get('state', 'unknown')}")
+    result = snapshot.get("result")
+    if result is not None:
+        print(f"结果：{json.dumps(result, ensure_ascii=False, sort_keys=True)}")
     return EXIT_OK
 
 

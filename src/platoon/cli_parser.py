@@ -9,6 +9,7 @@ import sys
 import time
 from pathlib import Path
 from typing import Any, NoReturn
+from urllib.parse import urlsplit
 
 from . import __version__
 from .cli_common import EXIT_CONTRACT_ERROR
@@ -109,6 +110,21 @@ def _port_number(text: str) -> int:
     return value
 
 
+def _server_url(text: str) -> str:
+    """校验远程审批命令的 ``--url``：只接受服务根地址。"""
+    value = text.strip()
+    if not value:
+        raise argparse.ArgumentTypeError("URL 不能为空")
+    if "://" not in value:
+        value = f"http://{value}"
+    parts = urlsplit(value)
+    if parts.scheme not in {"http", "https"} or not parts.netloc:
+        raise argparse.ArgumentTypeError("必须是 http:// 或 https:// URL，例如 http://127.0.0.1:8080")
+    if parts.path not in {"", "/"} or parts.query or parts.fragment:
+        raise argparse.ArgumentTypeError("URL 只应包含协议、主机与端口，例如 http://127.0.0.1:8080")
+    return value.rstrip("/")
+
+
 _MAIN_EPILOG = """\
 命令分组：
   组织与任务
@@ -119,6 +135,9 @@ _MAIN_EPILOG = """\
     compare    用同一份录制对比配置变更的影响
   渠道
     serve      启动 HTTP / webhook 渠道
+  远程审批
+    approvals  查看运行中服务的待审批任务
+    takeover   对运行中服务执行人工接管
   契约
     errors     列出稳定错误码与退出码
 
@@ -128,6 +147,8 @@ _MAIN_EPILOG = """\
   platoon replay examples/demo/run.json --json
   platoon compare examples/demo/run.json --org examples/demo/org.yaml
   platoon serve examples/demo/org.yaml --script examples/demo/turns.yaml --port 8080
+  platoon approvals --url http://127.0.0.1:8080
+  platoon takeover t2 continue "补上错误处理" --url http://127.0.0.1:8080
   platoon errors --category member
 
 退出码：
@@ -163,6 +184,29 @@ def _add_membership_args(parser: argparse.ArgumentParser, *, json_flag: bool = T
     parser.add_argument("--as", dest="actor", metavar="MEMBER", help="以哪个成员身份执行")
     if json_flag:
         parser.add_argument("--json", action="store_true", help="以 JSON 输出结果")
+
+
+def _add_remote_args(parser: argparse.ArgumentParser) -> None:
+    """远程审批命令共用的服务地址、令牌、超时与输出参数。"""
+    parser.add_argument(
+        "--url",
+        type=_server_url,
+        default=os.environ.get("PLATOON_API_URL", "http://127.0.0.1:8080"),
+        help="运行中 platoon serve 的地址；默认读取 PLATOON_API_URL 或 http://127.0.0.1:8080",
+    )
+    parser.add_argument(
+        "--token",
+        default=os.environ.get("PLATOON_API_TOKEN"),
+        help="共享访问令牌；默认读取 PLATOON_API_TOKEN，未设置则不发送鉴权头",
+    )
+    parser.add_argument(
+        "--timeout",
+        type=_positive_seconds,
+        default=10.0,
+        metavar="SECONDS",
+        help="HTTP 请求超时秒数；默认 10",
+    )
+    parser.add_argument("--json", action="store_true", help="以 JSON 输出结果")
 
 
 def _build_parser() -> tuple[argparse.ArgumentParser, argparse._SubParsersAction]:
@@ -296,6 +340,40 @@ def _build_parser() -> tuple[argparse.ArgumentParser, argparse._SubParsersAction
     )
     serve.add_argument("--export", type=Path, help="退出前导出录制")
     serve.add_argument("--json", action="store_true", help="启动信息以 JSON 输出")
+
+    approvals = _add_command(
+        sub,
+        "approvals",
+        "查看运行中服务的待审批任务",
+        [
+            "platoon approvals",
+            "platoon approvals --url http://127.0.0.1:8080 --json",
+        ],
+    )
+    _add_remote_args(approvals)
+
+    takeover = _add_command(
+        sub,
+        "takeover",
+        "对运行中的 HTTP 服务执行人工接管",
+        [
+            'platoon takeover t2 continue "补上错误处理"',
+            'platoon takeover t2 deliver \'{"artifact": "human.py"}\' --json',
+            "platoon takeover t2 cancel --url http://127.0.0.1:8080",
+        ],
+    )
+    takeover.add_argument("task_id", help="任务 ID")
+    takeover.add_argument(
+        "decision",
+        choices=["continue", "deliver", "cancel"],
+        help="接管决策：继续、人工交付或取消",
+    )
+    takeover.add_argument(
+        "payload",
+        nargs="*",
+        help="continue 的指示文本，或 deliver 的 JSON；可写多个词",
+    )
+    _add_remote_args(takeover)
 
     members = _add_command(
         sub,

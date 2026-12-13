@@ -2,12 +2,12 @@
 
 把 L4 智驾中间件的工程方法引入多 agent 协作，让一群 agent 像一家靠谱的公司一样工作：分工明确、协作灵活、越做越好，出了问题有人兜底。
 
-> 状态：**1.2.0 正式发布**。当前分支 MVP 50 个功能点全部实现；CLI 提供校验、运行、录制、确定性回放与回放对比；
+> 状态：**1.2.0 正式发布**。当前分支 MVP 51 个功能点全部实现；CLI 提供校验、运行、录制、确定性回放、回放对比与远程审批；
 > 发布包包含一键安装、安装后 smoke、单命令脚本、示例回放、版本一致性检查与干净环境安装验证，
 > 以及请求限流、崩溃自动恢复、滚动升级与回滚工具；多成员组织提供 owner/admin/member 权限矩阵、
 > token 邀请与浏览器接受页、成员分页筛选、移除/角色变更与可查询审计日志。
 
-> 仓库按 spec-driven TDD 推进，当前 `680 passed, 4 skipped`，MVP 功能点覆盖 `50/50`。
+> 仓库按 spec-driven TDD 推进，当前 `692 passed, 4 skipped`，MVP 功能点覆盖 `51/51`。
 
 **第一次使用按这个顺序走：**
 
@@ -209,6 +209,9 @@ export run.json
 stop
 ```
 
+如果组织由 `platoon serve` 托管，也可以不开 shell，直接在另一个终端用顶层
+`platoon approvals` / `platoon takeover` 完成同样的操作，见 3.5。
+
 成员身份可以用 `run --as alice` 指定，进入 shell 后也可以用 `whoami` / `su <member>` 切换。
 打回超限、`approvals` 的 `actions` 与三种 `takeover` 决策见
 [成员、邀请与人工审批教程](docs/tutorial/04-members-and-approval.md)。
@@ -241,6 +244,10 @@ curl -s -H "Authorization: Bearer secret" localhost:8080/usage
   `invalid_request`、`unknown_agent`、`unknown_task`、`rate_limited`。
 - `org.usage()` 与 CLI `usage [agent]` 增加 `remaining`、`model_calls`、`model_cost`、`spend`、
   `utilization`；原有 `org.budget()` / CLI `budget` 的 `{used, limit}` 形状保持兼容。
+- 不进入交互式 shell 也能处理审批：`platoon approvals --url http://127.0.0.1:8080` 查看等待人工
+  接管的任务，再用 `platoon takeover t2 continue "补上错误处理"`、`takeover t2 deliver
+  '{"artifact": "human.py"}'` 或 `takeover t2 cancel` 执行。`--url` / `--token` / `--timeout`
+  也可用 `PLATOON_API_URL` / `PLATOON_API_TOKEN` 提供；`--json` 输出与服务端响应一致。
 
 ### 3.6 多成员组织与审计
 
@@ -305,6 +312,10 @@ platoon compare run.json --org examples/demo/org.yaml --json
 # 渠道
 platoon serve examples/demo/org.yaml --script examples/demo/turns.yaml --port 8080
 
+# 远程审批（对运行中的 serve）
+platoon approvals --url http://127.0.0.1:8080 --token "$PLATOON_API_TOKEN"
+platoon takeover t2 continue "补上错误处理" --url http://127.0.0.1:8080 --token "$PLATOON_API_TOKEN"
+
 # 成员、邀请与审计
 platoon members examples/demo/team-org.yaml --record-dir recordings --json
 platoon invitations examples/demo/team-org.yaml --status pending --record-dir recordings
@@ -327,6 +338,8 @@ platoon errors --category member
 | `replay` | 确定性回放录制 | `RECORDING`、`--task`、`--json` |
 | `compare` | 对比配置变更对同一录制的影响 | `--org`、`--script`、`--json` |
 | `serve` | 启动 HTTP / webhook 渠道 | `--host`、`--port`、`--token`、`--export` |
+| `approvals` | 查看运行中服务的待审批任务 | `--url`、`--token`、`--timeout`、`--json` |
+| `takeover` | 对运行中服务执行人工接管 | `TASK_ID`、`DECISION`、`PAYLOAD`、`--url`、`--token`、`--json` |
 | `members` | 列出组织成员（支持筛选与分页） | `--role`、`--query`、`--limit`、`--offset`、`--as` |
 | `invitations` | 列出邀请 | `--status pending\|accepted\|revoked\|expired` |
 | `invite` | 邀请成员 | `NAME`、`--role`、`--ttl`、`--as` |
@@ -452,6 +465,7 @@ python scripts/rolling_upgrade.py status --root /srv/platoon --json  # 升级/�
 - [P64 审批 HTTP 回归与发布后监控](docs/acceptance/p64-monitor-metrics.md)：审批接管错误语义回归、发布后监控指标文档与 3×5 基准刷新
 - [P65 API 全流程产品验收](docs/acceptance/p65-acceptance.md)：Python/HTTP API 全旅程走查，修复录制污染、回放误报、成员任务终态与审批子任务唤醒
 - [P66 CLI+API 全链路验收](docs/acceptance/p66-cli-api-acceptance.md)：成员邀请到审批、回放的 CLI/HTTP 走查，修复人工取消审批子任务后父任务死锁与 `--submit --wait` 误导提示
+- [P67 顶层远程审批命令](docs/acceptance/p67-remote-approval-cli.md)：新增 `platoon approvals` / `platoon takeover`，补齐运行中 `serve` 的 CLI 审批入口与远程错误语义
 - [发布后监控指标](docs/OPS.md)：健康、审批积压、预算、任务失败与性能基线的采集方式、告警线与排查入口
 - [性能基准](docs/benchmarks.md)：启动/任务延迟、spec / 决策 / pipeline 分层基准与回归观察
 - [发布工程](docs/RELEASE.md)：版本校验、构建、一键安装、安装后 smoke 与一键验收

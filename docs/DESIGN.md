@@ -192,6 +192,14 @@ workspace:                    # 可选
   repo: /path/to/git/repo
   test: "/usr/bin/python check.py"
   shell: auto                 # 可选：auto/direct/sh/bash/powershell/pwsh/cmd
+engine:                       # 可选：外部执行引擎
+  type: agent-runtime         # 当前只支持 agent-runtime
+  url: http://127.0.0.1:7419
+  provider: openai
+  token_env: AGENT_RUNTIME_TOKEN
+  workspace: /path/to/agent-workspace   # 可选
+  trace_dir: /var/log/tracekit/agent-runtime  # 可选
+  timeout_s: 120
 ```
 
 MVP 校验规则：
@@ -209,6 +217,10 @@ MVP 校验规则：
 - `workspace` 若存在，`repo` 必须是存在且已有至少一个 commit 的 git 仓库；`test` 非空。
   `shell` 可选，默认 `auto`；只接受 `auto` / `direct` / `sh` / `bash` / `powershell` /
   `pwsh` / `cmd`，非法值报 `invalid_org_spec`，`location` 为 `workspace.shell`。
+- `engine` 可选；`type` 只接受 `agent-runtime`，`url` 必须是 http(s) 地址，
+  `provider` / `token_env` 非空，`timeout_s` 为正数。`workspace` / `trace_dir`
+  的相对路径按声明文件所在目录解析。存在 `engine` 时，非 `scripted` 角色的决策
+  经该引擎产生；启动检查失败以 `model_unavailable` 拒绝启动。
 - 多余字段忽略（向前兼容）。
 
 ### 3.2 启动顺序

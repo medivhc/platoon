@@ -1,3 +1,4 @@
+from .fake_agent_runtime import FakeAgentRuntime
 from .fake_llm import FakeLLM, garbage, reply
 from .harness import *
 from .harness import (
@@ -23,6 +24,7 @@ __all__ = [
     "TASK_STATES",
     "TERMINAL_TASK_STATES",
     "WAIT",
+    "FakeAgentRuntime",
     "FakeLLM",
     "ForbiddenModel",
     "OrgHarness",

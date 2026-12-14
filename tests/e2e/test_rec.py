@@ -488,6 +488,97 @@ def test_F_REC_002_k_replay_rejects_an_unknown_task_state(api, launch, model, tm
 
 
 @pytest.mark.feature("F-REC-002")
+@pytest.mark.parametrize(
+    ("field", "value", "fragment"),
+    [
+        ("state", "teleported", "state"),
+        ("state", 1, "state"),
+        ("rejections", "1", "rejections"),
+        ("rejections", True, "rejections"),
+        ("rejections", -1, "rejections"),
+        ("failure_reason", 1, "failure_reason"),
+    ],
+    ids=[
+        "unknown-state",
+        "state-not-string",
+        "rejections-not-int",
+        "rejections-bool",
+        "rejections-negative",
+        "failure-reason-not-string",
+    ],
+)
+def test_F_REC_002_s_replay_rejects_a_malformed_task_snapshot(
+    api, launch, model, tmp_path, field, value, fragment
+):
+    """任务快照的状态、打回次数或失败原因损坏时，在回放前以 invalid_recording 拒绝。"""
+    model.script("pm", turn("delegate", to="dev", goal="写代码", acceptance="能跑"), WAIT)
+    model.script("dev", WAIT)
+    org = launch()
+    root = org.submit("校验损坏的任务快照", "-", to="pm")
+    org.wait_child(root, "dev")
+    path = org.export_recording(tmp_path / "base.rec")
+
+    data = load_json(path)
+    data["tasks"][root][field] = value
+    tampered = tmp_path / "tampered.rec"
+    dump_json(tampered, data)
+
+    err = expect_error(lambda: api.replay(tampered, model=ScriptedModel()), ERR_INVALID_RECORDING)
+    assert root in str(err.reason)
+    assert fragment in str(err.reason)
+
+
+def _set_dotted(data, path, value):
+    parts = path.split(".")
+    target = data
+    for part in parts[:-1]:
+        target = target[part]
+    target[parts[-1]] = value
+
+
+@pytest.mark.feature("F-REC-002")
+@pytest.mark.parametrize(
+    ("path", "value", "fragment"),
+    [
+        ("agents", [], "budget.agents"),
+        ("total", [], "budget.total"),
+        ("agents.pm", "not-an-object", "budget.agents.pm"),
+        ("agents.pm.used", "5", "used"),
+        ("agents.pm.limit", -1, "limit"),
+        ("total.used", "5", "total.used"),
+        ("total.limit", True, "total.limit"),
+    ],
+    ids=[
+        "agents-not-object",
+        "total-not-object",
+        "ledger-not-object",
+        "used-not-int",
+        "limit-negative",
+        "total-used-not-int",
+        "total-limit-bool",
+    ],
+)
+def test_F_REC_002_t_replay_rejects_malformed_budget_metadata(
+    api, launch, model, tmp_path, path, value, fragment
+):
+    """预算元数据的形状或数值损坏时，在回放/对比前以 invalid_recording 拒绝。"""
+    model.script("pm", turn("delegate", to="dev", goal="写代码", acceptance="能跑"), WAIT)
+    model.script("dev", WAIT)
+    org = launch()
+    root = org.submit("校验损坏的预算元数据", "-", to="pm")
+    org.wait_child(root, "dev")
+    exported = org.export_recording(tmp_path / "base.rec")
+
+    data = load_json(exported)
+    _set_dotted(data["budget"], path, value)
+    tampered = tmp_path / "tampered.rec"
+    dump_json(tampered, data)
+
+    err = expect_error(lambda: api.replay(tampered, model=ScriptedModel()), ERR_INVALID_RECORDING)
+    assert fragment in str(err.reason)
+
+
+@pytest.mark.feature("F-REC-002")
 def test_F_REC_002_l_replay_reports_a_human_action_beyond_the_recording(api, launch, model, tmp_path):
     """after_seq 超出录制终点时立即报分叉，而不是等到回放超时。"""
     model.script("pm", turn("delegate", to="dev", goal="写代码", acceptance="能跑"), WAIT)
@@ -578,6 +669,8 @@ def test_F_REC_002_o_replay_rejects_a_recording_without_required_lists(api, laun
         ("messages", [{"source": "pm"}], "messages"),
         ("messages", ["not-an-object"], "messages"),
         ("model_calls", {"turn": "deliver"}, "model_calls"),
+        ("model_calls", {"turn": {"action": "explode"}}, "model_calls"),
+        ("model_calls", {"turn": {}}, "model_calls"),
         ("model_calls", {"observation": "not-an-object"}, "model_calls"),
         ("model_calls", {"cost": "free"}, "model_calls"),
     ],
@@ -585,6 +678,8 @@ def test_F_REC_002_o_replay_rejects_a_recording_without_required_lists(api, laun
         "message-missing-fields",
         "message-not-object",
         "model-turn-type",
+        "model-turn-unknown-action",
+        "model-turn-missing-action",
         "model-observation-type",
         "model-cost-type",
     ],

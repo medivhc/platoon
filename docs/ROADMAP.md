@@ -11,11 +11,9 @@ P64-par-docs 完成新用户上手路径与文档一致性复走，P65-par-ux �
 用户文档检查，P65-par-board 刷新 Windows/Android 平台验收看板并补平台 smoke 契约边界，
 P69 复跑 API 套件关键路径基准并用同负载 A/B 筛查回归，
 P71 新增并发/异常注入边界测试并完成一轮小规模压测，
-P76 抽取 harness / API 测试支撑中的重复逻辑并补一致性护栏，
-全量测试 `780 passed, 4 skipped`，MVP 功能点覆盖 `51/51`。
-P71 新增并发/异常注入边界测试并完成一轮小规模压测，P76 补齐告警两级阈值与成员审批
-人类可读下一步提示，并完成 v1.2.1 changelog / release notes 定稿，
-全量测试 `771 passed, 4 skipped`，MVP 功能点覆盖 `51/51`。
+P76 抽取 harness / API 测试支撑中的重复逻辑、补齐告警两级阈值与成员审批人类可读下一步提示，
+P77 收紧损坏录制中任务快照、预算元数据与模型回合动作的拒绝边界，
+全量测试 `795 passed, 4 skipped`，MVP 功能点覆盖 `51/51`。
 
 ## P46 · GA 打磨（`p46-ga-polish`）
 
@@ -863,3 +861,34 @@ Prometheus 文本与面板；把 `platoon approvals` 的人类可读输出与面
 - 删除重复渲染模块，`ruff check` 恢复绿色；最大模块低于 1000 行。
 - 全量测试 `771 passed, 4 skipped`；MVP 功能点覆盖保持 `51/51`。
 - 验收记录：[`docs/acceptance/p76-ops-ux.md`](acceptance/p76-ops-ux.md)。
+
+## P77 · GA 后稳定性：损坏录制元数据的拒绝边界（`p77-iter`）
+
+**主题**：在 P71 并发/异常注入边界与 P76 运维 UX 之后，补齐“录制元数据损坏”这一条
+尚未覆盖的稳定性边界：任务快照、预算元数据与模型回合动作在回放/对比前必须被明确拒绝，
+不能静默忽略、降级成 `replay_diverged` 或冒泡为未捕获的 Python 异常。
+
+### 目标清单
+
+- [x] 基于 `origin/main@74fc8ab` 新建 `p77-iter`，不直接修改或推送 `main`。
+- [x] 先补失败用例：任务快照状态/打回次数/失败原因损坏、预算 `agents`/`total` 形状与
+      `used`/`limit` 类型损坏、模型回合 `action` 缺失或未知。
+- [x] `load_recording` 在回放与对比前以 `invalid_recording` 拒绝，并指出具体任务或预算路径。
+- [x] 保持录制格式、任务状态机、HTTP 路由、错误码、错误信封与 CLI 外部行为不变。
+- [x] 全量测试、ruff、format、mypy、trace、docs、健康度与 CLI 示例检查全绿。
+- [x] 同步 README、用户指南、CHANGELOG、路线图与验收记录。
+
+### 非目标
+
+- 不新增录制字段、不升级录制版本、不改变既有合法录制的回放结果。
+- 不新增 HTTP 路由、错误码或 CLI 参数；不改变任务状态机与错误信封。
+- 不做性能优化或压测阈值调整；不升级版本号、不创建 tag、不直接修改或推送 `main`。
+
+### 执行结果（2026-12-14）
+
+- 新增 15 条边界用例：任务快照 6 条、预算元数据 7 条、模型回合动作 2 条；
+  先确认全部失败（`15 failed`），再以 `load_recording` 校验修复为全绿。
+- 合法录制、缺少 `tasks` / `budget` 的旧录制与未知额外元数据仍可正常回放/对比；
+  任务快照缺失 `rejections` / `failure_reason` 时沿用原有默认值。
+- 全量测试 `795 passed, 4 skipped`；MVP 功能点覆盖保持 `51/51`。
+- 验收记录：[`docs/acceptance/p77-stability.md`](acceptance/p77-stability.md)。

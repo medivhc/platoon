@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import Any, TypeAlias
 
 from ._jsonio import write_json_atomic
-from .errors import ERR_INVALID_RECORDING, TASK_STATES, PlatoonError
+from .errors import ACTION_NAMES, ERR_INVALID_RECORDING, TASK_STATES, PlatoonError
 
 Recording: TypeAlias = dict[str, Any]
 RECORDING_VERSION = 1
@@ -187,8 +187,19 @@ def load_recording(path: Path) -> Recording:
             raise _invalid(target, f"{key} 必须是对象")
     if isinstance(data.get("tasks"), dict):
         for task_id, snapshot in data["tasks"].items():
-            if not isinstance(task_id, str) or not isinstance(snapshot, dict):
+            if not isinstance(task_id, str) or not task_id or not isinstance(snapshot, dict):
                 raise _invalid(target, "tasks 必须映射到任务快照对象")
+            state = snapshot.get("state")
+            if not isinstance(state, str) or state not in TASK_STATES:
+                raise _invalid(target, f"tasks.{task_id}.state 未知：{state!r}")
+            rejections = snapshot.get("rejections", 0)
+            if not isinstance(rejections, int) or isinstance(rejections, bool) or rejections < 0:
+                raise _invalid(target, f"tasks.{task_id}.rejections 必须是非负整数")
+            failure_reason = snapshot.get("failure_reason")
+            if failure_reason is not None and not isinstance(failure_reason, str):
+                raise _invalid(target, f"tasks.{task_id}.failure_reason 必须是字符串或 null")
+    if isinstance(data.get("budget"), dict):
+        _validate_budget(data["budget"], target)
 
     for index, message in enumerate(data["messages"]):
         if not isinstance(message, dict):
@@ -215,6 +226,10 @@ def load_recording(path: Path) -> Recording:
         turn = call.get("turn")
         if turn is not None and not isinstance(turn, dict):
             raise _invalid(target, f"model_calls[{index}].turn 必须是对象或 null")
+        if isinstance(turn, dict):
+            action = turn.get("action")
+            if not isinstance(action, str) or action not in ACTION_NAMES:
+                raise _invalid(target, f"model_calls[{index}].turn.action 未知：{action!r}")
         if "invalid" in call and not isinstance(call["invalid"], bool):
             raise _invalid(target, f"model_calls[{index}].invalid 必须是布尔值")
         if call.get("text") is not None and not isinstance(call["text"], str):
@@ -257,6 +272,34 @@ def load_recording(path: Path) -> Recording:
                 f"human_actions[{index}].payload.decision 必须是 {'/'.join(sorted(_TAKEOVER_DECISIONS))}",
             )
     return data
+
+
+def _validate_budget(raw: dict[str, Any], target: Path) -> None:
+    """校验录制里的预算元数据；缺省字段沿用旧录制的 0 值兼容。"""
+    agents = raw.get("agents", {})
+    if not isinstance(agents, dict):
+        raise _invalid(target, "budget.agents 必须是对象")
+    for name, ledger in agents.items():
+        if not isinstance(name, str) or not name:
+            raise _invalid(target, "budget.agents 的键必须是非空字符串")
+        if not isinstance(ledger, dict):
+            raise _invalid(target, f"budget.agents.{name} 必须是预算账本对象")
+        for field in ("used", "limit"):
+            _validate_budget_number(ledger, field, target, f"budget.agents.{name}.{field}")
+    total = raw.get("total")
+    if total is not None:
+        if not isinstance(total, dict):
+            raise _invalid(target, "budget.total 必须是对象或 null")
+        for field in ("used", "limit"):
+            _validate_budget_number(total, field, target, f"budget.total.{field}")
+
+
+def _validate_budget_number(ledger: dict[str, Any], field: str, target: Path, location: str) -> None:
+    if field not in ledger:
+        return
+    value = ledger[field]
+    if not isinstance(value, int) or isinstance(value, bool) or value < 0:
+        raise _invalid(target, f"{location} 必须是非负整数")
 
 
 def _invalid(path: Path, reason: str) -> PlatoonError:

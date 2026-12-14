@@ -9,9 +9,16 @@
 
 ### 当前基线
 
-- 全量测试 `780 passed, 4 skipped`，MVP 功能点覆盖 `51/51`；各迭代的历史计数保留在下方条目中。
+- 全量测试 `795 passed, 4 skipped`，MVP 功能点覆盖 `51/51`；各迭代的历史计数保留在下方条目中。
 
 ### 测试
+
+- 损坏录制元数据的拒绝边界（P77）：新增 15 条异常注入用例，覆盖任务快照状态/打回次数/
+  失败原因损坏、预算 `agents` / `total` 形状与 `used` / `limit` 类型损坏，以及模型回合
+  `action` 缺失或未知。`load_recording` 在回放/对比前以 `invalid_recording` 指出具体路径，
+  不再静默忽略、降级为 `replay_diverged` 或抛出未捕获异常；合法录制与缺少 `tasks` /
+  `budget` 的旧录制行为不变。全量测试 `795 passed, 4 skipped`。验收记录见
+  [`docs/acceptance/p77-stability.md`](docs/acceptance/p77-stability.md)。
 
 - 并发/异常注入边界与压测（P71）：新增 9 条边界用例，覆盖限流并发配额与窗口 cutoff、
   原子 JSON 并发写入与序列化失败、调度事件崩溃/异常处理器嵌套崩溃/停止后命令、并发接受

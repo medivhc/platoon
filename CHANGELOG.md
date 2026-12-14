@@ -7,12 +7,87 @@
 
 本版本对外说明见 [v1.2.1 发布说明](docs/release-notes/v1.2.1.md)。
 
-- 测试工具合并冲突修复（P70）：`origin/main` 上 P69 三组重构分支各自改写 `tests/support/`
-  后合并冲突未完全消解，导致 12 个 collection error 与 40+ 个运行期失败（缺失导出、丢失导入、
-  `_serve` 被替换成带非法 `Popen` 关键字的半成品、`free_port` 未定义、`write_text`
-  不接受 `ensure_parent`）。本轮把 `tests/support/` 统一为 `cli` / `io` / `http` 的公共导出，
-  恢复兼容别名与缺失导入，`_serve` 统一委托 `serve_org()`，测试断言语义不变。
-  全量测试 `745 passed, 4 skipped`。
+### 当前基线
+
+- 全量测试 `801 passed, 4 skipped`，MVP 功能点覆盖 `51/51`；各迭代的历史计数保留在下方条目中。
+
+### 测试
+
+- 损坏录制元数据的拒绝边界（P77）：新增 15 条异常注入用例，覆盖任务快照状态/打回次数/
+  失败原因损坏、预算 `agents` / `total` 形状与 `used` / `limit` 类型损坏，以及模型回合
+  `action` 缺失或未知。`load_recording` 在回放/对比前以 `invalid_recording` 指出具体路径，
+  不再静默忽略、降级为 `replay_diverged` 或抛出未捕获异常；合法录制与缺少 `tasks` /
+  `budget` 的旧录制行为不变。全量测试 `795 passed, 4 skipped`。验收记录见
+  [`docs/acceptance/p77-stability.md`](docs/acceptance/p77-stability.md)。
+
+- 并发/异常注入边界与压测（P71）：新增 9 条边界用例，覆盖限流并发配额与窗口 cutoff、
+  原子 JSON 并发写入与序列化失败、调度事件崩溃/异常处理器嵌套崩溃/停止后命令、并发接受
+  同一邀请只加入一次，以及 8 个并发 HTTP 请求在单配额下只有一个 202。小规模压测记录在
+  [`docs/benchmarks.md`](docs/benchmarks.md) 第 15 节：`task-direct` 0.222ms、
+  `task-pm` 0.370ms（p50），8 会话吞吐 2992.71 tasks/s；只新增测试与文档，不改产品代码。
+  验收记录见 [`docs/acceptance/p71-load-iter.md`](docs/acceptance/p71-load-iter.md)。
+
+- harness / API 测试支撑去重（P76）：`OrgHarness` 的四个等待方法共用非空等待与状态校验
+  辅助函数，回放/对比用例共用 `ForbiddenModel`，`tests/support` 的 `free_port` 与审批轮询
+  `wait_for_approval` 各保留一份实现。新增 9 条自检，其中一条逐项比对 harness 的状态、
+  错误码与原因码是否仍与 `platoon.errors` 一致。对外行为与 harness 契约不变，全量测试
+  `780 passed, 4 skipped`；同时清理 `httpapi.py` 两个未使用的渲染导入，恢复 `ruff` 绿色。
+  验收记录见
+  [`docs/acceptance/p76-harness-api-dedup.md`](docs/acceptance/p76-harness-api-dedup.md)。
+
+### 新增
+
+- 编排自举（W-I1）：组织声明新增可选 `engine`，把非 `scripted` 角色的决策交给
+  agent-runtime 执行；启动检查引擎可达性与凭据，运行期引擎失败只影响当前任务，
+  每次调用按微美元计入预算并保留引擎 `X-Trace-Id`。导出录制新增 `trace` 索引，
+  合并 platoon 与引擎的 tracekit NDJSON 事件、来源目录与 trace id；未开启 trace 时
+  索引为空但导出仍成功。对应 F-AGENT-010 / F-REC-004，场景见
+  [`docs/specs/integration-scenarios.md`](docs/specs/integration-scenarios.md)，验收用例
+  见 `tests/e2e/test_integration_engine.py`。
+- 指标告警判定（P70）：`GET /metrics` 的 `alerts` 字段、Prometheus 文本与 `/dashboard`
+  告警区块使用同一份固定阈值，对审批积压、预算利用率与终态任务失败率给出正常 / 警告 /
+  严重状态，并附带当前值、阈值与 `docs/OPS.md` 排查入口。失败率在终态样本少于 5 个时
+  只展示比例、不升级为告警；告警摘要只包含计数与比例，不返回任务目标、交付物或模型上下文。
+  对应 F-COMM-006，见 [`docs/acceptance/p70-alerts-ux.md`](docs/acceptance/p70-alerts-ux.md)。
+- HTTP 与 CLI 审批接管支持指定成员身份（P70）：`POST /approvals/<id>/takeover` 可带可选
+  `actor`，`platoon takeover ... --as <member>` 会把成员名放进请求体；服务端按该成员校验
+  `task.takeover` 权限并写入审计。省略 `actor` 时继续使用默认 owner，旧客户端行为不变。
+  对应 F-COMM-004 / F-CLI-011，场景见
+  [`docs/specs/http-approval-scenarios.md`](docs/specs/http-approval-scenarios.md)。
+- 告警两级阈值落地（P76）：`GET /metrics` 的每条告警新增 `warning_threshold` 与
+  `critical_threshold`，`threshold` 保持为本次命中的阈值；Prometheus 文本新增
+  `platoon_alert_warning_threshold` / `platoon_alert_critical_threshold`，面板用“警告 / 严重”
+  一列同时展示两级阈值。对应 F-COMM-006，场景见
+  [`docs/specs/alert-scenarios.md`](docs/specs/alert-scenarios.md)。
+- 成员审批 UX 打磨（P76）：`platoon approvals` 的人类可读输出改为按任务列出 ID、状态、
+  打回次数、原因摘要、三种决策与可直接执行的 `takeover` 命令，并提示 `--as <成员>` 归因；
+  `/dashboard` 的待审批表新增“下一步”命令列。`--json` 与 HTTP 字段保持兼容。对应
+  F-CLI-011 / F-COMM-004，场景见 [`docs/specs/cli-scenarios.md`](docs/specs/cli-scenarios.md)。
+
+### 修复
+
+- 测试支撑合并回归（P70）：恢复被 P69 去重合并覆盖的 `tests/support` 共享入口与
+  `serve_org` / `request_*` 调用点，修复 `test_http_api` 等模块的导入与 `Popen` 参数错误；
+  对外行为不变。
+- 主线回归修复（P-iter A）：恢复 `test_http_api` 缺失的 `record_dir` 夹具，清理合并后
+  重复导入，把 Prometheus / 面板渲染拆到 `metrics_render.py`（`httpapi.py` 1037 → 790 行），
+  并同步当前测试计数与发布说明链接；对外行为不变。见
+  [`docs/acceptance/p-next-regression.md`](docs/acceptance/p-next-regression.md)。
+
+### 重构
+
+- 合并重复的指标渲染模块（P76）：删除并行合并遗留的 `_http_views.py`，统一由
+  `metrics_render.py` 提供 Prometheus 文本与面板渲染，清理 `httpapi.py` 的未使用导入；
+  对外行为不变，`ruff check` 恢复绿色。
+- 最大模块拆分与模块健康度检查（P75）：把 1285 行的 `membership.py` 拆成
+  `_membership_policy.py`（角色/权限矩阵）、`_membership_model.py`（成员与邀请模型）、
+  `_membership_audit.py`（审计追加式日志）与 `_membership_store.py`（快照与文件锁）四个
+  私有模块；`platoon.membership` 保留全部公开导入路径，权限矩阵、错误码、审计格式与
+  CLI/HTTP 行为不变。新增 `tools/check_health.py`，单模块超过 1000 行即失败，并接入
+  `scripts/check.sh`、`scripts/check.ps1` 与 CI。全量测试 `749 passed, 4 skipped`。
+- 修复测试支撑模块合并回归（P75）：统一 `tests/support` 包的 `cli` / `io` / `http`
+  导出，恢复被并行合并覆盖的 `write_spec`、`json_stdout`、`assert_no_traceback`、
+  `run_command`、`project_version` 等辅助函数与 HTTP 服务 fixture；只影响测试代码。
 - 测试基础设施去重（P69）：把 CLI 子进程运行、文本写入、管道读取与 `PYTHONPATH`
   构造从 14 个测试模块抽到 `tests/support/`，对外行为与测试语义不变。
   全量测试 `726 passed, 4 skipped`。

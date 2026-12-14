@@ -805,119 +805,34 @@ README、QUICKSTART 与五篇新手教程，修正合并后重新出现的帮助
 - 全量测试 `770 passed, 4 skipped`；MVP 功能点覆盖保持 `51/51`。
 - 验收记录：[`docs/acceptance/p71-load-iter.md`](acceptance/p71-load-iter.md)。
 
-## P76 · harness / API 测试支撑去重（`p76-harness-api-dedup`）
+## P76 · P70 / P71 合入后的 API 套件基准复跑（`p76-perf`）
 
-**主题**：在最新 `origin/main`（`c906eb6`）上收敛 harness 与 API 测试支撑里逐字复制的
-等待、替身模型、端口与审批轮询逻辑，并用回归用例锁住共享实现和契约常量。
+**主题**：在最新 `origin/main`（`c906eb6`）上复跑 API 套件 3×5 矩阵与 CLI 冷启动，
+对照第 14 节 `e59a77f` 判断 P70 告警、P75 成员拆分与 P71 边界用例合入后是否引入性能回归。
 
 ### 目标清单
 
-- [x] 基于 `origin/main@c906eb6` 新建 `p76-harness-api-dedup`，不直接修改或推送 `main`。
-- [x] 把 `OrgHarness` 四个等待方法收敛到共享的 `_wait_for` 与状态校验辅助函数。
-- [x] 把回放/对比用例里的 `_ForbiddenModel` 收敛为 harness 的 `ForbiddenModel`。
-- [x] 合并 `tests/support` 内重复的 `free_port`，修正 CLI 示例用例的本地副本。
-- [x] 把审批轮询收敛为 `tests/support/http.py::wait_for_approval`，HTTP 与契约用例共用。
-- [x] 新增回归用例：等待辅助、状态校验、禁止模型、审批轮询、端口共享与 harness/错误码常量一致。
-- [x] 同步 README、用户指南、CHANGELOG、路线图与验收记录。
+- [x] 基于 `origin/main@c906eb6` 新建 `p76-perf`，在独立 worktree 中测量，不改 `main`。
+- [x] 预热后跑 3 轮 × 每场景 5 个样本，覆盖 spec / decision / pipeline / e2e 与 CLI 冷启动。
+- [x] 对关键路径做同负载交替 A/B（e2e 5 对、CLI 12 对），对照 `e59a77f`。
+- [x] 结论写入 [`docs/benchmarks.md`](benchmarks.md) 第 16 节与验收记录。
+- [x] 清理合并残留的重复渲染模块，恢复 ruff 与模块健康度门禁。
 - [x] 全量测试、ruff、format、mypy、trace、docs、健康度与 CLI 示例检查全绿。
 
 ### 非目标
 
-- 不改变任务状态机、HTTP 路由、错误码、错误信封、录制格式或 CLI 行为。
-- 不改变 harness 对外契约（`OrgHandle` / `PlatoonAPI` 方法签名与返回结构）。
-## P76 · GA 后运维深化：告警阈值与审批 UX（`p76-ops-ux`）
-
-**主题**：在 P64 监控指标与 P70 告警判定之上，把警告 / 严重两级阈值同时落到 JSON、
-Prometheus 文本与面板；把 `platoon approvals` 的人类可读输出与面板待审批表推进到
-“看完就能执行下一步”，并定稿 v1.2.1 changelog 与 release notes。
-
-### 目标清单
-
-- [x] `GET /metrics` 每条告警新增 `warning_threshold` 与 `critical_threshold`，保留命中阈值 `threshold`。
-- [x] Prometheus 文本新增 `platoon_alert_warning_threshold` 与 `platoon_alert_critical_threshold`。
-- [x] `/dashboard` 告警表展示“警告 / 严重”两级阈值，待审批表展示下一步命令。
-- [x] `platoon approvals` 人类可读输出列出任务、原因、三种决策与可执行命令，并提示 `--as`。
-- [x] 删除并行合并遗留的 `_http_views.py`，统一由 `metrics_render.py` 渲染。
-- [x] 定稿 v1.2.1 CHANGELOG、release notes、README、用户指南、OPS 与发布检查清单。
-- [x] 验收报告写入 [`docs/acceptance/p76-ops-ux.md`](acceptance/p76-ops-ux.md)。
-
-### 非目标
-
-- 不引入可配置阈值、时序数据库、告警引擎、抑制或通知渠道；持续时长仍由外部 Prometheus 负责。
-- 不改变任务状态机、HTTP 路由、错误码、成员权限矩阵或录制格式。
-- 不升级版本号、不创建 tag、不直接修改或推送 `main`。
+- 不做 HTTP 网络端点压测；不修改调度、任务状态机、快照、录制、spec、决策链路或 CLI 行为。
+- 不在本轮升级目标机 / 跨机器性能承诺；不创建 tag、不直接修改 `main`。
 
 ### 执行结果（2026-12-14）
 
-- `OrgHarness` 的 `wait_task` / `wait_child` / `wait_agent` / `wait_supervisor` 共用
-  `_wait_for` 与 `_require_known`；状态字面量错误仍在等待前立即失败。
-- `ForbiddenModel`、`free_port`、`wait_for_approval` 各只保留一份实现；
-  `tests/support/http.py` 继续重新导出 `free_port`，旧导入路径不变。
-- 新增 9 条 harness 自检，其中 1 条逐项比对 harness 的 `ERR_*` / `REASON_*` / 状态集合与
-  `platoon.errors`，防止契约字面量再次漂移。
-- 全量测试 `780 passed, 4 skipped`；MVP 功能点覆盖保持 `51/51`。
-- 验收记录：[`docs/acceptance/p76-harness-api-dedup.md`](acceptance/p76-harness-api-dedup.md)。
-- 告警 JSON / Prometheus / 面板同时提供警告与严重阈值；失败率样本不足时仍只展示比例。
-- `platoon approvals` 不带 `--json` 时输出可直接复制的 `takeover` 命令；`--json` 字段不变。
-- 删除重复渲染模块，`ruff check` 恢复绿色；最大模块低于 1000 行。
-- 全量测试 `771 passed, 4 skipped`；MVP 功能点覆盖保持 `51/51`。
-- 验收记录：[`docs/acceptance/p76-ops-ux.md`](acceptance/p76-ops-ux.md)。
-
-## P77 · GA 后稳定性：损坏录制元数据的拒绝边界（`p77-iter`）
-
-**主题**：在 P71 并发/异常注入边界与 P76 运维 UX 之后，补齐“录制元数据损坏”这一条
-尚未覆盖的稳定性边界：任务快照、预算元数据与模型回合动作在回放/对比前必须被明确拒绝，
-不能静默忽略、降级成 `replay_diverged` 或冒泡为未捕获的 Python 异常。
-
-### 目标清单
-
-- [x] 基于 `origin/main@74fc8ab` 新建 `p77-iter`，不直接修改或推送 `main`。
-- [x] 先补失败用例：任务快照状态/打回次数/失败原因损坏、预算 `agents`/`total` 形状与
-      `used`/`limit` 类型损坏、模型回合 `action` 缺失或未知。
-- [x] `load_recording` 在回放与对比前以 `invalid_recording` 拒绝，并指出具体任务或预算路径。
-- [x] 保持录制格式、任务状态机、HTTP 路由、错误码、错误信封与 CLI 外部行为不变。
-- [x] 全量测试、ruff、format、mypy、trace、docs、健康度与 CLI 示例检查全绿。
-- [x] 同步 README、用户指南、CHANGELOG、路线图与验收记录。
-
-### 非目标
-
-- 不新增录制字段、不升级录制版本、不改变既有合法录制的回放结果。
-- 不新增 HTTP 路由、错误码或 CLI 参数；不改变任务状态机与错误信封。
-- 不做性能优化或压测阈值调整；不升级版本号、不创建 tag、不直接修改或推送 `main`。
-
-### 执行结果（2026-12-14）
-
-- 新增 15 条边界用例：任务快照 6 条、预算元数据 7 条、模型回合动作 2 条；
-  先确认全部失败（`15 failed`），再以 `load_recording` 校验修复为全绿。
-- 合法录制、缺少 `tasks` / `budget` 的旧录制与未知额外元数据仍可正常回放/对比；
-  任务快照缺失 `rejections` / `failure_reason` 时沿用原有默认值。
-- 全量测试 `795 passed, 4 skipped`；MVP 功能点覆盖保持 `51/51`。
-- 验收记录：[`docs/acceptance/p77-stability.md`](acceptance/p77-stability.md)。
-
-## P78 · 编排自举落地（`p78-i1-orchestrate`）
-
-**主题**：把 Integration Epic 的 I1 编排自举落到最新 `origin/main`：组织声明可以把
-agent-runtime 作为外部执行引擎，录制导出携带 platoon 与引擎的 trace 索引；同时解决
-W-I1 分支与 P76 / P77 在发布文档测试计数上的冲突。
-
-### 目标清单
-
-- [x] 基于 `origin/main@6aeacbd` 新建 `p78-i1-orchestrate`，不直接修改或推送 `main`。
-- [x] 保留 W-I1 的外部行为：`engine` 声明、启动可达性/凭据检查、运行期失败隔离、
-      微美元预算换算与引擎 trace id。
-- [x] 导出录制保留 `trace` 索引，合并 platoon 与引擎的 tracekit NDJSON 事件。
-- [x] 同步 P76 / P77 后的 CHANGELOG、README、ROADMAP、USER-GUIDE 测试计数与验收记录。
-- [x] 全量测试、ruff、format、mypy、trace、docs、健康度与 CLI 示例检查全绿。
-
-### 非目标
-
-- 不实现 I2～I5（标准接口、驾驶舱、巡检闭环、网络全家桶）。
-- 不改变任务状态机、HTTP 路由、错误码、错误信封、录制版本或既有合法录制回放结果。
-- 不升级版本号、不创建 tag、不直接修改或推送 `main`。
-
-### 执行结果（2026-12-14）
-
-- W-I1 的 6 条 e2e 用例在最新主线上全部通过：F-AGENT-010 四条、F-REC-004 两条。
-- P76 / P77 的文档改动与新分支合并后，计数统一为
-  `801 passed, 4 skipped`，MVP 功能点覆盖保持 `51/51`。
-- 验收记录：[`docs/acceptance/p78-i1-orchestrate.md`](acceptance/p78-i1-orchestrate.md)。
+- 3×5：launch roles=1 1.973 / 2.337ms、roles=8 3.418 / 3.672ms、task-direct
+  0.189 / 0.304ms、task-pm 0.351 / 0.432ms、task-throughput 0.234ms（约 4274/s）、
+  cli-cold-start 32.777 / 33.494ms。
+- 同负载 A/B 相对第 14 节：e2e p50 比值 0.97–1.05、p95 0.94–1.05；CLI 12 对
+  0.997 / 0.988。全部低于 1.10，未发现需要修复的性能回归。
+- CLI 冷启动没有回归，本轮不修改导入路径、提示表或命令定义。
+- 清理 `httpapi.py` 对 `_http_views.py` 与 `metrics_render.py` 的重复导入，删除未被引用的
+  `_http_views.py`，行为不变。
+- 全量测试 `770 passed, 4 skipped`；最大模块 `org.py`（855 行）。
+- 验收记录：[`docs/acceptance/p76-perf.md`](acceptance/p76-perf.md)。

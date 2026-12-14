@@ -12,7 +12,10 @@ P64-par-docs 完成新用户上手路径与文档一致性复走，P65-par-ux �
 P69 复跑 API 套件关键路径基准并用同负载 A/B 筛查回归，
 P71 新增并发/异常注入边界测试并完成一轮小规模压测，
 P76 抽取 harness / API 测试支撑中的重复逻辑并补一致性护栏，
-全量测试 `779 passed, 4 skipped`，MVP 功能点覆盖 `51/51`。
+全量测试 `780 passed, 4 skipped`，MVP 功能点覆盖 `51/51`。
+P71 新增并发/异常注入边界测试并完成一轮小规模压测，P76 补齐告警两级阈值与成员审批
+人类可读下一步提示，并完成 v1.2.1 changelog / release notes 定稿，
+全量测试 `771 passed, 4 skipped`，MVP 功能点覆盖 `51/51`。
 
 ## P46 · GA 打磨（`p46-ga-polish`）
 
@@ -823,6 +826,26 @@ README、QUICKSTART 与五篇新手教程，修正合并后重新出现的帮助
 
 - 不改变任务状态机、HTTP 路由、错误码、错误信封、录制格式或 CLI 行为。
 - 不改变 harness 对外契约（`OrgHandle` / `PlatoonAPI` 方法签名与返回结构）。
+## P76 · GA 后运维深化：告警阈值与审批 UX（`p76-ops-ux`）
+
+**主题**：在 P64 监控指标与 P70 告警判定之上，把警告 / 严重两级阈值同时落到 JSON、
+Prometheus 文本与面板；把 `platoon approvals` 的人类可读输出与面板待审批表推进到
+“看完就能执行下一步”，并定稿 v1.2.1 changelog 与 release notes。
+
+### 目标清单
+
+- [x] `GET /metrics` 每条告警新增 `warning_threshold` 与 `critical_threshold`，保留命中阈值 `threshold`。
+- [x] Prometheus 文本新增 `platoon_alert_warning_threshold` 与 `platoon_alert_critical_threshold`。
+- [x] `/dashboard` 告警表展示“警告 / 严重”两级阈值，待审批表展示下一步命令。
+- [x] `platoon approvals` 人类可读输出列出任务、原因、三种决策与可执行命令，并提示 `--as`。
+- [x] 删除并行合并遗留的 `_http_views.py`，统一由 `metrics_render.py` 渲染。
+- [x] 定稿 v1.2.1 CHANGELOG、release notes、README、用户指南、OPS 与发布检查清单。
+- [x] 验收报告写入 [`docs/acceptance/p76-ops-ux.md`](acceptance/p76-ops-ux.md)。
+
+### 非目标
+
+- 不引入可配置阈值、时序数据库、告警引擎、抑制或通知渠道；持续时长仍由外部 Prometheus 负责。
+- 不改变任务状态机、HTTP 路由、错误码、成员权限矩阵或录制格式。
 - 不升级版本号、不创建 tag、不直接修改或推送 `main`。
 
 ### 执行结果（2026-12-14）
@@ -833,5 +856,10 @@ README、QUICKSTART 与五篇新手教程，修正合并后重新出现的帮助
   `tests/support/http.py` 继续重新导出 `free_port`，旧导入路径不变。
 - 新增 9 条 harness 自检，其中 1 条逐项比对 harness 的 `ERR_*` / `REASON_*` / 状态集合与
   `platoon.errors`，防止契约字面量再次漂移。
-- 全量测试 `779 passed, 4 skipped`；MVP 功能点覆盖保持 `51/51`。
+- 全量测试 `780 passed, 4 skipped`；MVP 功能点覆盖保持 `51/51`。
 - 验收记录：[`docs/acceptance/p76-harness-api-dedup.md`](acceptance/p76-harness-api-dedup.md)。
+- 告警 JSON / Prometheus / 面板同时提供警告与严重阈值；失败率样本不足时仍只展示比例。
+- `platoon approvals` 不带 `--json` 时输出可直接复制的 `takeover` 命令；`--json` 字段不变。
+- 删除重复渲染模块，`ruff check` 恢复绿色；最大模块低于 1000 行。
+- 全量测试 `771 passed, 4 skipped`；MVP 功能点覆盖保持 `51/51`。
+- 验收记录：[`docs/acceptance/p76-ops-ux.md`](acceptance/p76-ops-ux.md)。

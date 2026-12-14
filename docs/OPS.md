@@ -143,7 +143,8 @@
 
 `GET /metrics` 的 `alerts` 字段与 `/dashboard` 的“告警”区块使用同一份固定阈值，给出
 **瞬时判定**；Prometheus 文本输出对应的 `platoon_alerts_firing`、`platoon_alert_firing`、
-`platoon_alert_value` 与 `platoon_alert_threshold`。持续时长、抑制、通知与升级由外部
+`platoon_alert_value`、`platoon_alert_threshold`、`platoon_alert_warning_threshold` 与
+`platoon_alert_critical_threshold`。持续时长、抑制、通知与升级由外部
 Prometheus / Alertmanager 负责，Platoon 不内置告警引擎。
 
 | 告警 | 当前值来源 | 警告 | 严重 | 说明 |
@@ -151,6 +152,11 @@ Prometheus / Alertmanager 负责，Platoon 不内置告警引擎。
 | `approval_backlog` | `approvals.pending` | ≥ 1 | ≥ 5 | 有人等待接管；先看 `GET /approvals` 的 `reason` 与 `rejections` |
 | `budget_utilization` | `budget.utilization` | ≥ 0.9 | ≥ 1.0 | 预算接近或达到上限；确认单价、重试与打回 |
 | `task_failure_ratio` | 终态任务 `failed` / 全部终态 | ≥ 0.2 | ≥ 0.5 | 终态样本少于 5 个时只展示比例，不升级为告警 |
+
+每条告警在 JSON 中同时给出 `warning_threshold` 与 `critical_threshold`；`threshold` 表示
+本次判定命中的那一级阈值，未触发时与警告阈值相同。Prometheus 文本用
+`platoon_alert_warning_threshold` 与 `platoon_alert_critical_threshold` 分别暴露两级阈值，
+面板的“警告 / 严重”列同时展示两者。
 
 <a id="approval-backlog"></a>
 **审批积压（`approval_backlog`）**：`value` 是待审批任务数，与 `/approvals` 的 `total`

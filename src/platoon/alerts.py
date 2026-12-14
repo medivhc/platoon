@@ -36,12 +36,15 @@ def _item(
     threshold: float,
     summary: str,
 ) -> dict[str, Any]:
+    thresholds = ALERT_THRESHOLDS[name]
     return {
         "name": name,
         "status": "firing" if severity != "ok" else "ok",
         "severity": severity,
         "value": value,
         "threshold": threshold,
+        "warning_threshold": thresholds["warning"],
+        "critical_threshold": thresholds["critical"],
         "summary": summary,
         "runbook": _RUNBOOKS[name],
     }

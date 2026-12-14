@@ -103,12 +103,18 @@ def render_prometheus(payload: dict[str, Any]) -> str:
         "# TYPE platoon_alert_value gauge",
         "# HELP platoon_alert_threshold 单条内置告警命中的阈值；未触发时为警告阈值。",
         "# TYPE platoon_alert_threshold gauge",
+        "# HELP platoon_alert_warning_threshold 单条内置告警的警告阈值。",
+        "# TYPE platoon_alert_warning_threshold gauge",
+        "# HELP platoon_alert_critical_threshold 单条内置告警的严重阈值。",
+        "# TYPE platoon_alert_critical_threshold gauge",
     ]
     for item in alerts["items"]:
         name = _metric_label(item["name"])
         lines.append(f'platoon_alert_firing{{alert="{name}"}} {1 if item["status"] == "firing" else 0}')
         lines.append(f'platoon_alert_value{{alert="{name}"}} {item["value"]}')
         lines.append(f'platoon_alert_threshold{{alert="{name}"}} {item["threshold"]}')
+        lines.append(f'platoon_alert_warning_threshold{{alert="{name}"}} {item["warning_threshold"]}')
+        lines.append(f'platoon_alert_critical_threshold{{alert="{name}"}} {item["critical_threshold"]}')
     return "\n".join(lines) + "\n"
 
 
@@ -125,7 +131,7 @@ def render_dashboard_page(payload: dict[str, Any], approvals: list[dict[str, Any
             f"<td>{html.escape(str(item['name']))}</td>"
             f"<td>{'严重' if item['severity'] == 'critical' else '警告'}</td>"
             f"<td>{item['value']}</td>"
-            f"<td>{item['threshold']}</td>"
+            f"<td>{item['warning_threshold']:g} / {item['critical_threshold']:g}</td>"
             f"<td>{html.escape(str(item['summary']))}</td>"
             f'<td><a href="{html.escape(str(item["runbook"]))}">排查</a></td>'
             "</tr>"
@@ -147,11 +153,13 @@ def render_dashboard_page(payload: dict[str, Any], approvals: list[dict[str, Any
             f"<td>{html.escape(str(item.get('state', '')))}</td>"
             f"<td>{int(item.get('rejections', 0) or 0)}</td>"
             f"<td>{html.escape(str(item.get('reason', '')))}</td>"
+            f"<td><code>platoon takeover {html.escape(str(item.get('id', '')))} "
+            "continue|deliver|cancel</code></td>"
             "</tr>"
             for item in approvals
         )
     else:
-        approval_rows = '<tr><td colspan="4">当前没有等待人工审批的任务</td></tr>'
+        approval_rows = '<tr><td colspan="5">当前没有等待人工审批的任务</td></tr>'
     agent_rows = (
         "".join(
             f"<tr><td>{html.escape(str(state))}</td><td>{count}</td></tr>"
@@ -177,7 +185,8 @@ def render_dashboard_page(payload: dict[str, Any], approvals: list[dict[str, Any
 </section>
 <section>
   <h2>告警</h2>
-  <table><thead><tr><th>告警</th><th>级别</th><th>当前值</th><th>阈值</th><th>摘要</th><th>排查</th></tr></thead>
+  <table><thead><tr><th>告警</th><th>级别</th><th>当前值</th>
+  <th>警告 / 严重</th><th>摘要</th><th>排查</th></tr></thead>
   <tbody>{alert_rows}</tbody></table>
 </section>
 <section>
@@ -186,7 +195,7 @@ def render_dashboard_page(payload: dict[str, Any], approvals: list[dict[str, Any
 </section>
 <section>
   <h2>待审批</h2>
-  <table><thead><tr><th>任务</th><th>状态</th><th>打回</th><th>原因</th></tr></thead>
+  <table><thead><tr><th>任务</th><th>状态</th><th>打回</th><th>原因</th><th>下一步</th></tr></thead>
   <tbody>{approval_rows}</tbody></table>
 </section>
 <section class="split">

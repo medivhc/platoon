@@ -1,13 +1,25 @@
 # Platoon 发布检查清单（v1.2.1 与后续候选）
 
-> 最近复验：2026-12-14，分支 `p70-alerts-ux`（基于 `origin/main@e59a77f`）
+> 最近复验：2026-12-14，分支 `p76-ops-ux`（基于 `origin/main@c906eb6`）
 > 验收环境：Linux x86_64；Python 3.13.5；pytest 9.2.0
-> 结论：**通过**。v1.2.1 版本一致性、指标告警、成员身份接管、文档计数与 CLI 示例
-> 全部通过；全量测试 `761 passed, 4 skipped`。完整证据见
-> [`docs/acceptance/p70-alerts-ux.md`](acceptance/p70-alerts-ux.md)。
+> 结论：**通过**。v1.2.1 版本一致性、告警两级阈值、审批 UX、成员身份接管、文档计数与
+> CLI 示例全部通过；全量测试 `771 passed, 4 skipped`。完整证据见
+> [`docs/acceptance/p76-ops-ux.md`](acceptance/p76-ops-ux.md)。
 >
-> 历史记录：P63（`632 passed`）、P59（`598 passed`）、W-82（`340 passed`）、W-80（`319 passed`）、W-80 初版（`268 passed`）、P25、P18、P15 与 p12 的数字
-> 保留为历史快照，不再代表当前 main；最新数字以本节 P70 与第 0 节为准。
+> 历史记录：P70（`761 passed`）、P63（`632 passed`）、P59（`598 passed`）、W-82（`340 passed`）、W-80（`319 passed`）、W-80 初版（`268 passed`）、P25、P18、P15 与 p12 的数字
+> 保留为历史快照，不再代表当前 main；最新数字以本节 P76 与第 0 节为准。
+
+## P76 v1.2.1 运维深化复验（2026-12-14）
+
+| # | 检查项 | 命令 / 位置 | 实际结果 | 结论 |
+| --- | --- | --- | --- | --- |
+| P76.1 | 版本一致性 | `python tools/check_version.py` | `version: 1.2.1`，三处一致 | 通过 |
+| P76.2 | 告警两级阈值 | `pytest tests/unit/test_alerts.py tests/cli/test_http_api.py` | JSON、Prometheus 与面板同时提供警告 / 严重阈值 | 通过 |
+| P76.3 | 审批 UX | `pytest tests/cli/test_cli_remote_approval.py tests/cli/test_http_api.py` | 人类可读下一步命令、`--as` 提示与面板命令列通过 | 通过 |
+| P76.4 | 文档计数 | `python tools/check_docs.py --verify-count` | `771 passed / 4 skipped` | 通过 |
+| P76.5 | CLI 示例 | `python tools/check_cli_examples.py` | 17 个子命令、32 条子命令示例、8 条顶层示例 | 通过 |
+| P76.6 | 模块健康度 | `python tools/check_health.py` | 删除重复渲染模块后最大模块低于 1000 行 | 通过 |
+| P76.7 | 全量测试 | `PYTHONPATH=src python -m pytest -q` | `771 passed, 4 skipped` | 通过 |
 
 ## P70 v1.2.1 复验（2026-12-14）
 

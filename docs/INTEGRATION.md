@@ -6,7 +6,7 @@
 ## 分阶段（I-序工作包）
 - I1 编排自举（platoon + agent-runtime）：platoon 组织声明把 agent-runtime 作为执行引擎；录制回放带 tracekit 事件；验收=一次 run 全程 trace 可查。
 
-### I1 实施状态（`i1-orchestrate`）
+### I1 实施状态（`p78-i1-orchestrate`）
 
 - 组织声明新增可选 `engine`（`type: agent-runtime`、`url`、`provider`、`token_env`、
   `workspace`、`trace_dir`、`timeout_s`）；非 `scripted` 角色的决策经 agent-runtime 的
@@ -17,7 +17,8 @@
   `origin` 的合并关键事件；未开启 trace 时索引为空但导出成功。
 - 功能点：F-AGENT-010、F-REC-004；场景见
   [`docs/specs/integration-scenarios.md`](specs/integration-scenarios.md)，验收用例见
-  `tests/e2e/test_integration_engine.py`。
+  `tests/e2e/test_integration_engine.py`，验收记录见
+  [`docs/acceptance/p78-i1-orchestrate.md`](acceptance/p78-i1-orchestrate.md)。
 - I2 标准接口（全部项目）：每项目暴露三件套 —— /healthz（liveness）、/metrics（Prom 文本或 JSON）、tracekit NDJSON 端点（或落盘路径约定）；统一 /version。无端口冲突约束：各服务注册表 docs/integration-registry.md（本仓维护）。
 - I3 驾驶舱（nexus-ui）：聚合各项目 healthz/metrics/trace 尾部，出统一看板；可从看板触发 platoon 重派。
 - I4 巡检闭环（watchtower-go）：定时探测 registry 全部服务；异常 -> 调 platoon API 触发重派工作包。

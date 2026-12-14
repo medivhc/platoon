@@ -13,7 +13,8 @@ P69 复跑 API 套件关键路径基准并用同负载 A/B 筛查回归，
 P71 新增并发/异常注入边界测试并完成一轮小规模压测，
 P76 抽取 harness / API 测试支撑中的重复逻辑、补齐告警两级阈值与成员审批人类可读下一步提示，
 P77 收紧损坏录制中任务快照、预算元数据与模型回合动作的拒绝边界，
-全量测试 `795 passed, 4 skipped`，MVP 功能点覆盖 `51/51`。
+P78 接入 agent-runtime 作为外部执行引擎，并让录制携带 platoon 与引擎的 trace 索引，
+全量测试 `801 passed, 4 skipped`，MVP 功能点覆盖 `51/51`。
 
 ## P46 · GA 打磨（`p46-ga-polish`）
 
@@ -892,3 +893,31 @@ Prometheus 文本与面板；把 `platoon approvals` 的人类可读输出与面
   任务快照缺失 `rejections` / `failure_reason` 时沿用原有默认值。
 - 全量测试 `795 passed, 4 skipped`；MVP 功能点覆盖保持 `51/51`。
 - 验收记录：[`docs/acceptance/p77-stability.md`](acceptance/p77-stability.md)。
+
+## P78 · 编排自举落地（`p78-i1-orchestrate`）
+
+**主题**：把 Integration Epic 的 I1 编排自举落到最新 `origin/main`：组织声明可以把
+agent-runtime 作为外部执行引擎，录制导出携带 platoon 与引擎的 trace 索引；同时解决
+W-I1 分支与 P76 / P77 在发布文档测试计数上的冲突。
+
+### 目标清单
+
+- [x] 基于 `origin/main@6aeacbd` 新建 `p78-i1-orchestrate`，不直接修改或推送 `main`。
+- [x] 保留 W-I1 的外部行为：`engine` 声明、启动可达性/凭据检查、运行期失败隔离、
+      微美元预算换算与引擎 trace id。
+- [x] 导出录制保留 `trace` 索引，合并 platoon 与引擎的 tracekit NDJSON 事件。
+- [x] 同步 P76 / P77 后的 CHANGELOG、README、ROADMAP、USER-GUIDE 测试计数与验收记录。
+- [x] 全量测试、ruff、format、mypy、trace、docs、健康度与 CLI 示例检查全绿。
+
+### 非目标
+
+- 不实现 I2～I5（标准接口、驾驶舱、巡检闭环、网络全家桶）。
+- 不改变任务状态机、HTTP 路由、错误码、错误信封、录制版本或既有合法录制回放结果。
+- 不升级版本号、不创建 tag、不直接修改或推送 `main`。
+
+### 执行结果（2026-12-14）
+
+- W-I1 的 6 条 e2e 用例在最新主线上全部通过：F-AGENT-010 四条、F-REC-004 两条。
+- P76 / P77 的文档改动与新分支合并后，计数统一为
+  `801 passed, 4 skipped`，MVP 功能点覆盖保持 `51/51`。
+- 验收记录：[`docs/acceptance/p78-i1-orchestrate.md`](acceptance/p78-i1-orchestrate.md)。

@@ -10,7 +10,7 @@
 
 ## 1. 结论
 
-- **Linux x86_64：✅ 完整通过。** 最新 `main` 全量 `749 passed, 4 skipped`；
+- **Linux x86_64：✅ 完整通过。** 最新 `main` 全量 `745 passed, 4 skipped`；
   `tests/platform` 20 passed；`compileall` 通过。
 - **Android / Termux arm64：✅ 真实运行通过。** 在 `termux/termux-docker:aarch64`
   （QEMU 模拟）中用 Termux CPython 3.14.10 复跑：`platoon 1.2.0`、`tests/platform`
@@ -34,7 +34,7 @@
 
 | ID | 平台 | 检查 | 通过条件 |
 | --- | --- | --- | --- |
-| PS-01 | Linux x86_64 | 全量 pytest | `749 passed, 4 skipped`，0 failed |
+| PS-01 | Linux x86_64 | 全量 pytest | `745 passed, 4 skipped`，0 failed |
 | PS-02 | Linux x86_64 | `pytest tests/platform -q` | `20 passed` |
 | PS-03 | Linux x86_64 | `python -m compileall -q src` | 退出码 0 |
 | PS-04 | Android / Termux arm64 | Termux 内 `pytest tests/platform -q` | `20 passed` |

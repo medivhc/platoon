@@ -10,9 +10,7 @@ P61 完成发布后验收与基准刷新，P62 把热路径阈值断言接入默
 P64-par-docs 完成新用户上手路径与文档一致性复走，P65-par-ux 补齐顶层远程审批入口与
 用户文档检查，P65-par-board 刷新 Windows/Android 平台验收看板并补平台 smoke 契约边界，
 P69 复跑 API 套件关键路径基准并用同负载 A/B 筛查回归，
-P71 新增并发/异常注入边界测试并完成一轮小规模压测，P76 补齐告警两级阈值与成员审批
-人类可读下一步提示，并完成 v1.2.1 changelog / release notes 定稿，
-全量测试 `771 passed, 4 skipped`，MVP 功能点覆盖 `51/51`。
+全量测试 `745 passed, 4 skipped`，MVP 功能点覆盖 `51/51`。
 
 ## P46 · GA 打磨（`p46-ga-polish`）
 
@@ -713,122 +711,38 @@ README、QUICKSTART 与五篇新手教程，修正合并后重新出现的帮助
   `tests/bench` 40 passed，`tests/acceptance` 36 passed / 3 skipped。
 - 验收记录：[`docs/acceptance/p69-perf-bench.md`](acceptance/p69-perf-bench.md)。
 
-## P75 · 最大模块拆分与模块健康度检查（`p75-refactor`）
+## P70 · P69 重构后的 API 套件基准复跑（`p70-perf`）
 
-**主题**：在最新 `origin/main` 上拆分包里最大的 `membership.py`（1285 行），把权限策略、
-数据模型、审计持久化与快照读写拆到同包私有模块；同时新增单模块行数护栏，防止后续迭代
-再把职责堆回一个文件。
-
-### 目标清单
-
-- [x] 基于 `origin/main@e59a77f` 新建 `p75-refactor`，不直接修改或推送 `main`。
-- [x] 把 `membership.py` 拆成策略 / 模型 / 审计 / 快照四个职责模块，保留全部公开导入路径。
-- [x] 新增 `tools/check_health.py`，默认单模块上限 1000 行，接入本地检查脚本与 CI。
-- [x] 修复主线并行合并造成的 `tests/support` 导出缺失，恢复全部测试收集与 HTTP fixture。
-- [x] 全量测试、ruff、format、mypy、trace、docs 与 CLI 示例检查全绿。
-- [x] 同步 README、CHANGELOG、路线图与验收记录。
-
-### 非目标
-
-- 不改变任务状态机、HTTP 路由、错误码、录制格式、成员权限矩阵或 CLI 行为。
-- 不升级版本号、不创建 tag、不直接修改或推送 `main`。
-
-### 执行结果（2026-12-14）
-
-- `membership.py` 从 1285 行降到 782 行；拆出 `_membership_policy.py`（95 行）、
-  `_membership_model.py`（140 行）、`_membership_audit.py`（279 行）与
-  `_membership_store.py`（133 行）。
-- 新增 `tests/tools/test_check_health.py` 的 4 条护栏；当前最大模块为 `httpapi.py`（991 行）。
-- 全量测试 `749 passed, 4 skipped`；MVP 功能点覆盖保持 `51/51`。
-- 验收记录：[`docs/acceptance/p75-refactor.md`](acceptance/p75-refactor.md)。
-
-## P-iter(A) · 主线回归与最小修复（`p-next-regression`）
-
-**主题**：以最新 `origin/main`（`0ad1bf8`）为基线复跑全量测试与 CLI 冒烟，恢复并行合并
-遗留的 HTTP 测试夹具、重复导入、文档计数与模块健康度问题。
+**主题**：在 P69 三组重构合入后的最新 `main`（`e59a77f`）上复跑 API 套件基准，确认重构
+没有拖慢启动、任务链路与 CLI 冷启动，并把结果固化为新的同机观察线。
 
 ### 目标清单
 
-- [x] 全量 `pytest` 从 `3 failed, 20 errors` 恢复到 `761 passed, 4 skipped`。
-- [x] 修复 `test_http_api` 的 `record_dir` 夹具缺失。
-- [x] 统一 CHANGELOG、README、用户指南、路线图与发布检查清单的当前计数。
-- [x] 补上 CHANGELOG 到 v1.2.1 发布说明的链接。
-- [x] 把 Prometheus / 面板渲染拆到 `metrics_render.py`，`httpapi.py` 降到 790 行。
-- [x] 清理测试模块重复导入，`ruff check` 恢复绿色。
-- [x] CLI 冒烟 `init → turn → task → replay` 全部通过。
-- [x] 验收记录写入 [`docs/acceptance/p-next-regression.md`](acceptance/p-next-regression.md)。
+- [x] 基于 `origin/main@e59a77f` 新建 `p70-perf`，在独立 worktree 中测量，不改 `main`。
+- [x] 预热后跑 3 轮 × 每场景 5 样本，覆盖 spec / decision / pipeline / e2e 与 CLI 冷启动。
+- [x] 记录 API 关键路径 p50 / p95，并与第 13 节 `1f765b3`、第 12 节 `46817c9` 双基线对比。
+- [x] 对关键路径做同负载交替 A/B（e2e 各 5 对、CLI 各 12 对），排除宿主机负载漂移。
+- [x] 结论写入 [`docs/benchmarks.md`](benchmarks.md) 第 14 节与验收记录。
 
 ### 非目标
 
-- 不新增产品能力，不升级版本号，不创建 tag。
-- 不改变 HTTP 路由、指标字段、渲染内容、任务状态机、错误码或 CLI 行为。
-- 不直接修改或推送 `main`。
+- 不做 HTTP 网络端点压测；HTTP 契约与错误语义由 P63 / P64 / P67 覆盖。
+- 不修改调度、任务状态机、快照、录制、spec、决策链路、CLI 路由或错误码语义。
+- 不在本轮升级目标机 / 跨机器性能承诺；不创建 tag、不直接修改 `main`。
 
 ### 执行结果（2026-12-14）
 
-- 全量测试 `761 passed, 4 skipped`；`ruff`、`format`、`mypy`、trace、docs、CLI 示例、
-  版本一致性与模块健康度全部通过。
-- `httpapi.py` 从 1037 行降到 790 行，当前最大模块为 `org.py`（855 行）。
-- CLI 冒烟 `init → turn → task → replay` 通过，回放 `verified: true`。
-- 验收记录：[`docs/acceptance/p-next-regression.md`](acceptance/p-next-regression.md)。
-
-## P71 · 并发/异常注入边界与小规模压测（`p71-load-iter`）
-
-**主题**：在最新 `origin/main`（`d7618fa`）上补一组并发与异常注入边界用例，覆盖限流
-窗口、原子落盘、调度线程和邀请接受，并用单轮小样本压测确认热路径没有数量级变化。
-
-### 目标清单
-
-- [x] 基于 `origin/main@d7618fa` 新建 `p71-load-iter`，不直接修改或推送 `main`。
-- [x] 新增 9 条边界用例：8 条 unit + 1 条并发 HTTP。
-- [x] 连续复跑 unit 边界用例 5 轮，均为 `8 passed`。
-- [x] 运行 `tools/bench.py` 与 `python -m tests.bench` 的小规模单轮观测。
-- [x] 把环境、样本数、p50/p95 与结论写入 `docs/benchmarks.md` 第 15 节。
-- [x] 同步 README、用户指南、CHANGELOG、路线图与验收记录。
-- [x] 全量测试、ruff、format、mypy、trace、docs、健康度与 CLI 示例检查全绿。
-
-### 非目标
-
-- 不改变任务状态机、限流阈值语义、HTTP 路由、录制格式、成员权限矩阵或 CLI 行为。
-- 不调整性能阈值，不把本轮小样本写成跨机器承诺。
-- 不升级版本号、不创建 tag、不直接修改或推送 `main`。
-
-### 执行结果（2026-12-14）
-
-- 新增 `tests/unit/test_load_boundaries.py` 8 条与 `tests/cli/test_http_api.py` 1 条并发
-  限流用例；`tests/unit/test_load_boundaries.py` 连续 5 轮 `8 passed`。
-- 小规模压测：`launch roles=1` 0.514ms、`task-direct` 0.222ms、`task-pm` 0.370ms
-  （p50）；8 会话 × 3 轮吞吐 2992.71 tasks/s；API e2e 吞吐 4859.92 tasks/s。
-- 本轮只改测试与文档，不修改 `src/`；绝对数字与第 14 节处于同一数量级。
-- 全量测试 `770 passed, 4 skipped`；MVP 功能点覆盖保持 `51/51`。
-- 验收记录：[`docs/acceptance/p71-load-iter.md`](acceptance/p71-load-iter.md)。
-
-## P76 · GA 后运维深化：告警阈值与审批 UX（`p76-ops-ux`）
-
-**主题**：在 P64 监控指标与 P70 告警判定之上，把警告 / 严重两级阈值同时落到 JSON、
-Prometheus 文本与面板；把 `platoon approvals` 的人类可读输出与面板待审批表推进到
-“看完就能执行下一步”，并定稿 v1.2.1 changelog 与 release notes。
-
-### 目标清单
-
-- [x] `GET /metrics` 每条告警新增 `warning_threshold` 与 `critical_threshold`，保留命中阈值 `threshold`。
-- [x] Prometheus 文本新增 `platoon_alert_warning_threshold` 与 `platoon_alert_critical_threshold`。
-- [x] `/dashboard` 告警表展示“警告 / 严重”两级阈值，待审批表展示下一步命令。
-- [x] `platoon approvals` 人类可读输出列出任务、原因、三种决策与可执行命令，并提示 `--as`。
-- [x] 删除并行合并遗留的 `_http_views.py`，统一由 `metrics_render.py` 渲染。
-- [x] 定稿 v1.2.1 CHANGELOG、release notes、README、用户指南、OPS 与发布检查清单。
-- [x] 验收报告写入 [`docs/acceptance/p76-ops-ux.md`](acceptance/p76-ops-ux.md)。
-
-### 非目标
-
-- 不引入可配置阈值、时序数据库、告警引擎、抑制或通知渠道；持续时长仍由外部 Prometheus 负责。
-- 不改变任务状态机、HTTP 路由、错误码、成员权限矩阵或录制格式。
-- 不升级版本号、不创建 tag、不直接修改或推送 `main`。
-
-### 执行结果（2026-12-14）
-
-- 告警 JSON / Prometheus / 面板同时提供警告与严重阈值；失败率样本不足时仍只展示比例。
-- `platoon approvals` 不带 `--json` 时输出可直接复制的 `takeover` 命令；`--json` 字段不变。
-- 删除重复渲染模块，`ruff check` 恢复绿色；最大模块低于 1000 行。
-- 全量测试 `771 passed, 4 skipped`；MVP 功能点覆盖保持 `51/51`。
-- 验收记录：[`docs/acceptance/p76-ops-ux.md`](acceptance/p76-ops-ux.md)。
+- 3×5（预热后 3 轮，窗口 load average 5–9）：launch roles=1 2.199 / 2.601ms、
+  roles=8 3.736 / 3.937ms、task-direct 0.221 / 0.328ms、task-pm 0.335 / 0.420ms、
+  task-throughput 0.238ms（约 4195/s）、cli-cold-start 33.732 / 33.968ms。
+- 同负载 A/B 相对第 13 节 `1f765b3`：p50 比值 0.99–1.05、p95 比值 0.97–1.22；
+  相对第 12 节 `46817c9`：e2e 5 对 0.97–1.01、CLI 12 对 1.064 / 1.058。
+  均低于 1.10 回归线，未发现需要修复的性能回归。
+- CLI 冷启动相对第 12 节稳定高 6.4%，相对第 13 节为 0.992，增量来自 P65–P67 的远程审批
+  命令与提示表；低于回归线，记录为后续独立优化项。
+- 附带修复：`origin/main` 上 P69 三组重构分支合并后 `tests/support/` 冲突未消解，
+  导致 12 个 collection error 与 40+ 个运行期失败；本轮恢复统一导出与缺失导入，
+  测试断言语义不变。
+- 全量测试：`745 passed, 4 skipped`（749 collected，按目录分块执行）；`tests/bench`
+  40 passed，`tests/acceptance` 39 passed / 3 skipped。
+- 验收记录：[`docs/acceptance/p70-perf.md`](acceptance/p70-perf.md)。

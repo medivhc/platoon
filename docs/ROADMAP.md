@@ -11,10 +11,8 @@ P64-par-docs 完成新用户上手路径与文档一致性复走，P65-par-ux �
 用户文档检查，P65-par-board 刷新 Windows/Android 平台验收看板并补平台 smoke 契约边界，
 P69 复跑 API 套件关键路径基准并用同负载 A/B 筛查回归，
 P71 新增并发/异常注入边界测试并完成一轮小规模压测，
-P76 抽取 harness / API 测试支撑中的重复逻辑、补齐告警两级阈值与成员审批人类可读下一步提示，
-P77 收紧损坏录制中任务快照、预算元数据与模型回合动作的拒绝边界，
-P78 接入 agent-runtime 作为外部执行引擎，并让录制携带 platoon 与引擎的 trace 索引，
-全量测试 `801 passed, 4 skipped`，MVP 功能点覆盖 `51/51`。
+P76 抽取 harness / API 测试支撑中的重复逻辑并补一致性护栏，
+全量测试 `779 passed, 4 skipped`，MVP 功能点覆盖 `51/51`。
 
 ## P46 · GA 打磨（`p46-ga-polish`）
 
@@ -805,34 +803,35 @@ README、QUICKSTART 与五篇新手教程，修正合并后重新出现的帮助
 - 全量测试 `770 passed, 4 skipped`；MVP 功能点覆盖保持 `51/51`。
 - 验收记录：[`docs/acceptance/p71-load-iter.md`](acceptance/p71-load-iter.md)。
 
-## P76 · P70 / P71 合入后的 API 套件基准复跑（`p76-perf`）
+## P76 · harness / API 测试支撑去重（`p76-harness-api-dedup`）
 
-**主题**：在最新 `origin/main`（`c906eb6`）上复跑 API 套件 3×5 矩阵与 CLI 冷启动，
-对照第 14 节 `e59a77f` 判断 P70 告警、P75 成员拆分与 P71 边界用例合入后是否引入性能回归。
+**主题**：在最新 `origin/main`（`c906eb6`）上收敛 harness 与 API 测试支撑里逐字复制的
+等待、替身模型、端口与审批轮询逻辑，并用回归用例锁住共享实现和契约常量。
 
 ### 目标清单
 
-- [x] 基于 `origin/main@c906eb6` 新建 `p76-perf`，在独立 worktree 中测量，不改 `main`。
-- [x] 预热后跑 3 轮 × 每场景 5 个样本，覆盖 spec / decision / pipeline / e2e 与 CLI 冷启动。
-- [x] 对关键路径做同负载交替 A/B（e2e 5 对、CLI 12 对），对照 `e59a77f`。
-- [x] 结论写入 [`docs/benchmarks.md`](benchmarks.md) 第 16 节与验收记录。
-- [x] 清理合并残留的重复渲染模块，恢复 ruff 与模块健康度门禁。
+- [x] 基于 `origin/main@c906eb6` 新建 `p76-harness-api-dedup`，不直接修改或推送 `main`。
+- [x] 把 `OrgHarness` 四个等待方法收敛到共享的 `_wait_for` 与状态校验辅助函数。
+- [x] 把回放/对比用例里的 `_ForbiddenModel` 收敛为 harness 的 `ForbiddenModel`。
+- [x] 合并 `tests/support` 内重复的 `free_port`，修正 CLI 示例用例的本地副本。
+- [x] 把审批轮询收敛为 `tests/support/http.py::wait_for_approval`，HTTP 与契约用例共用。
+- [x] 新增回归用例：等待辅助、状态校验、禁止模型、审批轮询、端口共享与 harness/错误码常量一致。
+- [x] 同步 README、用户指南、CHANGELOG、路线图与验收记录。
 - [x] 全量测试、ruff、format、mypy、trace、docs、健康度与 CLI 示例检查全绿。
 
 ### 非目标
 
-- 不做 HTTP 网络端点压测；不修改调度、任务状态机、快照、录制、spec、决策链路或 CLI 行为。
-- 不在本轮升级目标机 / 跨机器性能承诺；不创建 tag、不直接修改 `main`。
+- 不改变任务状态机、HTTP 路由、错误码、错误信封、录制格式或 CLI 行为。
+- 不改变 harness 对外契约（`OrgHandle` / `PlatoonAPI` 方法签名与返回结构）。
+- 不升级版本号、不创建 tag、不直接修改或推送 `main`。
 
 ### 执行结果（2026-12-14）
 
-- 3×5：launch roles=1 1.973 / 2.337ms、roles=8 3.418 / 3.672ms、task-direct
-  0.189 / 0.304ms、task-pm 0.351 / 0.432ms、task-throughput 0.234ms（约 4274/s）、
-  cli-cold-start 32.777 / 33.494ms。
-- 同负载 A/B 相对第 14 节：e2e p50 比值 0.97–1.05、p95 0.94–1.05；CLI 12 对
-  0.997 / 0.988。全部低于 1.10，未发现需要修复的性能回归。
-- CLI 冷启动没有回归，本轮不修改导入路径、提示表或命令定义。
-- 清理 `httpapi.py` 对 `_http_views.py` 与 `metrics_render.py` 的重复导入，删除未被引用的
-  `_http_views.py`，行为不变。
-- 全量测试 `770 passed, 4 skipped`；最大模块 `org.py`（855 行）。
-- 验收记录：[`docs/acceptance/p76-perf.md`](acceptance/p76-perf.md)。
+- `OrgHarness` 的 `wait_task` / `wait_child` / `wait_agent` / `wait_supervisor` 共用
+  `_wait_for` 与 `_require_known`；状态字面量错误仍在等待前立即失败。
+- `ForbiddenModel`、`free_port`、`wait_for_approval` 各只保留一份实现；
+  `tests/support/http.py` 继续重新导出 `free_port`，旧导入路径不变。
+- 新增 9 条 harness 自检，其中 1 条逐项比对 harness 的 `ERR_*` / `REASON_*` / 状态集合与
+  `platoon.errors`，防止契约字面量再次漂移。
+- 全量测试 `779 passed, 4 skipped`；MVP 功能点覆盖保持 `51/51`。
+- 验收记录：[`docs/acceptance/p76-harness-api-dedup.md`](acceptance/p76-harness-api-dedup.md)。

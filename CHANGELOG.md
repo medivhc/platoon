@@ -9,17 +9,7 @@
 
 ### 当前基线
 
-- 全量测试 `801 passed, 4 skipped`，MVP 功能点覆盖 `51/51`；各迭代的历史计数保留在下方条目中。
-
-### 性能
-
-- API 套件基准复跑（P76）：在 `c906eb6` 上重跑 spec / decision / pipeline / e2e 与 CLI
-  冷启动的 3×5 矩阵，并对照第 14 节 `e59a77f` 做同负载交替 A/B（e2e 5 对、CLI 12 对）。
-  e2e p50 比值 0.97–1.05、p95 0.94–1.05，CLI 0.997 / 0.988，均低于 1.10 回归线；
-  CLI 不存在可复现回归。另清理重复的 HTTP 渲染模块（`_http_views.py` 与
-  `metrics_render.py`），恢复 ruff 与模块健康度门禁。
-  见 [`docs/benchmarks.md`](docs/benchmarks.md) 第 16 节与
-  [`docs/acceptance/p76-perf.md`](docs/acceptance/p76-perf.md)。
+- 全量测试 `779 passed, 4 skipped`，MVP 功能点覆盖 `51/51`；各迭代的历史计数保留在下方条目中。
 
 ### 测试
 
@@ -41,7 +31,7 @@
   辅助函数，回放/对比用例共用 `ForbiddenModel`，`tests/support` 的 `free_port` 与审批轮询
   `wait_for_approval` 各保留一份实现。新增 9 条自检，其中一条逐项比对 harness 的状态、
   错误码与原因码是否仍与 `platoon.errors` 一致。对外行为与 harness 契约不变，全量测试
-  `780 passed, 4 skipped`；同时清理 `httpapi.py` 两个未使用的渲染导入，恢复 `ruff` 绿色。
+  `779 passed, 4 skipped`；同时清理 `httpapi.py` 两个未使用的渲染导入，恢复 `ruff` 绿色。
   验收记录见
   [`docs/acceptance/p76-harness-api-dedup.md`](docs/acceptance/p76-harness-api-dedup.md)。
 

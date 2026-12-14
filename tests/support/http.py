@@ -6,9 +6,9 @@ import contextlib
 import json
 import os
 import signal
-import socket
 import subprocess
 import sys
+import time
 from collections.abc import Iterator
 from http.client import HTTPMessage
 from pathlib import Path
@@ -16,14 +16,8 @@ from typing import Any
 from urllib.error import HTTPError
 from urllib.request import HTTPRedirectHandler, Request, build_opener, urlopen
 
+from tests.support.cli import free_port as free_port
 from tests.support.cli import process_env, readline, stderr_when_stopped
-
-
-def free_port() -> int:
-    """返回一个当前空闲的本机 TCP 端口，用于端口被占用/连不上的用例。"""
-    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
-        sock.bind(("127.0.0.1", 0))
-        return int(sock.getsockname()[1])
 
 
 class NoRedirect(HTTPRedirectHandler):
@@ -84,6 +78,24 @@ def request_text(
         headers["Authorization"] = f"Bearer {token}"
     status, response_headers, content = request_raw(url, method=method, headers=headers)
     return status, content.decode("utf-8"), dict(response_headers)
+
+
+def wait_for_approval(
+    url: str,
+    *,
+    token: str | None = None,
+    timeout: float = 10.0,
+    interval: float = 0.05,
+) -> dict[str, Any]:
+    """轮询 ``/approvals``，返回第一条待人工审批的任务。"""
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        status, page = request_json(f"{url}/approvals", token=token)
+        assert status == 200, page
+        if page["total"]:
+            return page["approvals"][0]
+        time.sleep(interval)
+    raise AssertionError("等待审批任务超时")
 
 
 def serve_org(

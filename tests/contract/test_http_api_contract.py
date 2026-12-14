@@ -14,7 +14,7 @@
 from __future__ import annotations
 
 import json
-import time
+from functools import partial
 from pathlib import Path
 from typing import Any
 
@@ -25,7 +25,9 @@ from platoon.errors import CONTRACT_ERROR_CODES, ERROR_SPECS, TASK_STATES, http_
 from platoon.membership import _INVITATION_STATUSES, MEMBER_ROLES
 from platoon.org import _APPROVAL_ACTIONS
 from tests.contract.conftest import INVITATION_TOKEN
-from tests.contract.schema_support import SNAPSHOT_PATH, Case, Snapshot, request_json, request_view
+from tests.contract.schema_support import SNAPSHOT_PATH, TOKEN, Case, Snapshot, request_json, request_view
+from tests.e2e.harness import ForbiddenModel
+from tests.support.http import wait_for_approval
 
 SNAPSHOT = Snapshot.load()
 
@@ -305,20 +307,7 @@ def test_snapshot_file_is_canonical_json() -> None:
     assert raw == json.dumps(SNAPSHOT.data, indent=2, ensure_ascii=False) + "\n"
 
 
-class _ForbiddenModel:
-    def next_turn(self, role: str, observation: Any) -> dict[str, Any]:
-        raise AssertionError(f"回放不应调用模型：{role}")
-
-
-def _wait_for_approval(url: str, *, timeout: float = 10.0) -> dict[str, Any]:
-    deadline = time.monotonic() + timeout
-    while time.monotonic() < deadline:
-        response = request_json(url + "/approvals")
-        assert response.status == 200, response.body
-        if response.body["total"]:
-            return response.body["approvals"][0]
-        time.sleep(0.05)
-    raise AssertionError("等待审批任务超时")
+_wait_for_approval = partial(wait_for_approval, token=TOKEN)
 
 
 def test_real_org_approval_flow_and_replay_share_the_same_contract(
@@ -368,7 +357,7 @@ def test_real_org_approval_flow_and_replay_share_the_same_contract(
     assert cleared.body["total"] == 0
 
     recording = org.export_recording(tmp_path / "approval-flow.rec")
-    replayed = replay(recording, model=_ForbiddenModel())
+    replayed = replay(recording, model=ForbiddenModel())
     try:
         replayed_snapshot = replayed.task(approval_id)
         SNAPSHOT.assert_valid(replayed_snapshot, {"ref": "task"}, path="replay.task")

@@ -24,7 +24,6 @@ from typing import Any
 from urllib.parse import parse_qs, unquote, urlsplit
 
 from . import __version__
-from ._http_views import _render_dashboard_page, _render_prometheus
 from .error_hints import _hint_for
 from .errors import (
     ERR_INTERNAL_ERROR,

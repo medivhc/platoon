@@ -13,14 +13,16 @@ from typing import Any
 
 import pytest
 
-from tests.e2e.harness import ERR_INVALID_RECORDING, WAIT, expect_error, stop_org, turn
+from tests.e2e.harness import (
+    ERR_INVALID_RECORDING,
+    WAIT,
+    ForbiddenModel,
+    expect_error,
+    stop_org,
+    turn,
+)
 
 pytestmark = pytest.mark.mvp
-
-
-class _ForbiddenModel:
-    def next_turn(self, role: str, observation: Any) -> dict[str, Any]:
-        raise AssertionError(f"回放不应调用模型：{role}")
 
 
 def _record_run(org, model, tmp_path: Path) -> tuple[Path, list[str]]:
@@ -57,7 +59,7 @@ def test_F_REC_002_t_concurrent_replays_of_one_recording_are_isolated(
 
     def replay_once() -> dict[str, dict[str, Any]]:
         barrier.wait(timeout=10)
-        replayed = api.replay(path, model=_ForbiddenModel())
+        replayed = api.replay(path, model=ForbiddenModel())
         try:
             return _snapshot(replayed, task_ids)
         finally:
@@ -78,7 +80,7 @@ def test_F_REC_002_u_replay_and_compare_can_run_concurrently(api, launch, model,
     expected = _snapshot(org, task_ids)
 
     def do_replay():
-        replayed = api.replay(path, model=_ForbiddenModel())
+        replayed = api.replay(path, model=ForbiddenModel())
         try:
             return _snapshot(replayed, task_ids)
         finally:
@@ -108,7 +110,7 @@ def test_F_REC_002_v_replay_rejects_a_recording_truncated_when_the_producer_disc
     partial = tmp_path / "partial.rec"
     partial.write_text(payload[: max(1, len(payload) // 2)], encoding="utf-8")
 
-    error = expect_error(lambda: api.replay(partial, model=_ForbiddenModel()), ERR_INVALID_RECORDING)
+    error = expect_error(lambda: api.replay(partial, model=ForbiddenModel()), ERR_INVALID_RECORDING)
     assert "JSON" in (getattr(error, "reason", "") or "")
 
     # 生产端重连后原子替换为完整录制，同一路径恢复可回放。
@@ -116,7 +118,7 @@ def test_F_REC_002_v_replay_rejects_a_recording_truncated_when_the_producer_disc
     staging = tmp_path / "reconnected.tmp"
     staging.write_text(payload, encoding="utf-8")
     staging.replace(repaired)
-    replayed = api.replay(repaired, model=_ForbiddenModel())
+    replayed = api.replay(repaired, model=ForbiddenModel())
     try:
         assert _snapshot(replayed, task_ids) == _snapshot(org, task_ids)
     finally:

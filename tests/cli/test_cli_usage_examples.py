@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import json
 import shlex
-import socket
 import subprocess
 import sys
 import time
@@ -13,7 +12,7 @@ from pathlib import Path
 
 import pytest
 
-from tests.support import REPO, cli_env
+from tests.support import REPO, cli_env, free_port
 from tests.support import run_cli as _run
 from tools import check_cli_examples
 
@@ -124,15 +123,9 @@ def test_readonly_examples_execute(tmp_path: Path) -> None:
     assert "owner" in permissions.stdout
 
 
-def _free_port() -> int:
-    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
-        sock.bind(("127.0.0.1", 0))
-        return int(sock.getsockname()[1])
-
-
 def test_serve_example_executes(tmp_path: Path) -> None:
     """serve 是前台阻塞进程，用临时端口启动后探测 /health，再终止。"""
-    port = _free_port()
+    port = free_port()
     mapping = {
         "examples/demo/org.yaml": str(REPO / "examples/demo/org.yaml"),
         "examples/demo/turns.yaml": str(REPO / "examples/demo/turns.yaml"),

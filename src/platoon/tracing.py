@@ -17,9 +17,12 @@ from __future__ import annotations
 
 import atexit
 import contextlib
+import json
 import os
 import threading
 import time
+from collections.abc import Mapping
+from pathlib import Path
 from typing import Any
 
 from . import __version__
@@ -215,3 +218,59 @@ def emit(event: str, *, level: str = "info", **kv: Any) -> None:
         "error": Level.ERROR,
     }.get(str(level).lower(), Level.INFO)
     _emit(parsed, event, **kv)
+
+
+def collect_trace(extra_sources: Mapping[str, Path | None] | None = None) -> dict[str, Any]:
+    """把当前进程与外部引擎的 NDJSON 汇总成录制里的 trace 索引（F-REC-004）。
+
+    先 flush 当前 tracer，再读取各目录的 ``*.ndjson``。读取失败或目录不存在时只返回空
+    索引，不影响录制导出。相同文件只会读取一次。
+    """
+    flush()
+    sources: dict[str, Path | None] = {"platoon": None}
+    tracer = _tracer
+    if tracer is not None:
+        directory = getattr(tracer, "dir", None)
+        if directory:
+            sources["platoon"] = Path(str(directory))
+    if extra_sources:
+        sources.update(
+            {str(name): (Path(path) if path is not None else None) for name, path in extra_sources.items()}
+        )
+
+    result: dict[str, Any] = {"sources": {}, "events": []}
+    seen_files: set[Path] = set()
+    for origin, directory in sources.items():
+        files: list[Path] = []
+        if directory is not None and directory.is_dir():
+            files = sorted(path for path in directory.glob("*.ndjson") if path.is_file())
+        events: list[dict[str, Any]] = []
+        for path in files:
+            resolved = path.resolve()
+            if resolved in seen_files:
+                continue
+            seen_files.add(resolved)
+            try:
+                lines = path.read_text(encoding="utf-8").splitlines()
+            except OSError:
+                continue
+            for line in lines:
+                if not line.strip():
+                    continue
+                try:
+                    payload = json.loads(line)
+                except ValueError:
+                    continue
+                if not isinstance(payload, dict):
+                    continue
+                item = dict(payload)
+                item["origin"] = origin
+                events.append(item)
+        result["sources"][origin] = {
+            "directory": str(directory) if directory is not None else None,
+            "files": [path.name for path in files],
+            "events": len(events),
+            "trace_ids": sorted({str(event.get("trace")) for event in events if event.get("trace")}),
+        }
+        result["events"].extend(events)
+    return result

@@ -42,8 +42,8 @@ from .scheduler import Scheduler
 from .spec import OrgSpec
 from .supervisor import Supervisor
 from .task import TaskTable
+from .tracing import collect_trace, stage_end, stage_start
 from .tracing import emit as trace_emit
-from .tracing import stage_end, stage_start
 from .workspace import WorkspaceManager
 
 HUMAN = "human"
@@ -467,6 +467,9 @@ class Org:
                     "agents": {name: self.budgets.for_agent(name) for name in self.spec.roles},
                     "total": self.budgets.total(),
                 },
+                "trace": collect_trace(
+                    {"engine": (self.spec.engine.trace_dir if self.spec.engine is not None else None)}
+                ),
             }
             return self.recorder.export(path, metadata=metadata)
 

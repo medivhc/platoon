@@ -58,6 +58,19 @@ class WorkspaceSpec:
 
 
 @dataclass(frozen=True)
+class EngineSpec:
+    """外部执行引擎（F-AGENT-010）；当前支持 agent-runtime。"""
+
+    type: str = "agent-runtime"
+    url: str = "http://127.0.0.1:7419"
+    provider: str = "openai"
+    token_env: str = "AGENT_RUNTIME_TOKEN"
+    workspace: Path | None = None
+    trace_dir: Path | None = None
+    timeout_s: float = 120.0
+
+
+@dataclass(frozen=True)
 class SupervisionSpec:
     heartbeat_timeout_s: float = 0.5
     max_rejections: int = 2
@@ -74,6 +87,7 @@ class OrgSpec:
     supervision: SupervisionSpec = field(default_factory=SupervisionSpec)
     rate_limit: RateLimitSpec = field(default_factory=RateLimitSpec)
     workspace: WorkspaceSpec | None = None
+    engine: EngineSpec | None = None
 
     def role(self, name: str) -> RoleSpec:
         try:
@@ -137,6 +151,19 @@ class OrgSpec:
             }
             if self.workspace.shell != "auto":
                 result["workspace"]["shell"] = self.workspace.shell
+        if self.engine is not None:
+            engine: dict[str, Any] = {
+                "type": self.engine.type,
+                "url": self.engine.url,
+                "provider": self.engine.provider,
+                "token_env": self.engine.token_env,
+                "timeout_s": self.engine.timeout_s,
+            }
+            if self.engine.workspace is not None:
+                engine["workspace"] = str(self.engine.workspace)
+            if self.engine.trace_dir is not None:
+                engine["trace_dir"] = str(self.engine.trace_dir)
+            result["engine"] = engine
         return result
 
 
@@ -163,6 +190,17 @@ def load_spec(path: Path) -> OrgSpec:
         if not repo.is_absolute():
             repo = spec_path.parent / repo
         data["workspace"] = {**workspace, "repo": str(repo)}
+    engine = data.get("engine")
+    if isinstance(engine, Mapping):
+        resolved = dict(engine)
+        for key in ("workspace", "trace_dir"):
+            value = engine.get(key)
+            if isinstance(value, str) and value.strip():
+                path = Path(value).expanduser()
+                if not path.is_absolute():
+                    path = spec_path.parent / path
+                resolved[key] = str(path)
+        data["engine"] = resolved
     return parse_spec(data)
 
 
@@ -228,6 +266,19 @@ def parse_spec(data: Mapping[str, Any]) -> OrgSpec:
             shell=str(raw_workspace.get("shell", "auto")).strip().lower() or "auto",
         )
 
+    engine = None
+    raw_engine = data.get("engine")
+    if raw_engine is not None:
+        engine = EngineSpec(
+            type=str(raw_engine.get("type", "agent-runtime")),
+            url=str(raw_engine.get("url", "http://127.0.0.1:7419")),
+            provider=str(raw_engine.get("provider", "openai")),
+            token_env=str(raw_engine.get("token_env", "AGENT_RUNTIME_TOKEN")),
+            workspace=(Path(raw_engine["workspace"]) if raw_engine.get("workspace") is not None else None),
+            trace_dir=(Path(raw_engine["trace_dir"]) if raw_engine.get("trace_dir") is not None else None),
+            timeout_s=float(raw_engine.get("timeout_s", 120.0)),
+        )
+
     return OrgSpec(
         name=data["org"],
         roles=roles,
@@ -236,6 +287,7 @@ def parse_spec(data: Mapping[str, Any]) -> OrgSpec:
         supervision=supervision,
         rate_limit=rate_limit,
         workspace=workspace,
+        engine=engine,
     )
 
 
@@ -374,6 +426,34 @@ def validate_spec(data: Mapping[str, Any]) -> None:
             allowed = ", ".join(sorted(SHELLS))
             _invalid("workspace.shell", f"shell 必须是以下之一：{allowed}")
         _validate_git_repo(Path(repo), "workspace.repo")
+
+    raw_engine = data.get("engine")
+    if raw_engine is not None:
+        if not isinstance(raw_engine, Mapping):
+            _invalid("engine", "engine 必须是映射")
+        engine_type = raw_engine.get("type", "agent-runtime")
+        if not isinstance(engine_type, str) or engine_type.strip() != "agent-runtime":
+            _invalid("engine.type", "type 当前只支持 agent-runtime")
+        url = raw_engine.get("url", "http://127.0.0.1:7419")
+        if (
+            not isinstance(url, str)
+            or not url.strip()
+            or not url.strip().lower().startswith(("http://", "https://"))
+        ):
+            _invalid("engine.url", "url 必须是 http(s) 地址")
+        provider = raw_engine.get("provider", "openai")
+        if not isinstance(provider, str) or not provider.strip():
+            _invalid("engine.provider", "provider 必须是非空字符串")
+        token_env = raw_engine.get("token_env", "AGENT_RUNTIME_TOKEN")
+        if not isinstance(token_env, str) or not token_env.strip():
+            _invalid("engine.token_env", "token_env 必须是非空字符串")
+        for key in ("workspace", "trace_dir"):
+            value = raw_engine.get(key)
+            if value is not None and (not isinstance(value, str) or not value.strip()):
+                _invalid(f"engine.{key}", f"{key} 必须是非空字符串")
+        timeout_s = raw_engine.get("timeout_s", 120.0)
+        if isinstance(timeout_s, bool) or not isinstance(timeout_s, (int, float)) or timeout_s <= 0:
+            _invalid("engine.timeout_s", "timeout_s 必须是正数")
 
 
 # ---- 内部辅助 -----------------------------------------------------------

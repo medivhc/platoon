@@ -34,6 +34,7 @@ class OrgSpec:
         }
     )
     rate_limit: dict[str, Any] | None = None
+    engine: dict[str, Any] | None = None
 
     # ---- 构建 ----------------------------------------------------------
     def role(
@@ -89,6 +90,31 @@ class OrgSpec:
         self.rate_limit = {"max_requests": max_requests, "window_s": window_s}
         return self
 
+    def with_engine(
+        self,
+        *,
+        url: str,
+        provider: str = "openai",
+        token_env: str = "AGENT_RUNTIME_TOKEN",
+        workspace: str | None = None,
+        trace_dir: str | None = None,
+        timeout_s: float | None = None,
+    ) -> OrgSpec:
+        """外部执行引擎（F-AGENT-010）：非脚本角色的决策经该引擎产生。"""
+        self.engine = {
+            "type": "agent-runtime",
+            "url": url,
+            "provider": provider,
+            "token_env": token_env,
+        }
+        if workspace is not None:
+            self.engine["workspace"] = workspace
+        if trace_dir is not None:
+            self.engine["trace_dir"] = trace_dir
+        if timeout_s is not None:
+            self.engine["timeout_s"] = timeout_s
+        return self
+
     # ---- 输出 ----------------------------------------------------------
     def to_dict(self) -> dict[str, Any]:
         return copy.deepcopy(
@@ -100,6 +126,7 @@ class OrgSpec:
                 "supervision": self.supervision,
                 **({"workspace": self.workspace} if self.workspace else {}),
                 **({"rate_limit": self.rate_limit} if self.rate_limit else {}),
+                **({"engine": self.engine} if self.engine else {}),
             }
         )
 

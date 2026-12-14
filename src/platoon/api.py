@@ -53,6 +53,13 @@ def launch(
     """读取声明、校验、检查模型，然后启动组织。"""
     ensure_configured(default_directory=Path(record_dir) / "trace")
     spec = load_spec(spec_path)
+    if llm is None and spec.engine is not None:
+        from .agent_runtime import AgentRuntimeProvider
+
+        llm = AgentRuntimeProvider.from_engine(
+            spec.engine,
+            default_workspace=Path(record_dir) / "agent-runtime",
+        )
     unsupported = sorted({role.model for role in spec.roles.values() if role.model != "scripted"})
     for model_name in unsupported:
         if llm is None:

@@ -61,10 +61,53 @@ api.shutdown_tracing()  # 发 lifecycle.stop，flush 并关闭
 | worker 派工 | `task.dispatch` | info | `task`, `parent`, `source`, `target`, `goal_len` |
 | worker 收工 | `task.deliver` | info | `task`, `parent`, `by`, `result`, `next_state` |
 | 验收结果 | `acceptance.result` | info / warn | `task`, `result`, `by`, `rejections`, `next_state`, `reason` |
+| 引擎检查 | `engine.check.start` / `engine.check.end` | info / warn | `engine`, `provider`, `model`, `status` |
+| 引擎调用 | `engine.call.start` / `engine.call.end` | info / warn | `engine`, `provider`, `model`, `workspace`, `status`, `trace`, `cost`, `duration_s` |
 | 进程生命周期 | `lifecycle.start` / `lifecycle.stop` | info | `service`, `version`, `pid` |
 
 阶段名（低基数）：`submit`（人类下发）、`dispatch`（委派）、`acceptance`
 （验收/打回）、`agent.turn`（某个 agent 处理一次事件）。
+
+## 外部执行引擎的 trace
+
+组织声明配置 `engine` 后，非 `scripted` 角色的决策由 agent-runtime 执行：
+
+```yaml
+engine:
+  type: agent-runtime
+  url: http://127.0.0.1:7419
+  provider: openai
+  token_env: AGENT_RUNTIME_TOKEN
+  workspace: ./agent-workspace
+  trace_dir: /var/log/tracekit/agent-runtime
+```
+
+`engine.trace_dir` 指向 agent-runtime 的 tracekit NDJSON 目录。每次引擎调用返回的
+`X-Trace-Id` 会写入该次模型调用记录的 `engine.trace_id`，和 platoon 自己的 trace id
+一起保留在录制里。引擎未返回 trace 标识时该字段为空，不影响任务结果。
+
+## 录制里的 trace 索引
+
+导出录制时，`trace` 字段汇总本次运行的 trace 索引（F-REC-004）：
+
+```json
+{
+  "trace": {
+    "sources": {
+      "platoon": {"directory": "...", "files": ["..."], "events": 42, "trace_ids": ["..."]},
+      "engine": {"directory": "...", "files": ["..."], "events": 18, "trace_ids": ["..."]}
+    },
+    "events": [
+      {"event": "pipeline.stage.start", "origin": "platoon", "trace": "..."},
+      {"event": "turn.finish", "origin": "engine", "trace": "..."}
+    ]
+  }
+}
+```
+
+`events` 是 platoon 与引擎 NDJSON 的合并视图，每条事件带 `origin`；读取失败、目录不存在
+或没有开启 trace 时索引为空，录制导出仍然成功。原始 NDJSON 文件不被修改，可继续用
+`tracekit query --dir <directory>` 按 `trace_ids` 查询完整事件链。
 
 ## 查询
 
@@ -103,4 +146,6 @@ pytest tests/e2e/test_tracing.py -q
 至少四类事件存在，且都属于同一个 trace。另有测试覆盖：
 
 - 只设置 `PLATOON_TRACE=on` 时默认写到运行目录的 `trace/`；
-- 坏环境变量或 tracer 初始化失败时静默禁用，不拖垮启动，且修正后可重试。
+- 坏环境变量或 tracer 初始化失败时静默禁用，不拖垮启动，且修正后可重试；
+- `tests/e2e/test_integration_engine.py` 覆盖外部引擎决策、启动失败、运行期失败
+  隔离、引擎 trace 标识，以及录制中 platoon / 引擎 trace 的合并索引。

@@ -9,7 +9,7 @@
 
 ### 当前基线
 
-- 全量测试 `770 passed, 4 skipped`，MVP 功能点覆盖 `51/51`；各迭代的历史计数保留在下方条目中。
+- 全量测试 `776 passed, 4 skipped`，MVP 功能点覆盖 `51/51`；各迭代的历史计数保留在下方条目中。
 
 ### 测试
 
@@ -22,6 +22,13 @@
 
 ### 新增
 
+- 编排自举（W-I1）：组织声明新增可选 `engine`，把非 `scripted` 角色的决策交给
+  agent-runtime 执行；启动检查引擎可达性与凭据，运行期引擎失败只影响当前任务，
+  每次调用按微美元计入预算并保留引擎 `X-Trace-Id`。导出录制新增 `trace` 索引，
+  合并 platoon 与引擎的 tracekit NDJSON 事件、来源目录与 trace id；未开启 trace 时
+  索引为空但导出仍成功。对应 F-AGENT-010 / F-REC-004，场景见
+  [`docs/specs/integration-scenarios.md`](docs/specs/integration-scenarios.md)，验收用例
+  见 `tests/e2e/test_integration_engine.py`。
 - 指标告警判定（P70）：`GET /metrics` 的 `alerts` 字段、Prometheus 文本与 `/dashboard`
   告警区块使用同一份固定阈值，对审批积压、预算利用率与终态任务失败率给出正常 / 警告 /
   严重状态，并附带当前值、阈值与 `docs/OPS.md` 排查入口。失败率在终态样本少于 5 个时

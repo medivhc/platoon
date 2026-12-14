@@ -36,6 +36,7 @@ class ModelCall:
     text: str | None = None
     cost: int | None = None
     messages: list[dict[str, str]] | None = None
+    engine: dict[str, Any] | None = None
 
 
 class Recorder:
@@ -88,6 +89,7 @@ class Recorder:
         text: str | None = None,
         cost: int | None = None,
         messages: list[dict[str, str]] | None = None,
+        engine: dict[str, Any] | None = None,
     ) -> None:
         call = ModelCall(
             role=role,
@@ -97,6 +99,7 @@ class Recorder:
             text=text,
             cost=cost,
             messages=copy.deepcopy(messages),
+            engine=copy.deepcopy(engine),
         )
         entry: dict[str, Any] = {
             "role": call.role,
@@ -110,6 +113,8 @@ class Recorder:
             entry["cost"] = call.cost
         if call.messages is not None:
             entry["messages"] = call.messages
+        if call.engine is not None:
+            entry["engine"] = call.engine
         self._model_calls.append(entry)
 
     def record_human_action(
@@ -142,7 +147,7 @@ class Recorder:
         target = Path(path)
         payload = {"version": RECORDING_VERSION, "org": copy.deepcopy(self.org_spec), **self.snapshot()}
         if metadata is not None:
-            for key in ("tasks", "budget"):
+            for key in ("tasks", "budget", "trace"):
                 if key in metadata:
                     payload[key] = copy.deepcopy(metadata[key])
         write_json_atomic(target, payload)
@@ -225,6 +230,8 @@ def load_recording(path: Path) -> Recording:
             raise _invalid(target, f"model_calls[{index}].cost 必须是整数或 null")
         if call.get("messages") is not None and not isinstance(call["messages"], list):
             raise _invalid(target, f"model_calls[{index}].messages 必须是列表或 null")
+        if call.get("engine") is not None and not isinstance(call["engine"], dict):
+            raise _invalid(target, f"model_calls[{index}].engine 必须是对象或 null")
     previous_after_seq = -1
     for index, action in enumerate(data["human_actions"]):
         if not isinstance(action, dict) or not isinstance(action.get("action"), str):

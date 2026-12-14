@@ -26,6 +26,7 @@ class TurnResult:
     invalid: bool = False
     text: str | None = None
     messages: tuple[dict[str, str], ...] = field(default_factory=tuple)
+    engine: dict[str, Any] | None = None
 
 
 _PROTOCOL = (
@@ -138,12 +139,14 @@ class DecisionLoop:
         text = str(response.get("text", ""))
         cost = int(response.get("cost", 0) or 0)
         turn = self.parse(text)
+        engine = response.get("engine")
         return TurnResult(
             turn=turn,
             cost=cost,
             invalid=turn is None,
             text=text,
             messages=tuple(messages),
+            engine=dict(engine) if isinstance(engine, dict) else None,
         )
 
     def parse(self, text: str) -> dict[str, Any] | None:

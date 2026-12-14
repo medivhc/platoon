@@ -197,6 +197,7 @@ class AgentRunner:
                 text=attempt.text,
                 cost=attempt.cost,
                 messages=messages,
+                engine=attempt.engine,
             )
         if self._budget.is_exhausted(self._name):
             self._fail_tasks(REASON_BUDGET_EXHAUSTED)

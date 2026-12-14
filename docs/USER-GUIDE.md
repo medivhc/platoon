@@ -79,8 +79,8 @@ python tools/check_trace.py              # 可追溯性：每个 [MVP] 功能点
 在当前分支上的预期结果（与本指南编写时一致）：
 
 ```text
-770 passed, 4 skipped                   # 不设置 PLATOON_PENDING
-770 passed, 4 skipped                   # PLATOON_PENDING=xfail
+776 passed, 4 skipped                   # 不设置 PLATOON_PENDING
+776 passed, 4 skipped                   # PLATOON_PENDING=xfail
 功能点 87 个，其中 MVP 51 个；已有测试覆盖的 MVP：51/51
 ```
 
@@ -132,6 +132,15 @@ supervision:
 rate_limit:                 # 可选：60 秒内最多 60 次变更请求
   max_requests: 60
   window_s: 60
+
+engine:                     # 可选：非 scripted 角色的决策交给外部执行引擎
+  type: agent-runtime
+  url: http://127.0.0.1:7419
+  provider: openai
+  token_env: AGENT_RUNTIME_TOKEN
+  workspace: /path/to/agent-workspace
+  trace_dir: /var/log/tracekit/agent-runtime
+  timeout_s: 120
 ```
 
 ### 5.2 字段说明
@@ -142,7 +151,7 @@ rate_limit:                 # 可选：60 秒内最多 60 次变更请求
 | `roles` | 是 | 角色映射，不能为空 |
 | `roles.<name>.reports_to` | 是 | 上级角色名，或 `null`（直接向人类汇报）；必须指向已定义角色 |
 | `roles.<name>.budget` | 是 | 非负整数 |
-| `roles.<name>.model` | 是 | 非空字符串。`scripted` 由传入的脚本模型驱动；其它值需要向 `launch()` 传入实现 `LLMProvider` 的 `llm`，否则抛 `model_unavailable` |
+| `roles.<name>.model` | 是 | 非空字符串。`scripted` 由传入的脚本模型驱动；声明了 `engine` 时，其它值经外部执行引擎产生决策，也可写成 `provider/model` 覆盖引擎默认 provider；既无 `engine` 又未向 `launch()` 传入 `LLMProvider` 时抛 `model_unavailable` |
 | `roles.<name>.subscribe` | 否 | 频道 key 表达式列表，默认 `[]` |
 | `roles.<name>.tools` | 否 | 工具名列表，默认 `[]`；只接受 `read_file` / `write_file` / `run_tests` |
 | `roles.<name>.duty` | 否 | 职责描述，字符串或 `null` |
@@ -156,6 +165,13 @@ rate_limit:                 # 可选：60 秒内最多 60 次变更请求
 | `rate_limit.window_s` | 否 | 限流窗口秒数，正数，默认 `60` |
 | `workspace.repo` | 否 | 工作区仓库路径；相对路径按声明文件所在目录解析，支持 `~` |
 | `workspace.test` | 否 | 测试命令字符串 |
+| `engine.type` | 否 | 执行引擎类型，当前只支持 `agent-runtime`，默认 `agent-runtime` |
+| `engine.url` | 否 | 引擎 HTTP 地址，默认 `http://127.0.0.1:7419` |
+| `engine.provider` | 否 | 引擎侧模型提供方，默认 `openai` |
+| `engine.token_env` | 否 | 存放 Bearer 凭据的环境变量名，默认 `AGENT_RUNTIME_TOKEN` |
+| `engine.workspace` | 否 | 引擎执行工作目录；相对路径按声明文件所在目录解析，省略时用录制目录下的 `agent-runtime/` |
+| `engine.trace_dir` | 否 | 引擎写出的 tracekit NDJSON 目录；省略时录制中的引擎 trace 为空 |
+| `engine.timeout_s` | 否 | 单次引擎调用超时秒数，正数，默认 `120` |
 
 ### 5.3 校验规则与错误
 
@@ -173,7 +189,11 @@ rate_limit:                 # 可选：60 秒内最多 60 次变更请求
 - `tools` 含未知工具名；
 - `members` 为空映射、成员名与角色名冲突、角色不是 `owner` / `admin` / `member`，或没有任何 owner；
 - `knowledge.<key>.owner` 不是已定义角色；
-- `workspace.repo` 不是目录、不是已有至少一个提交的 git 仓库。
+- `workspace.repo` 不是目录、不是已有至少一个提交的 git 仓库；
+- `engine` 不是映射、`type` 不是 `agent-runtime`、`url` 不是 http(s) 地址、`provider` /
+  `token_env` 为空，或 `timeout_s` 不是正数；
+- 声明了 `engine` 但引擎不可达、凭据环境变量缺失或无效：启动以 `model_unavailable` 失败，
+  原因中给出引擎与失败细节，不会回退到其它模型。
 
 ---
 
@@ -1075,7 +1095,7 @@ python tools/check_trace.py      # 确认你引用的功能点 ID 真实存在
 ## 10. 当前能力边界
 
 下表是当前代码的真实状态（1.2.0 正式发布）。完整测试全绿：
-**770 passed / 4 skipped**（不设置 `PLATOON_PENDING` 也全绿，没有 xfailed；跳过项为 Windows 专用脚本用例与 API 已存在的自检）。
+**776 passed / 4 skipped**（不设置 `PLATOON_PENDING` 也全绿，没有 xfailed；跳过项为 Windows 专用脚本用例与 API 已存在的自检）。
 
 ### 已实现
 

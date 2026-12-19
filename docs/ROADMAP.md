@@ -1263,3 +1263,46 @@ P94 在同一排练与矩阵上补齐上述 trace 边界核验，并让真实 tr
   G-INT 96 轮 0.22s / 38,684 KiB；两 HTTP 用例同进程 0.39s / 39,056 KiB。
 - 八跳故障矩阵并行化后主用例 3.42s（基线 13.93s），3 条矩阵用例全部通过。
 - 验收记录：[`docs/acceptance/p94-par-soak.md`](acceptance/p94-par-soak.md)。
+
+## P95 · I5 三 trace NDJSON 事件契约与逐跳序列校验（`p95-next`）
+
+**主题**：在 P94 的故障 trace 边界与三类 trace 隔离基础上，补齐 tracekit NDJSON 记录字段、
+逐跳事件序列、完整事件集合与重派字段契约校验，并让八跳故障矩阵逐跳校验该事件契约；保留
+全部既有探针与 `contract_double` 边界，不改产品行为。
+
+### 目标清单
+
+- [x] 基于 `origin/main@d8c0a60` 新建 `p95-next`，不修改或推送 `main`，不修改 sibling 仓库。
+- [x] `scripts/i5_netlink_rehearsal.py` 新增 `_trace_contract_evidence`：校验主 trace 与修复
+      重放 trace 的 NDJSON 记录字段（v/ts/level/trace/event/kv）、逐跳事件序列、hop 字段与
+      artifact、`fault.injected` / `fault.repaired` / `audit.chain` / `audit.fault` /
+      `netlink.redispatch` 与 platoon `platoon.redispatch` 契约；主 trace 事件数严格为
+      `22 + 2 * index + extra_chain`（gopaste 为 37，其余 22..34），修复 trace 17 条。
+- [x] 排练 JSON 摘要与报告新增 `trace_contract` / `trace_contract_ok` 与契约参数行，全链收口
+      检查纳入事件契约条件；既有 P87–P94 参数、检查数量与报告标题保持兼容。
+- [x] `scripts/i5_fault_matrix.py` 逐跳校验 `trace_contract` 字段与零错误计数，JSON 摘要新增
+      `trace_contract_ok` / `trace_contract_passed_hops` 与每跳契约计数字段，报告新增“trace
+      事件契约”列、契约说明与通过率；并行子排练遇到 `Address already in use` 瞬态端口冲突
+      时最多重跑 3 次。
+- [x] 扩展现有验收用例覆盖八跳矩阵事件契约（`22..37` / `17`）、单跳排练字段与报告、以及
+      错误 event contract 被矩阵稳定拒绝并写失败报告（无 traceback）；不新增测试条数。
+- [x] 生成真实探针组合报告：矩阵 `8/8` 跳、`128/128` 检查、事件契约 `8/8` 通过；八个 I5
+      链路跳仍全部为 `contract_double`。
+- [x] 追加同步 INTEGRATION、集成注册表、README、CHANGELOG 与 ROADMAP（仅文件末尾追加），
+      新增 P95 验收记录与报告；基线计数保持 `846 passed, 6 skipped`（852 条收集）。
+- [x] 全量测试、ruff、format、mypy、trace、docs、健康度与 CLI 示例检查全绿。
+
+### 非目标
+
+- 不改变任务状态机、调度、HTTP 路由语义、错误码、录制格式、依赖或版本号；不创建 tag。
+- 不把真实二进制探针接入八跳链路，不宣称真实八项目或 15 项目全量真实联调完成，也不宣称
+  同时多故障或真实集群故障注入。
+
+### 执行结果（2026-12-20）
+
+- 八跳矩阵真实探针组合 `8/8` 跳、`128/128` 检查、`trace_contract_ok=true`、
+  `trace_contract_passed_hops=8`；主 trace 事件数 `22/24/26/28/30/32/34/37`，修复 trace
+  均 17 条，schema / 序列 / 事件集合错误均为 0；报告见
+  [`docs/acceptance/p95-i5-trace-contract-report.md`](acceptance/p95-i5-trace-contract-report.md)。
+- 全量测试 `846 passed, 6 skipped`（852 条收集）；验收记录：
+  [`docs/acceptance/p95-i5-trace-contract.md`](acceptance/p95-i5-trace-contract.md)。

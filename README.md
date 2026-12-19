@@ -584,3 +584,9 @@ platoon compare run.json --org examples/tutorial/hello-org.yaml   # 显式指定
 Platoon 采用 [Apache-2.0](LICENSE)。你可以闭源修改、再分发和商业使用；分发时请保留
 `LICENSE`（以及仓库提供的 `NOTICE`），并标注修改过的文件。协议选择理由、双许可与
 附加条款评估见 [开源协议对比](docs/license-comparison.md)。
+
+## P95 验收记录（2026-12-20）
+
+- [I5 三 trace NDJSON 事件契约与逐跳序列校验](docs/acceptance/p95-i5-trace-contract.md)：
+  核对主/修复/重派 trace 的 NDJSON 字段、逐跳序列与事件集合，八跳矩阵逐跳校验
+  `trace_contract`（`8/8` 跳，真实探针组合 `128/128` 检查，八跳仍为 `contract_double`）

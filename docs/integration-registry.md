@@ -156,3 +156,22 @@ G-INT 闭环排练记录见
 [`docs/acceptance/p86-gint-rehearsal.md`](acceptance/p86-gint-rehearsal.md)。排练脚本的临时
 注册表只覆盖 platoon 与目标 floweye；`watchtower-go` / `nexus-ui` 作为编排组件运行，
 不写入该临时注册表，也不改变本文件作为 6 个演示服务正式注册表的角色。
+
+## P95 · I5 三 trace NDJSON 事件契约校验
+
+P95 在 P94 trace 边界校验之上，由 [`scripts/i5_netlink_rehearsal.py`](../scripts/i5_netlink_rehearsal.py)
+的 `_trace_contract_evidence` 逐条校验主 trace 与修复重放 trace 的 NDJSON 记录字段、逐跳事件
+序列、hop 字段/artifact 与 `fault.injected` / `fault.repaired` / `audit.chain` / `audit.fault` /
+`netlink.redispatch` / `platoon.redispatch` 字段契约；主 trace 事件数 `22 + 2 * index`（gopaste
+多 1 条 `audit.chain` 为 37），修复 trace 17 条。[`scripts/i5_fault_matrix.py`](../scripts/i5_fault_matrix.py)
+逐跳校验 `trace_contract` 并在报告新增“trace 事件契约”列与通过率、JSON 摘要新增
+`trace_contract_ok` / `trace_contract_passed_hops`（并行子排练遇到 `Address already in use`
+瞬态端口冲突时最多重跑 3 次）。八个 I5 链路跳仍全部为 `contract_double`，
+真实探针只作独立边界证据，不宣称真实八项目或 15 项目全量真实联调完成。
+
+```bash
+# P95：八跳矩阵逐跳校验三 trace NDJSON 事件契约
+python scripts/i5_fault_matrix.py --contract-doubles --json
+python scripts/i5_fault_matrix.py --contract-doubles \
+  --report docs/acceptance/p95-i5-trace-contract-report.md --json
+```

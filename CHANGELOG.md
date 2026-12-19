@@ -772,3 +772,16 @@
 [1.2.0]: https://github.com/medivhc/platoon/releases/tag/v1.2.0
 [1.1.0]: https://github.com/medivhc/platoon/releases/tag/v1.1.0
 [1.0.0]: https://github.com/medivhc/platoon/releases/tag/v1.0.0
+
+## P95 · I5 三 trace NDJSON 事件契约与逐跳序列校验（2026-12-20）
+
+- `scripts/i5_netlink_rehearsal.py` 新增 `_trace_contract_evidence`，校验主 trace 与修复重放
+  trace 的 tracekit NDJSON 字段、逐跳序列、事件集合及 `platoon.redispatch` 契约；
+  `scripts/i5_fault_matrix.py` 逐跳校验 `trace_contract`，报告新增“trace 事件契约”列与
+  通过率，JSON 摘要新增 `trace_contract_ok` / `trace_contract_passed_hops` 与每跳契约计数；
+  并行子排练遇到 `Address already in use` 瞬态端口冲突时最多重跑 3 次。
+- 真实探针组合下八跳矩阵 `8/8` 跳、`128/128` 检查、事件契约 `8/8` 通过；八个 I5 链路跳
+  仍全部为 `contract_double`，不宣称真实八项目或 15 项目全量真实联调完成。
+- 验收记录：[`docs/acceptance/p95-i5-trace-contract.md`](docs/acceptance/p95-i5-trace-contract.md)
+  与 [`docs/acceptance/p95-i5-trace-contract-report.md`](docs/acceptance/p95-i5-trace-contract-report.md)；
+  基线保持 `846 passed, 6 skipped`（852 条收集）。

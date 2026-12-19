@@ -7,7 +7,8 @@
 由真实 ``POST /api/redispatch`` 重派并收口 ``i5-netlink-repair``、修复后以新的
 修复重放 trace id 完成八跳并能从 trace 回溯重派。矩阵汇总每次子排练的 JSON 摘要
 与 Markdown 报告，输出每跳的故障前完成跳数、观察到的 ``failed_hop``、主 trace id、
-修复重放 trace id、重派 trace id 与任务 ID，以及通过/失败的检查计数。
+修复重放 trace id、重派 trace id 与任务 ID，以及通过/失败的检查计数；P95 追加逐跳校验
+三 trace 的 ``trace_contract``（NDJSON 字段、逐跳序列、事件集合与事件计数）。
 
 八个 I5 网络服务仍全部是合同替身；显式传入的真实 ``tun-cake`` / certwarden /
 cake-control / fwdstack / tun-cake-probe / agent-runtime / agent-fleet / tracekit
@@ -77,11 +78,13 @@ class HopRun:
     repaired_trace_id: str
     redispatch_trace_id: str
     trace_boundary: dict[str, Any]
+    trace_contract: dict[str, Any]
     task_id: str
     error: str
 
     def to_summary(self) -> dict[str, Any]:
         boundary = self.trace_boundary if isinstance(self.trace_boundary, dict) else {}
+        contract = self.trace_contract if isinstance(self.trace_contract, dict) else {}
         return {
             "hop": self.hop,
             "hop_index": self.index + 1,
@@ -106,6 +109,26 @@ class HopRun:
             "repaired_trace_failed_events": _as_int(boundary.get("repaired_failed_events")),
             "repaired_audit_chain_events": _as_int(boundary.get("repaired_audit_chain_events")),
             "redispatch_trace_events": _as_int(boundary.get("redispatch_trace_events")),
+            "trace_contract_ok": contract.get("ok") is True,
+            "main_trace_total_events": _as_int(contract.get("main_events")),
+            "repaired_trace_total_events": _as_int(contract.get("repaired_events")),
+            "main_contract_hop_start_events": _as_int(contract.get("main_hop_start_events")),
+            "main_contract_hop_end_events": _as_int(contract.get("main_hop_end_events")),
+            "main_contract_hop_failed_events": _as_int(contract.get("main_hop_failed_events")),
+            "main_contract_audit_chain_events": _as_int(contract.get("main_audit_chain_events")),
+            "main_contract_fault_injected_events": _as_int(contract.get("main_fault_injected_events")),
+            "main_contract_fault_repaired_events": _as_int(contract.get("main_fault_repaired_events")),
+            "repaired_contract_hop_start_events": _as_int(contract.get("repaired_hop_start_events")),
+            "repaired_contract_hop_end_events": _as_int(contract.get("repaired_hop_end_events")),
+            "repaired_contract_hop_failed_events": _as_int(contract.get("repaired_hop_failed_events")),
+            "repaired_contract_audit_chain_events": _as_int(contract.get("repaired_audit_chain_events")),
+            "platoon_contract_redispatch_events": _as_int(contract.get("platoon_redispatch_events")),
+            "trace_contract_schema_ok": contract.get("schema_ok") is True,
+            "trace_contract_sequence_ok": contract.get("sequence_ok") is True,
+            "trace_contract_event_set_ok": contract.get("event_set_ok") is True,
+            "trace_contract_schema_errors": _as_int(contract.get("schema_errors")),
+            "trace_contract_sequence_errors": _as_int(contract.get("sequence_errors")),
+            "trace_contract_event_count_errors": _as_int(contract.get("event_count_errors")),
             "task_id": self.task_id,
             "error": self.error,
         }
@@ -186,6 +209,7 @@ def _failed_run(index: int, hop: str, error: str, *, payload: dict[str, Any] | N
     total = _as_int(data.get("total"))
     passed = _as_int(data.get("passed"))
     boundary = data.get("trace_boundary")
+    contract = data.get("trace_contract")
     return HopRun(
         index=index,
         hop=hop,
@@ -201,6 +225,7 @@ def _failed_run(index: int, hop: str, error: str, *, payload: dict[str, Any] | N
         repaired_trace_id=str(data.get("repaired_trace_id") or ""),
         redispatch_trace_id=str(data.get("redispatch_trace_id") or ""),
         trace_boundary=boundary if isinstance(boundary, dict) else {},
+        trace_contract=contract if isinstance(contract, dict) else {},
         task_id=str(data.get("task_id") or ""),
         error=error,
     )
@@ -215,20 +240,33 @@ def _run_hop(
 ) -> tuple[HopRun, dict[str, dict[str, str]]]:
     command = _child_command(args, hop=hop, report=report)
     env = os.environ.copy()
-    try:
-        result = subprocess.run(
-            command,
-            cwd=ROOT,
-            env=env,
-            text=True,
-            capture_output=True,
-            timeout=120,
-            check=False,
-        )
-    except subprocess.TimeoutExpired:
-        return _failed_run(index, hop, "子排练超时：120s"), {}
-    except OSError as exc:
-        return _failed_run(index, hop, f"{type(exc).__name__}: {exc}"), {}
+    result: subprocess.CompletedProcess[str] | None = None
+    for attempt in range(3):
+        try:
+            result = subprocess.run(
+                command,
+                cwd=ROOT,
+                env=env,
+                text=True,
+                capture_output=True,
+                timeout=120,
+                check=False,
+            )
+        except subprocess.TimeoutExpired:
+            return _failed_run(index, hop, "子排练超时：120s"), {}
+        except OSError as exc:
+            return _failed_run(index, hop, f"{type(exc).__name__}: {exc}"), {}
+        # 并行隔离排练的临时端口由内核随机分配，极小概率与并发子排练撞端口；
+        # 仅对明确的 Address already in use 瞬态错误重跑该跳，失败报告会被新尝试覆盖。
+        if (
+            attempt < 2
+            and result.returncode != 0
+            and "Address already in use" in (result.stdout + result.stderr)
+        ):
+            time.sleep(0.05 * (attempt + 1))
+            continue
+        break
+    assert result is not None
 
     payload: dict[str, Any] | None = None
     try:
@@ -378,6 +416,101 @@ def _run_hop(
             if not passed_rule:
                 issues.append(message)
 
+    contract = payload.get("trace_contract")
+    trace_contract: dict[str, Any] = contract if isinstance(contract, dict) else {}
+    if not trace_contract:
+        issues.append("缺少 trace_contract 证据")
+    else:
+        expected_main_events = 22 + 2 * index + (1 if index > HOP_NAMES.index("logboat") else 0)
+        expected_repaired_events = len(HOPS) * 2 + 1
+        expected_extra_chain = 1 if index > HOP_NAMES.index("logboat") else 0
+        contract_rules = (
+            ("trace 事件契约未通过", trace_contract.get("ok") is True),
+            ("trace 事件契约 fault_hop 不一致", trace_contract.get("fault_hop") == hop),
+            (
+                "trace 事件契约 main_trace_id 不一致",
+                trace_contract.get("main_trace_id") == trace_id,
+            ),
+            (
+                "trace 事件契约 repaired_trace_id 不一致",
+                trace_contract.get("repaired_trace_id") == repaired_trace_id,
+            ),
+            (
+                "trace 事件契约 redispatch_trace_id 不一致",
+                trace_contract.get("redispatch_trace_id") == redispatch_trace_id,
+            ),
+            (
+                f"主 trace 事件契约计数 {trace_contract.get('main_events')} 应为 {expected_main_events}",
+                _as_int(trace_contract.get("main_events")) == expected_main_events,
+            ),
+            (
+                f"修复 trace 事件契约计数 {trace_contract.get('repaired_events')} 应为 "
+                f"{expected_repaired_events}",
+                _as_int(trace_contract.get("repaired_events")) == expected_repaired_events,
+            ),
+            (
+                "主 trace hop.start 事件契约计数不一致",
+                _as_int(trace_contract.get("main_hop_start_events")) == len(HOPS) + index,
+            ),
+            (
+                "主 trace hop.end 事件契约计数不一致",
+                _as_int(trace_contract.get("main_hop_end_events")) == len(HOPS) + index,
+            ),
+            (
+                "主 trace hop.failed 事件契约计数应为 1",
+                _as_int(trace_contract.get("main_hop_failed_events")) == 1,
+            ),
+            (
+                "主 trace audit.chain 事件契约计数不一致",
+                _as_int(trace_contract.get("main_audit_chain_events")) == 1 + expected_extra_chain,
+            ),
+            (
+                "主 trace fault.injected 事件契约计数应为 1",
+                _as_int(trace_contract.get("main_fault_injected_events")) == 1,
+            ),
+            (
+                "主 trace fault.repaired 事件契约计数应为 1",
+                _as_int(trace_contract.get("main_fault_repaired_events")) == 1,
+            ),
+            (
+                "修复 trace hop.start 事件契约计数不一致",
+                _as_int(trace_contract.get("repaired_hop_start_events")) == len(HOPS),
+            ),
+            (
+                "修复 trace hop.end 事件契约计数不一致",
+                _as_int(trace_contract.get("repaired_hop_end_events")) == len(HOPS),
+            ),
+            (
+                "修复 trace 不应包含 failed 事件契约计数",
+                _as_int(trace_contract.get("repaired_hop_failed_events")) == 0,
+            ),
+            (
+                "修复 trace audit.chain 事件契约计数应为 1",
+                _as_int(trace_contract.get("repaired_audit_chain_events")) == 1,
+            ),
+            (
+                "重派 trace platoon.redispatch 事件契约计数应为 1",
+                _as_int(trace_contract.get("platoon_redispatch_events")) == 1,
+            ),
+            (
+                "trace 事件契约 schema 校验未通过",
+                trace_contract.get("schema_ok") is True and _as_int(trace_contract.get("schema_errors")) == 0,
+            ),
+            (
+                "trace 事件契约逐跳序列校验未通过",
+                trace_contract.get("sequence_ok") is True
+                and _as_int(trace_contract.get("sequence_errors")) == 0,
+            ),
+            (
+                "trace 事件契约事件集合校验未通过",
+                trace_contract.get("event_set_ok") is True
+                and _as_int(trace_contract.get("event_count_errors")) == 0,
+            ),
+        )
+        for message, passed_rule in contract_rules:
+            if not passed_rule:
+                issues.append(message)
+
     ok = not issues
     run = HopRun(
         index=index,
@@ -394,6 +527,7 @@ def _run_hop(
         repaired_trace_id=repaired_trace_id,
         redispatch_trace_id=redispatch_trace_id,
         trace_boundary=trace_boundary,
+        trace_contract=trace_contract,
         task_id=task_id,
         error="; ".join(issues),
     )
@@ -410,6 +544,7 @@ def _render(
     passed_hops = sum(1 for run in runs if run.ok)
     failed_hops = len(runs) - passed_hops
     trace_boundary_passed = sum(1 for run in runs if run.trace_boundary.get("ok") is True)
+    trace_contract_passed = sum(1 for run in runs if run.trace_contract.get("ok") is True)
     checks_total = sum(run.checks_total for run in runs)
     checks_passed = sum(run.checks_passed for run in runs)
     checks_failed = sum(run.checks_failed for run in runs)
@@ -443,14 +578,15 @@ def _render(
             "",
             "| # | 故障跳 | 角色 | 故障前完成 | 观察 failed_hop | 故障健康 | 主 trace id | "
             "修复重放 trace id | 重派 trace id / 任务 | 主 trace 事件 | 修复 trace 事件 | "
-            "检查 | 结果 |",
-            "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |",
+            "trace 事件契约 | 检查 | 结果 |",
+            "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |",
         ]
     )
     for run in runs:
         outcome = "通过" if run.ok else "失败"
         redispatch = f"{run.redispatch_trace_id or '-'} / {run.task_id or '-'}"
         boundary = run.trace_boundary if isinstance(run.trace_boundary, dict) else {}
+        contract = run.trace_contract if isinstance(run.trace_contract, dict) else {}
         main_trace_events = (
             f"{_as_int(boundary.get('main_hop_events'))} "
             f"(failed={_as_int(boundary.get('main_failed_events'))})"
@@ -463,13 +599,20 @@ def _render(
             if boundary
             else "-"
         )
+        contract_events = (
+            f"{_as_int(contract.get('main_events'))}/"
+            f"{_as_int(contract.get('repaired_events'))} "
+            f"({'ok' if contract.get('ok') is True else 'fail'})"
+            if contract
+            else "-"
+        )
         lines.append(
             f"| {run.index + 1} | {_escape(run.hop)} | {_escape(run.role)} | "
             f"{run.index} | {_escape(run.failed_hop or '-')} | "
             f"{run.fault_health_status or '-'} | {_escape(run.trace_id or '-')} | "
             f"{_escape(run.repaired_trace_id or '-')} | {_escape(redispatch)} | "
             f"{_escape(main_trace_events)} | {_escape(repaired_trace_events)} | "
-            f"{run.checks_passed}/{run.checks_total} | {outcome} |"
+            f"{_escape(contract_events)} | {run.checks_passed}/{run.checks_total} | {outcome} |"
         )
     failures = [run for run in runs if not run.ok]
     if failures:
@@ -502,11 +645,19 @@ def _render(
             "trace；修复重放 trace 独立记录 8 跳各 1 次 start/end、0 条 failed 与 1 条 "
             f"`audit.chain`。主 trace、修复重放 trace 与重派 trace 必须两两分离；trace 边界 "
             f"{trace_boundary_passed}/{len(runs)} 通过。",
+            "- trace 事件契约（NDJSON 字段/级别/逐跳序列与事件集合）：主 trace 每个 hop 事件携带 "
+            "`service` / `hop` / `role` / `chain_id` / `mode=contract_double`，hop.end 携带 "
+            "`result=ok` "
+            "与 artifact，failed 唯一且 `status=503`；`fault.injected` / `fault.repaired` / "
+            "`audit.chain` / `audit.fault` / `netlink.redispatch` 与 platoon `platoon.redispatch` "
+            "字段/值契约逐一匹配；修复重放 trace 仅含 8 跳双份 start/end 与 1 条 `audit.chain`；"
+            f"schema / 序列 / 事件集合错误均为 0；trace 事件契约 {trace_contract_passed}/{len(runs)} 通过。",
             "- 组件表中的真实探针项（如 tun-cake-netlink-check、certwarden-probe、"
             "cake-control-probe、fwdstack-probe、tun-cake-probe、agent-runtime-probe、"
             "agent-fleet-probe、tracekit-probe）与八个链路服务跳分开登记。",
             f"- 汇总：故障跳 {passed_hops}/{len(runs)} 通过，检查 {checks_passed}/{checks_total} "
-            f"通过、{checks_failed} 失败；耗时 {time.monotonic() - started:.1f}s。",
+            f"通过、{checks_failed} 失败；trace 事件契约 {trace_contract_passed}/{len(runs)} 通过；"
+            f"耗时 {time.monotonic() - started:.1f}s。",
             "",
         ]
     )
@@ -577,6 +728,7 @@ def main(argv: list[str] | None = None) -> int:
 
     passed_hops = sum(1 for run in runs if run.ok)
     trace_boundary_passed_hops = sum(1 for run in runs if run.trace_boundary.get("ok") is True)
+    trace_contract_passed_hops = sum(1 for run in runs if run.trace_contract.get("ok") is True)
     summary = {
         "ok": passed_hops == len(runs),
         "total_hops": len(runs),
@@ -584,6 +736,8 @@ def main(argv: list[str] | None = None) -> int:
         "failed_hops": len(runs) - passed_hops,
         "trace_boundary_ok": bool(runs) and trace_boundary_passed_hops == len(runs),
         "trace_boundary_passed_hops": trace_boundary_passed_hops,
+        "trace_contract_ok": bool(runs) and trace_contract_passed_hops == len(runs),
+        "trace_contract_passed_hops": trace_contract_passed_hops,
         "checks_total": sum(run.checks_total for run in runs),
         "checks_passed": sum(run.checks_passed for run in runs),
         "checks_failed": sum(run.checks_failed for run in runs),

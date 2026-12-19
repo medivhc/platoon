@@ -258,3 +258,28 @@ watchtower-go / nexus-ui 上跑通一次（`9/9`），并保留明确标注合�
 局部闭环证据，不等同于 I5 网络全家桶或 15 项目全量真实联调完成。详见
 [`docs/acceptance/p86-gint.md`](acceptance/p86-gint.md) 与
 [`docs/acceptance/p86-gint-rehearsal.md`](acceptance/p86-gint-rehearsal.md)。
+
+## P95 · I5 三 trace NDJSON 事件契约与逐跳序列校验（`p95-next`）
+
+- P94 已核对主/修复重放/重派三类 trace 的边界与隔离；P95 在
+  [`scripts/i5_netlink_rehearsal.py`](../scripts/i5_netlink_rehearsal.py) 新增
+  `_trace_contract_evidence`，逐条校验主 trace 与修复重放 trace 的 NDJSON 记录字段
+  （`v=1`、非空 `ts`、合法 `level`、非空 `trace` / `event` 与 `kv` 对象），按故障跳索引
+  核对逐跳事件序列（前序跳 `start/end/start/end`、故障跳 `start/end/failed`、后续跳仅
+  `start/end`；修复 trace 每跳 `start/end`），并核对 hop 字段
+  （`service` / `hop` / `role` / `chain_id` / `mode=contract_double`、hop.end `result=ok`
+  与 artifact、failed `status=503`）以及 `fault.injected` / `fault.repaired` /
+  `audit.chain` / `audit.fault` / `netlink.redispatch` 与 platoon `platoon.redispatch`
+  字段/值契约。主 trace 事件数严格为 `22 + 2 * 故障跳索引`（gopaste 因故障尝试重跑
+  logboat 多 1 条 `audit.chain` 为 37），修复 trace 17 条；JSON 摘要与报告输出
+  `trace_contract` / `trace_contract_ok`，全链收口检查纳入事件契约条件。
+- [`scripts/i5_fault_matrix.py`](../scripts/i5_fault_matrix.py) 逐跳校验 `trace_contract`
+  （ok、fault_hop、三 trace id、主/修复总事件数、hop/audit.chain 计数、schema / 逐跳序列 /
+  事件集合标志与零错误计数），报告新增“trace 事件契约”列与通过率，JSON 摘要新增
+  `trace_contract_ok` / `trace_contract_passed_hops` 与每跳契约计数字段；并行子排练遇到
+  `Address already in use` 瞬态端口冲突时最多重跑 3 次。真实探针组合下
+  矩阵 `8/8` 跳、`128/128` 检查、事件契约 `8/8` 通过；八个 I5 链路跳仍全部标注
+  `contract_double`，真实探针不替代八跳链路，也不宣称 I5 网络全家桶已在真实八项目/15 项目
+  全量真实联调完成。
+- 验收记录见 [`docs/acceptance/p95-i5-trace-contract.md`](acceptance/p95-i5-trace-contract.md)
+  与 [`docs/acceptance/p95-i5-trace-contract-report.md`](acceptance/p95-i5-trace-contract-report.md)。

@@ -102,6 +102,7 @@ def test_i5_fault_matrix_injects_every_hop_in_isolated_rehearsals(tmp_path: Path
         "结论：**通过**（8/8 跳，72/72 项检查）",
         "## 组件模式",
         "## 故障注入矩阵",
+        "trace 事件契约",
         "## 边界与未宣称项",
         "故障前完成",
         "观察 failed_hop",

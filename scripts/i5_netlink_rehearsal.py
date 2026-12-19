@@ -34,7 +34,8 @@ gopaste）尚未形成可运行的真实全链，因此统一用明确标注的�
     真实边界探针，校验 HTTP/认证/指标/tracekit 表面契约并记录与 I2 标准接口的差异；
     传入 ``--tracekit`` 时由真实 tracekit CLI 对聚合的 platoon 与合同替身 NDJSON 运行
     ``version`` / ``stats`` / ``query`` / ``tail``，校验八跳重放、故障注入、重派与
-    trace 快照可被真实工具查询，八跳仍全部为合同替身。
+    trace 快照可被真实工具查询，八跳仍全部为合同替身；P95 追加 ``_trace_contract_evidence``
+    核对三 trace 的 NDJSON 记录字段、逐跳事件序列、完整事件集合与 platoon.redispatch 契约。
 
 用法::
 
@@ -754,6 +755,363 @@ def _trace_boundary_evidence(
         "repaired_audit_chain_events": len(repaired_audit_chain),
         "redispatch_trace_events": len(redispatch_trace_events),
         "trace_separation": trace_separation_ok,
+    }
+
+
+def _trace_contract_evidence(
+    *,
+    doubles: dict[str, HopDouble],
+    trace_id: str,
+    repaired_trace_id: str,
+    redispatch_trace_id: str,
+    platoon_events: list[dict[str, Any]],
+    fault_hop: str,
+    task_id: str,
+    work_package: str,
+    reason: str,
+    detail: str,
+) -> dict[str, Any]:
+    """核对 I5 三 trace 的 NDJSON 事件字段契约、逐跳序列与事件集合。"""
+    fault_index = HOP_NAMES.index(fault_hop)
+    hop_event_names = {"netlink.hop.start", "netlink.hop.end", "netlink.hop.failed"}
+    valid_levels = {"trace", "debug", "info", "warn", "error"}
+
+    main_by_hop: dict[str, list[dict[str, Any]]] = {name: [] for name in HOP_NAMES}
+    repaired_by_hop: dict[str, list[dict[str, Any]]] = {name: [] for name in HOP_NAMES}
+    for name, _ in HOPS:
+        events = _tail_events(doubles[name])
+        main_by_hop[name] = [event for event in events if _same_trace_id(event.get("trace"), trace_id)]
+        repaired_by_hop[name] = [
+            event for event in events if _same_trace_id(event.get("trace"), repaired_trace_id)
+        ]
+    main_events = [event for name in HOP_NAMES for event in main_by_hop[name]]
+    repaired_events = [event for name in HOP_NAMES for event in repaired_by_hop[name]]
+
+    schema_errors: list[str] = []
+    sequence_errors: list[str] = []
+    event_count_errors: list[str] = []
+
+    def _check_record(event: dict[str, Any], where: str) -> bool:
+        if event.get("v") != 1:
+            schema_errors.append(f"{where}: v 应为 1")
+            return False
+        ts = event.get("ts")
+        if not isinstance(ts, str) or not ts.strip():
+            schema_errors.append(f"{where}: 缺少 ts")
+            return False
+        if event.get("level") not in valid_levels:
+            schema_errors.append(f"{where}: level 非法")
+            return False
+        trace = event.get("trace")
+        if not isinstance(trace, str) or not trace:
+            schema_errors.append(f"{where}: 缺少 trace")
+            return False
+        event_name = event.get("event")
+        if not isinstance(event_name, str) or not event_name:
+            schema_errors.append(f"{where}: 缺少 event")
+            return False
+        if not isinstance(event.get("kv"), dict):
+            schema_errors.append(f"{where}: 缺少 kv 对象")
+            return False
+        return True
+
+    for where, events in (("main", main_events), ("repaired", repaired_events)):
+        for event in events:
+            name = str(event.get("event") or "-")
+            _check_record(event, f"{where}/{name}")
+
+    def _counts(events: list[dict[str, Any]]) -> dict[str, int]:
+        counts: dict[str, int] = {}
+        for event in events:
+            name = str(event.get("event") or "")
+            counts[name] = counts.get(name, 0) + 1
+        return dict(sorted(counts.items()))
+
+    main_counts = _counts(main_events)
+    repaired_counts = _counts(repaired_events)
+    main_extra_chain = 1 if fault_index > HOP_NAMES.index("logboat") else 0
+    expected_main_counts = dict(
+        sorted(
+            {
+                "audit.chain": 1 + main_extra_chain,
+                "audit.fault": 1,
+                "fault.injected": 1,
+                "fault.repaired": 1,
+                "netlink.hop.end": len(HOPS) + fault_index,
+                "netlink.hop.failed": 1,
+                "netlink.hop.start": len(HOPS) + fault_index,
+                "netlink.redispatch": 1,
+            }.items()
+        )
+    )
+    expected_repaired_counts = {
+        "audit.chain": 1,
+        "netlink.hop.end": len(HOPS),
+        "netlink.hop.start": len(HOPS),
+    }
+    if main_counts != expected_main_counts:
+        event_count_errors.append(f"主 trace 事件计数 {main_counts} 应为 {expected_main_counts}")
+    if repaired_counts != expected_repaired_counts:
+        event_count_errors.append(f"修复 trace 事件计数 {repaired_counts} 应为 {expected_repaired_counts}")
+
+    def _hop_sequence(events: list[dict[str, Any]]) -> list[str]:
+        sequence: list[str] = []
+        for event in events:
+            name = str(event.get("event") or "")
+            if name in hop_event_names:
+                sequence.append(name.removeprefix("netlink.hop."))
+        return sequence
+
+    main_sequence_ok = True
+    repaired_sequence_ok = True
+    for index, name in enumerate(HOP_NAMES):
+        if index < fault_index:
+            expected_main_sequence = ["start", "end", "start", "end"]
+        elif index == fault_index:
+            expected_main_sequence = ["start", "end", "failed"]
+        else:
+            expected_main_sequence = ["start", "end"]
+        actual_main_sequence = _hop_sequence(main_by_hop[name])
+        if actual_main_sequence != expected_main_sequence:
+            main_sequence_ok = False
+            sequence_errors.append(
+                f"主 trace {name} hop 序列 {actual_main_sequence} 应为 {expected_main_sequence}"
+            )
+        actual_repaired_sequence = _hop_sequence(repaired_by_hop[name])
+        if actual_repaired_sequence != ["start", "end"]:
+            repaired_sequence_ok = False
+            sequence_errors.append(
+                f"修复 trace {name} hop 序列 {actual_repaired_sequence} 应为 ['start', 'end']"
+            )
+
+    hop_schema_ok = True
+
+    def _check_hop_event(event: dict[str, Any], *, expected_hop: str, where: str) -> None:
+        nonlocal hop_schema_ok
+        event_name = str(event.get("event") or "")
+        kv = event.get("kv") if isinstance(event.get("kv"), dict) else {}
+        expected_fields: list[tuple[str, Any]] = [
+            ("service", expected_hop),
+            ("hop", expected_hop),
+            ("role", HOP_ROLES[expected_hop]),
+            ("chain_id", CHAIN_ID),
+            ("mode", "contract_double"),
+        ]
+        if event_name == "netlink.hop.end":
+            expected_fields.extend([("result", "ok"), ("artifact", ARTIFACTS[expected_hop])])
+        elif event_name == "netlink.hop.failed":
+            expected_fields.extend([("error", "fault_injected")])
+        for key, expected in expected_fields:
+            if kv.get(key) != expected:
+                hop_schema_ok = False
+                schema_errors.append(
+                    f"{where}/{expected_hop}/{event_name}: {key}={kv.get(key)!r} 应为 {expected!r}"
+                )
+        if event_name == "netlink.hop.failed" and str(kv.get("status")) != "503":
+            hop_schema_ok = False
+            schema_errors.append(f"{where}/{expected_hop}/{event_name}: status={kv.get('status')!r} 应为 503")
+
+    for name, _ in HOPS:
+        for event in main_by_hop[name]:
+            if event.get("event") in hop_event_names:
+                _check_hop_event(event, expected_hop=name, where="main")
+        for event in repaired_by_hop[name]:
+            if event.get("event") in hop_event_names:
+                _check_hop_event(event, expected_hop=name, where="repaired")
+
+    def _named(events: list[dict[str, Any]], event_name: str) -> list[dict[str, Any]]:
+        return [event for event in events if event.get("event") == event_name]
+
+    def _kv_matches(
+        event: dict[str, Any],
+        expected_fields: dict[str, Any],
+        *,
+        where: str,
+    ) -> bool:
+        kv = event.get("kv") if isinstance(event.get("kv"), dict) else {}
+        matched = True
+        for key, expected in expected_fields.items():
+            if kv.get(key) != expected:
+                matched = False
+                schema_errors.append(f"{where}: {key}={kv.get(key)!r} 应为 {expected!r}")
+        return matched
+
+    auxiliary_schema_ok = True
+    main_injected = _named(main_events, "fault.injected")
+    if len(main_injected) == 1:
+        auxiliary_schema_ok = (
+            _kv_matches(
+                main_injected[0],
+                {
+                    "service": fault_hop,
+                    "fault": "step_503",
+                    "mode": "contract_double",
+                },
+                where="main/fault.injected",
+            )
+            and auxiliary_schema_ok
+        )
+    else:
+        auxiliary_schema_ok = False
+
+    main_repaired_markers = _named(main_events, "fault.repaired")
+    if len(main_repaired_markers) == 1:
+        auxiliary_schema_ok = (
+            _kv_matches(
+                main_repaired_markers[0],
+                {
+                    "service": fault_hop,
+                    "fault": "none",
+                    "mode": "contract_double",
+                },
+                where="main/fault.repaired",
+            )
+            and auxiliary_schema_ok
+        )
+    else:
+        auxiliary_schema_ok = False
+
+    main_chains = _named(main_events, "audit.chain")
+    repaired_chains = _named(repaired_events, "audit.chain")
+    chain_expected = {
+        "service": "logboat",
+        "hop": "logboat",
+        "chain_id": CHAIN_ID,
+        "result": "ok",
+        "mode": "contract_double",
+    }
+    for event in main_chains:
+        auxiliary_schema_ok = (
+            _kv_matches(event, chain_expected, where="main/audit.chain") and auxiliary_schema_ok
+        )
+    for event in repaired_chains:
+        auxiliary_schema_ok = (
+            _kv_matches(event, chain_expected, where="repaired/audit.chain") and auxiliary_schema_ok
+        )
+
+    main_audit_faults = _named(main_events, "audit.fault")
+    for event in main_audit_faults:
+        auxiliary_schema_ok = (
+            _kv_matches(
+                event,
+                {
+                    "service": "logboat",
+                    "chain_id": CHAIN_ID,
+                    "fault_hop": fault_hop,
+                    "fault": "step_503",
+                    "mode": "contract_double",
+                },
+                where="main/audit.fault",
+            )
+            and auxiliary_schema_ok
+        )
+
+    main_netlink_redispatches = _named(main_events, "netlink.redispatch")
+    for event in main_netlink_redispatches:
+        auxiliary_schema_ok = (
+            _kv_matches(
+                event,
+                {
+                    "service": "logboat",
+                    "chain_id": CHAIN_ID,
+                    "fault_hop": fault_hop,
+                    "action": "redispatch",
+                    "result": "accepted",
+                    "task": task_id,
+                    "mode": "contract_double",
+                },
+                where="main/netlink.redispatch",
+            )
+            and auxiliary_schema_ok
+        )
+
+    platoon_redispatches = [
+        event
+        for event in platoon_events
+        if event.get("event") == "platoon.redispatch"
+        and isinstance(event.get("kv"), dict)
+        and event["kv"].get("work_package") == work_package
+        and event["kv"].get("task") == task_id
+    ]
+    platoon_redispatch_schema_ok = len(platoon_redispatches) == 1
+    if platoon_redispatch_schema_ok:
+        event = platoon_redispatches[0]
+        platoon_redispatch_schema_ok = (
+            _check_record(event, "platoon/platoon.redispatch")
+            and _same_trace_id(event.get("trace"), redispatch_trace_id)
+            and _kv_matches(
+                event,
+                {
+                    "work_package": work_package,
+                    "reason": reason,
+                    "service": fault_hop,
+                    "detail": detail,
+                    "task": task_id,
+                    "result": "queued",
+                },
+                where="platoon/platoon.redispatch",
+            )
+        )
+    if not platoon_redispatch_schema_ok:
+        schema_errors.append("platoon.redispatch 字段契约不匹配")
+
+    record_schema_ok = not schema_errors
+    event_set_ok = not event_count_errors
+    sequence_ok = not sequence_errors
+    main_hop_start_events = len(_named(main_events, "netlink.hop.start"))
+    main_hop_end_events = len(_named(main_events, "netlink.hop.end"))
+    main_hop_failed_events = len(_named(main_events, "netlink.hop.failed"))
+    repaired_hop_start_events = len(_named(repaired_events, "netlink.hop.start"))
+    repaired_hop_end_events = len(_named(repaired_events, "netlink.hop.end"))
+    repaired_hop_failed_events = len(_named(repaired_events, "netlink.hop.failed"))
+    errors = [*schema_errors, *sequence_errors, *event_count_errors]
+    return {
+        "ok": (
+            record_schema_ok
+            and hop_schema_ok
+            and auxiliary_schema_ok
+            and platoon_redispatch_schema_ok
+            and event_set_ok
+            and main_sequence_ok
+            and repaired_sequence_ok
+            and sequence_ok
+        ),
+        "fault_hop": fault_hop,
+        "main_trace_id": trace_id,
+        "repaired_trace_id": repaired_trace_id,
+        "redispatch_trace_id": redispatch_trace_id,
+        "main_events": len(main_events),
+        "repaired_events": len(repaired_events),
+        "main_hop_start_events": main_hop_start_events,
+        "main_hop_end_events": main_hop_end_events,
+        "main_hop_failed_events": main_hop_failed_events,
+        "main_audit_chain_events": len(main_chains),
+        "main_fault_injected_events": len(main_injected),
+        "main_fault_repaired_events": len(main_repaired_markers),
+        "main_audit_fault_events": len(main_audit_faults),
+        "main_netlink_redispatch_events": len(main_netlink_redispatches),
+        "repaired_hop_start_events": repaired_hop_start_events,
+        "repaired_hop_end_events": repaired_hop_end_events,
+        "repaired_hop_failed_events": repaired_hop_failed_events,
+        "repaired_audit_chain_events": len(repaired_chains),
+        "platoon_redispatch_events": len(platoon_redispatches),
+        "main_event_counts": main_counts,
+        "repaired_event_counts": repaired_counts,
+        "record_schema_ok": record_schema_ok,
+        "hop_schema_ok": hop_schema_ok,
+        "auxiliary_schema_ok": auxiliary_schema_ok,
+        "platoon_redispatch_schema_ok": platoon_redispatch_schema_ok,
+        "event_set_ok": event_set_ok,
+        "main_sequence_ok": main_sequence_ok,
+        "repaired_sequence_ok": repaired_sequence_ok,
+        "schema_ok": (
+            record_schema_ok and hop_schema_ok and auxiliary_schema_ok and platoon_redispatch_schema_ok
+        ),
+        "sequence_ok": sequence_ok and main_sequence_ok and repaired_sequence_ok,
+        "schema_errors": len(schema_errors),
+        "sequence_errors": len(sequence_errors),
+        "event_count_errors": len(event_count_errors),
+        "errors": errors,
     }
 
 
@@ -2424,14 +2782,27 @@ def _collect(
             task_id=task_id,
             work_package=str(payload["work_package"]),
         )
+        trace_contract = _trace_contract_evidence(
+            doubles=doubles,
+            trace_id=trace_id,
+            repaired_trace_id=repaired_trace_id,
+            redispatch_trace_id=platoon_trace_id,
+            platoon_events=platoon_final_events,
+            fault_hop=fault_hop,
+            task_id=task_id,
+            work_package=str(payload["work_package"]),
+            reason=str(payload["reason"]),
+            detail=str(payload["detail"]),
+        )
         checks.append(
             Check(
                 "全链收口",
-                "八跳恢复全健康且重派 trace 仍可回溯，主/修复/重派 trace 边界隔离",
+                "八跳恢复全健康且重派 trace 仍可回溯，主/修复/重派 trace 边界隔离与事件契约一致",
                 healthy == len(HOPS)
                 and platoon_final_status == 200
                 and total_platoon_redispatches == 1
-                and trace_boundary["ok"],
+                and trace_boundary["ok"]
+                and trace_contract["ok"],
                 f"healthy={healthy}/{len(HOPS)}; platoon_http={platoon_final_status}; "
                 f"redispatch_trace_events={total_platoon_redispatches}; "
                 f"logboat_events={len(logboat_final)}; "
@@ -2439,7 +2810,13 @@ def _collect(
                 f"main_failed={trace_boundary['main_failed_events']}; "
                 f"repaired_hops={trace_boundary['repaired_hop_events']}; "
                 f"repaired_failed={trace_boundary['repaired_failed_events']}; "
-                f"trace_separation={'yes' if trace_boundary['trace_separation'] else 'no'}",
+                f"trace_separation={'yes' if trace_boundary['trace_separation'] else 'no'}; "
+                f"trace_contract={'ok' if trace_contract['ok'] else 'fail'}; "
+                f"main_events={trace_contract['main_events']}; "
+                f"repaired_events={trace_contract['repaired_events']}; "
+                f"schema_errors={trace_contract['schema_errors']}; "
+                f"sequence_errors={trace_contract['sequence_errors']}; "
+                f"event_count_errors={trace_contract['event_count_errors']}",
             )
         )
         if certwarden_binary:
@@ -2479,6 +2856,7 @@ def _collect(
                 "fault_health_status": health_status,
                 "redispatch_trace_id": platoon_trace_id,
                 "trace_boundary": trace_boundary,
+                "trace_contract": trace_contract,
             }
         )
     except Exception as exc:
@@ -2527,6 +2905,28 @@ def _trace_boundary_line(boundary: Any) -> str:
         f"repaired_audit_chain={boundary.get('repaired_audit_chain_events', 0)}；"
         f"redispatch_trace_events={boundary.get('redispatch_trace_events', 0)}；"
         f"trace_separation={'yes' if boundary.get('trace_separation') else 'no'}"
+    )
+
+
+def _trace_contract_line(contract: Any) -> str:
+    if not isinstance(contract, dict):
+        return "- 故障 trace 事件契约：not_run"
+    return (
+        "- 故障 trace 事件契约："
+        f"ok={'yes' if contract.get('ok') else 'no'}；"
+        f"main_events={contract.get('main_events', 0)}；"
+        f"repaired_events={contract.get('repaired_events', 0)}；"
+        f"main_hop_start={contract.get('main_hop_start_events', 0)}；"
+        f"main_hop_end={contract.get('main_hop_end_events', 0)}；"
+        f"main_hop_failed={contract.get('main_hop_failed_events', 0)}；"
+        f"main_audit_chain={contract.get('main_audit_chain_events', 0)}；"
+        f"main_fault_injected={contract.get('main_fault_injected_events', 0)}；"
+        f"main_fault_repaired={contract.get('main_fault_repaired_events', 0)}；"
+        f"repaired_audit_chain={contract.get('repaired_audit_chain_events', 0)}；"
+        f"platoon_redispatch={contract.get('platoon_redispatch_events', 0)}；"
+        f"schema_errors={contract.get('schema_errors', 0)}；"
+        f"sequence_errors={contract.get('sequence_errors', 0)}；"
+        f"event_count_errors={contract.get('event_count_errors', 0)}"
     )
 
 
@@ -2649,6 +3049,7 @@ def _render(
             f"agent_fleet_probe={extra.get('agent_fleet_probe', 'not_run')}",
             f"- 真实 tracekit 闭环探针：tracekit_probe={extra.get('tracekit_probe', 'not_run')}",
             _trace_boundary_line(extra.get("trace_boundary")),
+            _trace_contract_line(extra.get("trace_contract")),
             "",
             "## 检查明细",
             "",
@@ -2870,6 +3271,10 @@ def main(argv: list[str] | None = None) -> int:
         "trace_boundary": extra.get("trace_boundary", {}),
         "trace_boundary_ok": bool(
             isinstance(extra.get("trace_boundary"), dict) and extra["trace_boundary"].get("ok") is True
+        ),
+        "trace_contract": extra.get("trace_contract", {}),
+        "trace_contract_ok": bool(
+            isinstance(extra.get("trace_contract"), dict) and extra["trace_contract"].get("ok") is True
         ),
         "tun_cake_check": extra.get("tun_cake_check", "not_run"),
         "certwarden_probe": extra.get("certwarden_probe", "not_run"),

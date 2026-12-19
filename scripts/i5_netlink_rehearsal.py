@@ -1,13 +1,16 @@
 #!/usr/bin/env python3
-"""P88 I5 网络全家桶链路排练：隧道 → 策略/整形/转发 → 证书 → 审计 → 分享。
+"""P89 I5 网络全家桶链路排练：隧道 → 策略/整形/转发 → 证书 → 审计 → 分享。
 
 排练始终启动真实 ``platoon serve`` HTTP 服务并开启 tracekit；I5 的八个网络服务
 （quicktunnel、cake-control、tun-cake、fwdstack、certwarden、certmesh、logboat、
-gopaste）当前只有 platoon 与部分单点实现，尚未形成可运行的真实全链，因此统一用
-明确标注的进程内合同替身提供 I2 接口（/healthz、Prometheus 文本 /metrics、
-/version、/api/trace/tail）与链路动作，报告逐项保留 ``contract_double`` 标记。
-可选传入真实 ``tun-cake`` 二进制运行 ``netlink check``，验证生成的 chain registry、
-八跳 Prometheus 指标与共享 trace 文件契约；检查器真实运行不代表八个网络服务真实。
+gopaste）尚未形成可运行的真实全链，因此统一用明确标注的进程内合同替身提供 I2
+接口（/healthz、Prometheus 文本 /metrics、/version、/api/trace/tail）与链路动作，
+报告逐项保留 ``contract_double`` 标记。可选传入真实 ``tun-cake`` 二进制运行
+``netlink check``，验证生成的 chain registry、八跳 Prometheus 指标与共享 trace
+文件契约；可选传入真实 ``certwarden``（warden-server）与 ``cake-control`` 二进制
+运行独立边界探针，用隔离临时配置验证健康、就绪、认证与 Prometheus 指标的表面契约
+并记录与 I2 统一契约的差异。真实检查器与探针均不替代八个链路跳，也不代表八个网络
+服务真实。
 
 演练链路：
 
@@ -21,14 +24,19 @@ gopaste）当前只有 platoon 与部分单点实现，尚未形成可运行的�
    logboat 替身同时记录 ``netlink.redispatch``；
 7. platoon 重派任务执行并交付 ``i5-netlink-repair``；
 8. 清除故障后重放整条链路成功，且 platoon 仅收到一次重派任务；
-9. 八跳恢复全健康，重派事件与 trace 仍可回溯。
+9. 八跳恢复全健康，重派事件与 trace 仍可回溯；
+10. 传入 ``--certwarden`` / ``--cake-control`` 时追加对应真实服务边界探针检查，
+    校验健康、就绪、认证、指标表面契约并记录接口差异，八跳仍保持合同替身。
 
 用法::
 
     python scripts/i5_netlink_rehearsal.py --contract-doubles
     python scripts/i5_netlink_rehearsal.py --contract-doubles --json
     python scripts/i5_netlink_rehearsal.py --contract-doubles \\
-        --tun-cake /tmp/opencode/p88-bin/tun-cake --require-real
+        --tun-cake /tmp/opencode/p89-bin/tun-cake --require-real
+    python scripts/i5_netlink_rehearsal.py --contract-doubles \\
+        --certwarden /tmp/opencode/p89-bin/warden-server \\
+        --cake-control /tmp/opencode/p89-bin/cake-control
     python scripts/i5_netlink_rehearsal.py --fault-hop gopaste --report /tmp/i5.md
 """
 
@@ -57,7 +65,7 @@ from urllib.parse import urlsplit
 from urllib.request import Request, urlopen
 
 ROOT = Path(__file__).resolve().parents[1]
-DEFAULT_REPORT = ROOT / "docs" / "acceptance" / "p88-i5-tun-cake-check-report.md"
+DEFAULT_REPORT = ROOT / "docs" / "acceptance" / "p89-i5-service-probes-report.md"
 CHAIN_ID = "i5-netlink"
 TERMINAL_STATES = {"succeeded", "failed", "cancelled"}
 
@@ -124,13 +132,16 @@ def _http_request(
     *,
     method: str = "GET",
     payload: dict[str, Any] | None = None,
+    headers: dict[str, str] | None = None,
     timeout: float = 3.0,
 ) -> tuple[int, str]:
     data = json.dumps(payload).encode("utf-8") if payload is not None else None
-    headers = {"Accept": "application/json, text/plain;q=0.9, */*;q=0.5"}
+    request_headers = {"Accept": "application/json, text/plain;q=0.9, */*;q=0.5"}
+    if headers:
+        request_headers.update(headers)
     if data is not None:
-        headers["Content-Type"] = "application/json"
-    request = Request(url, data=data, method=method, headers=headers)
+        request_headers["Content-Type"] = "application/json"
+    request = Request(url, data=data, method=method, headers=request_headers)
     try:
         with urlopen(request, timeout=timeout) as response:
             return int(response.status), response.read().decode("utf-8", "replace")
@@ -627,6 +638,248 @@ def _run_tun_cake_check(
     return ok and all_hops, detail, payload
 
 
+def _resolve_service_binary(explicit: str | None, *, name: str) -> str | None:
+    if not explicit:
+        return None
+    path = Path(explicit)
+    if not path.is_file():
+        raise ValueError(f"{name} 可执行文件不存在：{explicit}")
+    return str(path.resolve())
+
+
+def _probe_log_tail(path: Path, *, lines: int = 4) -> str:
+    try:
+        content = path.read_text(encoding="utf-8", errors="replace").strip().splitlines()
+    except OSError:
+        return "-"
+    return " / ".join(line.strip() for line in content[-lines:]) or "-"
+
+
+def _run_certwarden_probe(binary: str, *, tmp: Path) -> Check:
+    section = "真实服务探针"
+    title = "真实 certwarden warden-server 边界探针校验 liveness/readyz/Prometheus 指标并记录契约差异"
+    probe_dir = tmp / "certwarden-probe"
+    data_dir = probe_dir / "data"
+    backup_dir = probe_dir / "backups"
+    data_dir.mkdir(parents=True, exist_ok=True)
+    backup_dir.mkdir(parents=True, exist_ok=True)
+    port = _free_port()
+    config_path = probe_dir / "server.yaml"
+    log_path = probe_dir / "server.log"
+    config_path.write_text(
+        "\n".join(
+            [
+                f'listen: "127.0.0.1:{port}"',
+                f'public_url: "http://127.0.0.1:{port}"',
+                f"data_dir: {json.dumps(str(data_dir))}",
+                f"backup_dir: {json.dumps(str(backup_dir))}",
+                f"admin_socket: {json.dumps(str(probe_dir / 'admin.sock'))}",
+                'tls:\n  min_version: "1.3"',
+                (
+                    "distribution:\n"
+                    '  token_ttl: "15m"\n'
+                    '  refresh_ttl: "720h"\n'
+                    '  enroll_ttl: "24h"\n'
+                    "  encrypt_bundles: true\n"
+                    '  request_signature_skew: "120s"'
+                ),
+                'alerts:\n  webhook_url: ""',
+            ]
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    env = os.environ.copy()
+    for key in (
+        "CERTWARDEN_TRACE_DIR",
+        "CERTWARDEN_TRACE_PATH",
+        "CERTWARDEN_TRACE_LEVEL",
+    ):
+        env.pop(key, None)
+    env["CERTWARDEN_TRACE"] = "off"
+    base = f"http://127.0.0.1:{port}"
+    proc: subprocess.Popen[str] | None = None
+    try:
+        with log_path.open("w", encoding="utf-8") as log:
+            proc = subprocess.Popen(
+                [binary, "serve", "--config", str(config_path)],
+                cwd=probe_dir,
+                env=env,
+                text=True,
+                stdout=log,
+                stderr=log,
+            )
+            _wait_until(
+                lambda: _http_request(f"{base}/healthz", timeout=1.0)[0] == 200,
+                timeout=20.0,
+                interval=0.05,
+                description="certwarden serve 启动健康检查",
+            )
+        health_status, health_body = _http_request(f"{base}/healthz", timeout=2.0)
+        ready_status, ready_body = _http_request(f"{base}/readyz", timeout=2.0)
+        ready_payload = _json(ready_body)
+        ready_checks: dict[str, str] = {}
+        if isinstance(ready_payload, dict) and isinstance(ready_payload.get("checks"), list):
+            for item in ready_payload["checks"]:
+                if isinstance(item, dict) and item.get("name") is not None:
+                    ready_checks[str(item["name"])] = str(item.get("status", ""))
+        ready_required = ("database", "master_key", "token_signing_key")
+        ready_ok = all(ready_checks.get(name) == "ok" for name in ready_required)
+        ready_count = sum(1 for name in ready_required if ready_checks.get(name) == "ok")
+        metrics_status, metrics_body = _http_request(f"{base}/metrics", timeout=2.0)
+        metrics_prom = (
+            metrics_status == 200
+            and "# TYPE " in metrics_body
+            and "certwarden_http_requests_total" in metrics_body
+        )
+        version_status, _ = _http_request(f"{base}/version", timeout=2.0)
+        trace_status, _ = _http_request(f"{base}/api/trace/tail", timeout=2.0)
+        gaps: list[str] = []
+        if health_status == 200 and health_body.strip() == "ok":
+            gaps.append("healthz-text")
+        if version_status == 404:
+            gaps.append("no-version")
+        if trace_status == 404:
+            gaps.append("no-trace-tail")
+        ok = (
+            health_status == 200
+            and health_body.strip() == "ok"
+            and ready_status == 200
+            and isinstance(ready_payload, dict)
+            and ready_payload.get("status") == "ready"
+            and ready_ok
+            and metrics_prom
+            and version_status == 404
+            and trace_status == 404
+        )
+        detail = (
+            f"healthz={health_status}({health_body.strip() or '-'}); "
+            f"readyz={ready_status}(status={'ready' if ready_status == 200 else '-'},"
+            f"checks={ready_count}/{len(ready_required)}); "
+            f"metrics={metrics_status}(prom={'yes' if metrics_prom else 'no'}); "
+            f"version={version_status}; trace_tail={trace_status}; "
+            f"contract_gap={'/'.join(gaps) or '-'}"
+        )
+        return Check(section, title, ok, detail)
+    except Exception as exc:
+        detail = f"{type(exc).__name__}: {exc}; log={_probe_log_tail(log_path)}"
+        return Check(section, title, False, detail)
+    finally:
+        _terminate(proc)
+
+
+def _run_cake_control_probe(binary: str, *, tmp: Path) -> Check:
+    section = "真实服务探针"
+    title = "真实 cake-control 边界探针校验 Bearer 认证、/v1 路由与未激活 readyz 503 契约"
+    probe_dir = tmp / "cake-control-probe"
+    probe_dir.mkdir(parents=True, exist_ok=True)
+    port = _free_port()
+    token = "p89-probe-token"
+    config_path = probe_dir / "config.yaml"
+    log_path = probe_dir / "cake-control.log"
+    config_path.write_text(
+        "\n".join(
+            [
+                f"db_path: {json.dumps(str(probe_dir / 'state.db'))}",
+                f"socket: {json.dumps(str(probe_dir / 'control.sock'))}",
+                f'listen: "127.0.0.1:{port}"',
+                f'auth_token: "{token}"',
+                "require_dataplane: false",
+                'log_level: "info"',
+            ]
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    env = os.environ.copy()
+    base = f"http://127.0.0.1:{port}"
+    auth = {"Authorization": f"Bearer {token}"}
+    proc: subprocess.Popen[str] | None = None
+    try:
+        with log_path.open("w", encoding="utf-8") as log:
+            proc = subprocess.Popen(
+                [binary, "-config", str(config_path)],
+                cwd=probe_dir,
+                env=env,
+                text=True,
+                stdout=log,
+                stderr=log,
+            )
+            _wait_until(
+                lambda: _http_request(f"{base}/v1/healthz", headers=auth, timeout=1.0)[0] == 200,
+                timeout=20.0,
+                interval=0.05,
+                description="cake-control 启动健康检查",
+            )
+        no_auth_status, no_auth_body = _http_request(f"{base}/v1/healthz", timeout=2.0)
+        no_auth_payload = _json(no_auth_body)
+        auth_status, auth_body = _http_request(f"{base}/v1/healthz", headers=auth, timeout=2.0)
+        auth_payload = _json(auth_body)
+        version_status, version_body = _http_request(f"{base}/v1/version", headers=auth, timeout=2.0)
+        version_payload = _json(version_body)
+        ready_status, ready_body = _http_request(f"{base}/v1/readyz", headers=auth, timeout=2.0)
+        ready_payload = _json(ready_body)
+        metrics_status, metrics_body = _http_request(f"{base}/metrics", headers=auth, timeout=2.0)
+        metrics_prom = (
+            metrics_status == 200 and "# TYPE " in metrics_body and "cake_control_build_info" in metrics_body
+        )
+        metrics_no_auth_status, _ = _http_request(f"{base}/metrics", timeout=2.0)
+        top_health_status, _ = _http_request(f"{base}/healthz", headers=auth, timeout=2.0)
+        top_version_status, _ = _http_request(f"{base}/version", headers=auth, timeout=2.0)
+        trace_status, _ = _http_request(f"{base}/api/trace/tail", headers=auth, timeout=2.0)
+        api_version = (
+            str(version_payload.get("apiVersion") or "") if isinstance(version_payload, dict) else ""
+        )
+        ready_code = str(ready_payload.get("code") or "") if isinstance(ready_payload, dict) else ""
+        ready_detail = str(ready_payload.get("detail") or "") if isinstance(ready_payload, dict) else ""
+        no_auth_code = str(no_auth_payload.get("code") or "") if isinstance(no_auth_payload, dict) else ""
+        gaps: list[str] = []
+        if top_health_status == 404:
+            gaps.append("v1-prefix")
+        if no_auth_status == 401:
+            gaps.append("bearer-auth")
+        if ready_status == 503:
+            gaps.append("readyz-503-before-policy")
+        if trace_status == 404:
+            gaps.append("no-trace-tail")
+        ok = (
+            no_auth_status == 401
+            and isinstance(no_auth_payload, dict)
+            and no_auth_payload.get("status") == 401
+            and no_auth_code == "server.unauthorized"
+            and auth_status == 200
+            and isinstance(auth_payload, dict)
+            and auth_payload.get("status") == "ok"
+            and version_status == 200
+            and api_version == "cake-control/v1"
+            and isinstance(version_payload, dict)
+            and bool(version_payload.get("version"))
+            and ready_status == 503
+            and ready_code == "server.not_ready"
+            and "state=pending" in ready_detail
+            and metrics_prom
+            and metrics_no_auth_status == 401
+            and top_health_status == 404
+            and top_version_status == 404
+            and trace_status == 404
+        )
+        detail = (
+            f"noauth_healthz={no_auth_status}(code={no_auth_code or '-'}); "
+            f"auth_healthz={auth_status}; version={version_status}(api={api_version or '-'}); "
+            f"readyz={ready_status}(code={ready_code or '-'}); "
+            f"metrics={metrics_status}(prom={'yes' if metrics_prom else 'no'}); "
+            f"metrics_noauth={metrics_no_auth_status}; "
+            f"top_healthz={top_health_status}; top_version={top_version_status}; "
+            f"trace_tail={trace_status}; contract_gap={'/'.join(gaps) or '-'}"
+        )
+        return Check(section, title, ok, detail)
+    except Exception as exc:
+        detail = f"{type(exc).__name__}: {exc}; log={_probe_log_tail(log_path)}"
+        return Check(section, title, False, detail)
+    finally:
+        _terminate(proc)
+
+
 def _git(*args: str) -> str:
     try:
         result = subprocess.run(
@@ -646,6 +899,8 @@ def _collect(
     *,
     fault_hop: str,
     tun_cake_binary: str | None,
+    certwarden_binary: str | None,
+    cake_control_binary: str | None,
 ) -> tuple[list[Check], dict[str, dict[str, str]], dict[str, Any]]:
     checks: list[Check] = []
     trace_id = f"0x{time.time_ns():016x}"
@@ -682,12 +937,24 @@ def _collect(
             "mode": "real_binary",
             "detail": f"{tun_cake_binary} netlink check -json",
         }
+    if certwarden_binary:
+        components["certwarden-probe"] = {
+            "mode": "real_binary",
+            "detail": f"{certwarden_binary} serve --config <isolated-temp>/server.yaml",
+        }
+    if cake_control_binary:
+        components["cake-control-probe"] = {
+            "mode": "real_binary",
+            "detail": f"{cake_control_binary} -config <isolated-temp>/config.yaml",
+        }
 
     extra: dict[str, Any] = {
         "chain_id": CHAIN_ID,
         "fault_hop": fault_hop,
         "trace_id": trace_id,
         "tun_cake_check": "real_binary" if tun_cake_binary else "not_run",
+        "certwarden_probe": "real_binary" if certwarden_binary else "not_run",
+        "cake_control_probe": "real_binary" if cake_control_binary else "not_run",
     }
 
     platoon = PlatoonServer(
@@ -984,6 +1251,10 @@ def _collect(
                 f"logboat_events={len(logboat_final)}",
             )
         )
+        if certwarden_binary:
+            checks.append(_run_certwarden_probe(certwarden_binary, tmp=tmp))
+        if cake_control_binary:
+            checks.append(_run_cake_control_probe(cake_control_binary, tmp=tmp))
         extra.update(
             {
                 "task_id": task_id,
@@ -1039,6 +1310,8 @@ def _render(
     now = datetime.now(UTC).astimezone().strftime("%Y-%m-%d %H:%M:%S %Z")
     modes = "；".join(f"{name}={item['mode']}" for name, item in components.items())
     has_checker = "tun-cake-netlink-check" in components
+    has_certwarden_probe = "certwarden-probe" in components
+    has_cake_probe = "cake-control-probe" in components
     real_components = "`platoon serve`（真实子进程 HTTP + tracekit）"
     if has_checker:
         real_components += (
@@ -1046,8 +1319,21 @@ def _render(
             "（仅验证八跳健康、Prometheus 指标与共享 trace 文件契约，"
             "tun-cake 跳本身仍为合同替身）"
         )
+    if has_certwarden_probe:
+        real_components += (
+            "，以及真实 `certwarden`（`warden-server`）边界探针"
+            "（仅以隔离临时配置校验 `/healthz`、`/readyz` 与 Prometheus `/metrics` 表面契约，"
+            "并记录 `/version`、`/api/trace/tail` 缺失差异，certwarden 跳本身仍为合同替身）"
+        )
+    if has_cake_probe:
+        real_components += (
+            "，以及真实 `cake-control` 边界探针"
+            "（仅以隔离临时配置校验 Bearer 认证、`/v1/healthz`、`/v1/version`、"
+            "未激活策略时 `/v1/readyz` 返回 503 与 Prometheus `/metrics` 表面契约，"
+            "并记录 `/v1` 前缀与顶层缺失差异，cake-control 跳本身仍为合同替身）"
+        )
     lines = [
-        "# P88 · I5 网络全家桶链路排练报告",
+        "# P89 · I5 网络全家桶链路排练报告",
         "",
         f"> 生成时间：{now}",
         f"> 分支 / 提交：`{branch}` / `{commit}`",
@@ -1076,6 +1362,8 @@ def _render(
             f"- 注入故障跳：`{extra.get('fault_hop', '-')}`",
             f"- 重派任务：`{extra.get('task_id', '-') or '-'}`",
             f"- tun-cake netlink 检查：`{extra.get('tun_cake_check', 'not_run')}`",
+            f"- 真实服务探针：certwarden_probe={extra.get('certwarden_probe', 'not_run')}；"
+            f"cake_control_probe={extra.get('cake_control_probe', 'not_run')}",
             "",
             "## 检查明细",
             "",
@@ -1095,13 +1383,29 @@ def _render(
             "## 边界与未宣称项",
             "",
             f"- 本次真实组件：{real_components}；quicktunnel、cake-control、tun-cake、"
-            "fwdstack、certwarden、certmesh、logboat、gopaste 八个 I5 网络服务仍全部为明确"
-            "标注的进程内合同替身，不是真实服务进程。",
+            "fwdstack、certwarden、certmesh、logboat、gopaste 八个 I5 链路跳仍全部为明确"
+            "标注的进程内合同替身，不是八跳链路使用的真实服务进程；即使运行 certwarden / "
+            "cake-control 边界探针，也不会把真实探针进程接入八跳链路。",
             "- 合同替身实现了 I2 的 `/healthz`、Prometheus 文本 `/metrics`、`/version`、"
             "`/api/trace/tail` 与链路动作，并写入 `netlink.hop.start` / `netlink.hop.end` / "
             "`audit.chain` / `audit.fault` / `netlink.redispatch` 事件；这些结果只证明 platoon "
             "侧重派、tracekit 链路与 tun-cake `netlink check` 解析契约，不证明各真实网络服务"
             "的转发、证书签发、审计或分享能力。",
+            "- 真实 `certwarden` 探针（`warden-server serve`）只验证隔离临时配置、数据目录与"
+            "备份目录下单进程的 HTTP 表面契约：`/healthz` 返回纯文本 `ok`、`/readyz` 返回 "
+            "200 `ready`（database/master_key/token_signing_key 均 ok）、`/metrics` 为含 "
+            "`certwarden_http_requests_total` 的 Prometheus 文本，但 `/version` 与 "
+            "`/api/trace/tail` 为 404，与 I2 统一 JSON `/healthz` / `/version` / trace 尾部契约"
+            "存在差异。探针不执行证书签发、分发或真实 tracekit 事件串联。",
+            "- 真实 `cake-control` 探针（`cake-control -config`，`require_dataplane: false`）只"
+            "验证隔离临时 SQLite/Unix socket 下单进程的 HTTP 表面契约：所有路由要求 Bearer "
+            "认证（无认证 `/v1/healthz` 与 `/metrics` 返回 401 `server.unauthorized`），"
+            '`/v1/healthz` 为 `{"status":"ok"}`、`/v1/version` 的 `apiVersion` 为 '
+            "`cake-control/v1`、`/metrics` 为含 `cake_control_build_info` 的 Prometheus 文本，"
+            "但未激活策略时 `/v1/readyz` 返回 503 `server.not_ready`（detail "
+            "`state=pending applied=0`），顶层 `/healthz`、`/version`、`/api/trace/tail` 为 "
+            "404，与 I2 统一契约存在差异。探针不创建/激活策略、不运行数据面，也不证明真实"
+            "整形或转发能力。",
             "- quicktunnel、certmesh、logboat、gopaste 当前仍是设计阶段，fwdstack 转发 daemon "
             "与 cake-control 上游接线仍未完成；本轮不宣称 I5 网络全家桶已在真实集群或真实"
             "八项目上完成，也不宣称 15 个项目全量真实联调完成。",
@@ -1115,7 +1419,7 @@ def _render(
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="P88 I5 网络全家桶链路排练")
+    parser = argparse.ArgumentParser(description="P89 I5 网络全家桶链路排练")
     parser.add_argument("--report", type=Path, default=DEFAULT_REPORT, help="Markdown 报告路径")
     parser.add_argument(
         "--fault-hop",
@@ -1131,6 +1435,16 @@ def main(argv: list[str] | None = None) -> int:
         "--tun-cake",
         metavar="PATH",
         help="真实 tun-cake 可执行文件，用于运行 netlink check 校验注册表与共享 trace",
+    )
+    parser.add_argument(
+        "--certwarden",
+        metavar="PATH",
+        help="真实 certwarden warden-server 可执行文件，用于独立边界探针（不替代合同替身跳）",
+    )
+    parser.add_argument(
+        "--cake-control",
+        metavar="PATH",
+        help="真实 cake-control 可执行文件，用于独立边界探针（不替代合同替身跳）",
     )
     parser.add_argument(
         "--require-real",
@@ -1149,6 +1463,8 @@ def main(argv: list[str] | None = None) -> int:
 
     try:
         tun_cake_binary = _resolve_tun_cake(args.tun_cake, contract_doubles=args.contract_doubles)
+        certwarden_binary = _resolve_service_binary(args.certwarden, name="certwarden")
+        cake_control_binary = _resolve_service_binary(args.cake_control, name="cake-control")
     except ValueError as exc:
         print(f"错误：{exc}", file=sys.stderr)
         return 1
@@ -1160,11 +1476,13 @@ def main(argv: list[str] | None = None) -> int:
         return 1
 
     started = time.monotonic()
-    with tempfile.TemporaryDirectory(prefix="platoon-p88-i5-") as tmp_name:
+    with tempfile.TemporaryDirectory(prefix="platoon-p89-i5-") as tmp_name:
         checks, components, extra = _collect(
             Path(tmp_name),
             fault_hop=args.fault_hop,
             tun_cake_binary=tun_cake_binary,
+            certwarden_binary=certwarden_binary,
+            cake_control_binary=cake_control_binary,
         )
         report_text = _render(
             checks,
@@ -1192,6 +1510,8 @@ def main(argv: list[str] | None = None) -> int:
         "fault_hop": extra.get("fault_hop", args.fault_hop),
         "task_id": extra.get("task_id", ""),
         "tun_cake_check": extra.get("tun_cake_check", "not_run"),
+        "certwarden_probe": extra.get("certwarden_probe", "not_run"),
+        "cake_control_probe": extra.get("cake_control_probe", "not_run"),
     }
     if args.json:
         print(json.dumps(summary, ensure_ascii=False))

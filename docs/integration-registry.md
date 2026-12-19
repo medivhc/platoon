@@ -99,7 +99,15 @@ python scripts/i5_netlink_rehearsal.py --contract-doubles --fault-hop gopaste --
 # P88：同一排练调用真实 tun-cake 二进制执行 netlink check（校验注册表/指标/trace）
 python scripts/i5_netlink_rehearsal.py --contract-doubles \
   --tun-cake /path/to/tun-cake --require-real
+
+# P89：同一排练追加真实 certwarden / cake-control 独立边界探针（八跳仍为合同替身）
+python scripts/i5_netlink_rehearsal.py --contract-doubles \
+  --certwarden /path/to/warden-server --cake-control /path/to/cake-control
 ```
+
+P89 的 certwarden / cake-control 探针使用隔离临时配置，只核对健康、就绪、认证、版本与
+Prometheus 指标表面契约并记录接口差异；真实探针进程不替代八跳合同替身，报告与 JSON 摘要
+会分别标记 `certwarden-probe` / `cake-control-probe` 为 `real_binary`。
 
 注册表只负责发现地址与路径，不包含令牌；需要鉴权的服务在演示/部署侧通过环境变量或
 反向代理注入凭据。I2 验收记录见

@@ -107,6 +107,29 @@
 - 验收记录见 [`docs/acceptance/p88-i5-tun-cake-check.md`](acceptance/p88-i5-tun-cake-check.md)
   与 [`docs/acceptance/p88-i5-tun-cake-check-report.md`](acceptance/p88-i5-tun-cake-check-report.md)。
 
+### I5 真实服务边界探针状态（`p89-next`）
+
+- P88 之后八个 I5 链路跳仍全部为 `contract_double`；`certwarden` 与 `cake-control` 已可
+  以独立临时配置启动真实进程，但与 I2 统一接口存在契约差异。P89 为
+  [`scripts/i5_netlink_rehearsal.py`](../scripts/i5_netlink_rehearsal.py) 新增可选
+  `--certwarden PATH` 与 `--cake-control PATH`：分别在隔离临时目录启动
+  `warden-server serve` 与 `cake-control -config`，探测真实健康、就绪、认证、版本与
+  Prometheus 指标表面契约，并在报告与 JSON 摘要中登记独立探针组件
+  （`certwarden-probe` / `cake-control-probe`，模式 `real_binary`）。
+- 探针记录的真实契约差异：certwarden `/healthz` 返回纯文本 `ok`、`/readyz` 返回 200
+  ready（database / master_key / token_signing_key 均 ok）、`/metrics` 含
+  `certwarden_http_requests_total`，但 `/version` 与 `/api/trace/tail` 为 404；
+  cake-control 所有路由要求 Bearer 认证（无认证 `/v1/healthz` 与 `/metrics` 返回 401），
+  `/v1/healthz` 为 `{"status":"ok"}`、`/v1/version` 的 `apiVersion` 为
+  `cake-control/v1`、`/metrics` 含 `cake_control_build_info`，但未激活策略时
+  `/v1/readyz` 返回 `503 server.not_ready`（detail `state=pending applied=0`），顶层
+  `/healthz`、`/version`、`/api/trace/tail` 为 404。
+- 八个 I5 链路跳仍全部标注 `contract_double`，真实探针不接入八跳链路，也不执行证书签发、
+  策略激活、TUN 数据面或真实 tracekit 串联；不宣称 I5 网络全家桶已在真实八项目/真实集群
+  完成，也不宣称 15 个项目全量真实联调完成。
+- 验收记录见 [`docs/acceptance/p89-i5-service-probes.md`](acceptance/p89-i5-service-probes.md)
+  与 [`docs/acceptance/p89-i5-service-probes-report.md`](acceptance/p89-i5-service-probes-report.md)。
+
 ## 组合接口要求（进各仓 issue 验收）
 1. /healthz 返回 {ok,status,uptime,version}
 2. /metrics 至少含 requests_total、errors_total、latency_ms_p99

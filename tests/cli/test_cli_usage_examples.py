@@ -157,7 +157,7 @@ def test_serve_example_executes(tmp_path: Path) -> None:
                 break
             except OSError as exc:
                 last_error = exc
-                time.sleep(0.1)
+                time.sleep(0.02)
 
         if health is None:
             detail = ""

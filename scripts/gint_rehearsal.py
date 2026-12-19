@@ -334,7 +334,7 @@ class TargetController:
         _wait_until(
             lambda: _http_request(f"{self.base_url}/healthz", timeout=1.0)[0] == 200,
             timeout=10.0,
-            interval=0.05,
+            interval=0.01,
             description="真实 floweye 启动健康检查",
         )
 
@@ -348,7 +348,7 @@ class TargetController:
         _wait_until(
             lambda: _http_request(f"{self.base_url}/healthz", timeout=1.0)[0] != 200,
             timeout=5.0,
-            interval=0.05,
+            interval=0.01,
             description="真实 floweye 故障注入（进程停止）",
         )
 
@@ -949,7 +949,7 @@ class PlatoonServer:
         _wait_until(
             lambda: _http_request(f"{self.base_url}/healthz", timeout=1.0)[0] == 200,
             timeout=15.0,
-            interval=0.05,
+            interval=0.01,
             description="platoon serve 启动健康检查",
         )
 
@@ -1111,7 +1111,7 @@ def _collect(
         _wait_until(
             lambda: _http_request(f"{nexus_url}/healthz", timeout=1.0)[0] == 200,
             timeout=10.0,
-            interval=0.05,
+            interval=0.01,
             description="nexus-ui 健康检查",
         )
         watchtower.start()
@@ -1122,7 +1122,7 @@ def _collect(
                 and item.get("unhealthy") is False
             ),
             timeout=10.0,
-            interval=0.05,
+            interval=0.01,
             description="watchtower 首轮健康探测",
         )
         checks.append(
@@ -1141,7 +1141,7 @@ def _collect(
         _wait_until(
             lambda: _http_request(f"{target.base_url}/healthz", timeout=1.0)[0] != 200,
             timeout=5.0,
-            interval=0.05,
+            interval=0.01,
             description="目标服务进入故障态",
         )
 
@@ -1157,7 +1157,7 @@ def _collect(
         detected = _wait_until(
             _detected,
             timeout=15.0,
-            interval=0.05,
+            interval=0.01,
             description="watchtower 探测发现并成功重派",
         )
         events = _read_events(events_path)
@@ -1279,7 +1279,7 @@ def _collect(
         snapshot = _wait_until(
             _terminal_task,
             timeout=10.0,
-            interval=0.05,
+            interval=0.01,
             description="重派任务进入终态",
         )
         result = snapshot.get("result") if isinstance(snapshot.get("result"), dict) else {}
@@ -1319,7 +1319,7 @@ def _collect(
         _wait_until(
             lambda: _http_request(f"{target.base_url}/healthz", timeout=1.0)[0] == 200,
             timeout=10.0,
-            interval=0.05,
+            interval=0.01,
             description="目标服务恢复健康",
         )
         _, before_repair_state = _service_state(state_path, TARGET_SERVICE)
@@ -1342,7 +1342,7 @@ def _collect(
         recovered = _wait_until(
             _recovered,
             timeout=10.0,
-            interval=0.05,
+            interval=0.01,
             description="watchtower 修复后连续健康探测并清零重派状态",
         )
         after_events = _read_events(events_path)

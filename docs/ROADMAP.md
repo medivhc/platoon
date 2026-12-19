@@ -23,6 +23,8 @@ P92 补齐真实 tracekit CLI 闭环探针并分离修复重放 trace id，
 P93 补齐八个 I5 链路跳逐一独立注入故障的故障注入矩阵，
 P94 补齐 I5 故障 trace 边界与主/修复重放/重派三类 trace 隔离校验；
 全量测试 `846 passed, 6 skipped`，MVP 功能点覆盖 `51/51`。
+P93 补齐八个 I5 链路跳逐一独立注入故障的故障注入矩阵，P94 完成第九轮长稳回归并并行化八跳故障矩阵隔离排练；
+全量测试 `843 passed, 6 skipped`，MVP 功能点覆盖 `51/51`。
 
 ## P46 · GA 打磨（`p46-ga-polish`）
 
@@ -1234,3 +1236,32 @@ P94 在同一排练与矩阵上补齐上述 trace 边界核验，并让真实 tr
   [`docs/acceptance/p94-i5-trace-boundary-report.md`](acceptance/p94-i5-trace-boundary-report.md)。
 - 全量测试 `846 passed, 6 skipped`（852 条收集）；验收记录：
   [`docs/acceptance/p94-i5-trace-boundary.md`](acceptance/p94-i5-trace-boundary.md)。
+
+## P94 · 第九轮长稳回归与慢用例持续优化（`p94-par-soak`）
+
+**主题**：在 P93-next 合入后的 `843 passed, 6 skipped` 基线上核对全量 pytest 基线，
+把长稳/回放与重派循环扩到第九轮并记录单用例耗时与内存峰值，将 I5 八跳故障注入矩阵的
+隔离子排练并行执行以缩短全量墙钟耗时；保留全部验收断言与边界，不改产品行为。
+
+### 目标清单
+
+- [x] 基于 `origin/main@b32ab14` 新建 `p94-par-soak`，不修改或推送 `main`。
+- [x] 核对全量基线（849 条收集，`843 passed, 6 skipped`），同步跨平台看板计数漂移。
+- [x] 将长稳/回放闭环由 104 轮扩展到 112 轮（224 个任务），保留断线截断恢复回放。
+- [x] 将 `POST /api/redispatch` 与 G-INT 排练链路长稳循环由 88 轮扩展到 96 轮。
+- [x] 将八跳故障矩阵的独立临时环境子排练并行化（最多 4 并发），保持报告/摘要顺序与内容确定性。
+- [x] 用 `/usr/bin/time -v` 记录第九轮单用例墙钟耗时与最大常驻内存峰值。
+- [x] 新增验收记录并同步 README 验收索引、ROADMAP/PLATFORMS/跨平台当前计数。
+
+### 非目标
+
+- 不改变任务状态机、调度、HTTP 路由语义、错误码、录制格式、依赖或版本号。
+- 不跳过真实安装旅程的安装步骤；不把绝对耗时作为 CI 硬门槛；不创建 tag。
+
+### 执行结果（2026-12-20）
+
+- 全量基线 `843 passed, 6 skipped`（849 条收集），文档当前计数与验收索引同步。
+- 长稳 112 轮单用例 0.25s / 49,600 KiB；重派 96 轮单用例 0.35s / 49,592 KiB；
+  G-INT 96 轮 0.22s / 38,684 KiB；两 HTTP 用例同进程 0.39s / 39,056 KiB。
+- 八跳故障矩阵并行化后主用例 3.42s（基线 13.93s），3 条矩阵用例全部通过。
+- 验收记录：[`docs/acceptance/p94-par-soak.md`](acceptance/p94-par-soak.md)。

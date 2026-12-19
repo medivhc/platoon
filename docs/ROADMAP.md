@@ -14,7 +14,8 @@ P71 新增并发/异常注入边界测试并完成一轮小规模压测，
 P83 补齐 macOS CI 矩阵与跨平台 PowerShell 语法守护，
 P84 补齐 I3/I4 重派入口 `POST /api/redispatch`，
 P85 补齐缺 `python3-venv` 时的安装 fail-fast 与发行版安装指引，
-P86 补齐 G-INT 故障注入闭环排练脚本与真实 platoon / floweye / watchtower-go / nexus-ui 证据；
+P86 补齐 G-INT 故障注入闭环排练脚本与真实 platoon / floweye / watchtower-go / nexus-ui 证据，
+P87 扩展长稳/回放与重派循环并完成全量耗时 Top-20 与最慢模块归因；
 全量测试 `826 passed, 6 skipped`，MVP 功能点覆盖 `51/51`。
 
 ## P46 · GA 打磨（`p46-ga-polish`）
@@ -899,5 +900,34 @@ nexus-ui（I3）驾驶舱与 watchtower-go（I4）巡检器的重派调用链真
   [`docs/acceptance/p86-gint-rehearsal.md`](acceptance/p86-gint-rehearsal.md)。
 - 合同替身模式：`--contract-doubles` 下 `9/9` 通过，pytest 验收用例覆盖报告组件模式与边界；
   `--require-real` 缺少二进制时稳定返回 `1` 且不落报告。
-- 全量测试 `826 passed, 6 skipped`（830 条收集）；验收记录：
+- 全量测试 `826 passed, 6 skipped`（832 条收集）；验收记录：
   [`docs/acceptance/p86-gint.md`](acceptance/p86-gint.md)。
+
+## P87 第二轮 · 全量耗时 Top-20 归因与长稳再扩一轮（`p87-par-bench`）
+
+**主题**：在 P87 第一轮合并后的 `826 passed, 6 skipped` 基线上补一份全量耗时 Top-20
+分布与最慢模块归因，再把长稳/回放与重派循环各扩一轮并记录单用例时长与内存峰值；
+只动测试循环轮次与文档，不改产品行为。
+
+### 目标清单
+
+- [x] 基于 `origin/main@8963435` 新建 `p87-par-bench`，不修改或推送 `main`。
+- [x] 运行全量 pytest 基线，产出 Top-20 用例耗时、模块聚合归因与最慢链路结论。
+- [x] 将长稳/回放闭环由 52 轮扩展到 56 轮（112 个任务），保留断线截断恢复回放。
+- [x] 将 `POST /api/redispatch` 与 G-INT 排练链路长稳循环由 36 轮扩展到 40 轮。
+- [x] 用 `/usr/bin/time -v` 记录单用例墙钟耗时与最大常驻内存峰值。
+- [x] 新增验收记录并同步 README 验收索引、ROADMAP 基线与 P86 收集计数。
+
+### 非目标
+
+- 不改变任务状态机、调度、HTTP 路由语义、错误码、录制格式、依赖或版本号。
+- 不新增测试用例，不把绝对耗时作为 CI 硬门槛；不创建 tag。
+
+### 执行结果（2026-12-19）
+
+- 全量基线 `826 passed, 6 skipped in 217.94s (0:03:37)`；Top-3 安装/首次旅程用例
+  占 65.0%，前 3 个模块占 67.7%。
+- 长稳 56 轮单用例 0.25s / 43,712 KiB；重派 40 轮单用例 0.33s / 38,776 KiB；
+  两 HTTP 用例同进程 0.59s / 48,436 KiB。
+- 全量测试 `826 passed, 6 skipped`（832 条收集）；验收记录：
+  [`docs/acceptance/p87-par-bench.md`](acceptance/p87-par-bench.md)。

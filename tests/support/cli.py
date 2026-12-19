@@ -56,38 +56,6 @@ def repo_env(*, extra: Mapping[str, str] | None = None) -> dict[str, str]:
     return env_with_pythonpath(SRC, REPO, extra=extra)
 
 
-# 旧调用点使用 ``process_env`` / ``cli_env`` 这两个名字；语义与 ``src_env`` 相同。
-def process_env(*, extra: Mapping[str, str] | None = None) -> dict[str, str]:
-    """返回让 ``python -m platoon`` 命中仓库 ``src`` 的环境。"""
-    return src_env(extra=extra)
-
-
-def cli_env(*, extra: Mapping[str, str] | None = None) -> dict[str, str]:
-    """返回让 ``python -m platoon`` 命中仓库 ``src`` 的环境。"""
-    return src_env(extra=extra)
-
-
-def run_cli(
-    args: Sequence[str],
-    *,
-    cwd: Path | None = None,
-    input_text: str | None = None,
-    timeout: float = 120,
-    env_extra: Mapping[str, str] | None = None,
-) -> subprocess.CompletedProcess[str]:
-    """以 ``python -m platoon`` 运行 CLI，返回完整子进程结果。"""
-    return subprocess.run(
-        [sys.executable, "-m", "platoon", *args],
-        cwd=cwd or REPO,
-        env=src_env(extra=env_extra),
-        input=input_text,
-        text=True,
-        capture_output=True,
-        timeout=timeout,
-        check=False,
-    )
-
-
 def run_command(
     args: Sequence[str],
     *,
@@ -112,15 +80,15 @@ def run_command(
 def run_cli(
     args: Sequence[str],
     *,
-    cwd: Path = REPO,
+    cwd: Path | None = None,
     input_text: str | None = None,
     timeout: float = 120,
     env_extra: Mapping[str, str] | None = None,
 ) -> subprocess.CompletedProcess[str]:
-    """以子进程运行 ``python -m platoon``；``cwd`` 默认为仓库根目录。"""
+    """以 ``python -m platoon`` 运行 CLI，返回完整子进程结果。"""
     return subprocess.run(
         [sys.executable, "-m", "platoon", *args],
-        cwd=cwd,
+        cwd=cwd or REPO,
         env=process_env(extra=env_extra),
         input=input_text,
         text=True,

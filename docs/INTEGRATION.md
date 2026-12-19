@@ -171,6 +171,29 @@
 - 验收记录见 [`docs/acceptance/p91-i5-boundary-probes.md`](acceptance/p91-i5-boundary-probes.md)
   与 [`docs/acceptance/p91-i5-boundary-probes-report.md`](acceptance/p91-i5-boundary-probes-report.md)。
 
+### I5 真实 tracekit CLI 闭环探针状态（`p92-next`）
+
+- P91 之后八个 I5 链路跳仍全部为 `contract_double`；排练虽写出 tracekit NDJSON 并由脚本
+  直接解析，尚未用真实 tracekit CLI 对全链证据执行统计、过滤查询与 tail 快照，且修复重放
+  虽生成独立 `repaired_trace_id`，合同替身仍继续写入主 trace id。P92 为
+  [`scripts/i5_netlink_rehearsal.py`](../scripts/i5_netlink_rehearsal.py) 新增可选
+  `--tracekit PATH`，在隔离临时目录聚合真实 platoon `/api/trace/tail` 与八个合同替身的
+  NDJSON 段，交由真实 tracekit CLI 运行 `version` / `stats` / `query` / `tail`，并登记独立
+  组件 `tracekit-probe`（模式 `real_binary`）。
+- 真实 tracekit CLI 统计到 9 段 59 条事件；按 `repaired_trace_id` 过滤统计为
+  `events=17,hops=8/8`，`query --trace <repaired> --event netlink.hop.*` 返回 16 条
+  `netlink.hop.start` / `netlink.hop.end` 事件、覆盖 8/8 跳且 `chain_id=i5-netlink`，
+  `audit.fault` / `netlink.redispatch` / `platoon.redispatch` 各命中 1 条，`tail -n 3`
+  返回同 trace id 的快照；报告记录 `contract_gap=none`，但只证明隔离 NDJSON 副本的
+  CLI 查询契约。
+- 修复修复重放 trace id 写入：重放前把八个合同替身的当前 trace id 切换为
+  `repaired_trace_id`，主 trace 保留初始链路与故障注入事件，重放链路与 `audit.chain`
+  独立成 17 条事件。八个 I5 链路跳仍全部标注 `contract_double`，真实 tracekit CLI
+  探针不接入八跳链路，也不证明真实网络服务写入 trace 或数据面能力；不宣称 I5 网络
+  全家桶已在真实八项目/真实集群完成，也不宣称 15 个项目全量真实联调完成。
+- 验收记录见 [`docs/acceptance/p92-i5-tracekit-probe.md`](acceptance/p92-i5-tracekit-probe.md)
+  与 [`docs/acceptance/p92-i5-tracekit-probe-report.md`](acceptance/p92-i5-tracekit-probe-report.md)。
+
 ## 组合接口要求（进各仓 issue 验收）
 1. /healthz 返回 {ok,status,uptime,version}
 2. /metrics 至少含 requests_total、errors_total、latency_ms_p99

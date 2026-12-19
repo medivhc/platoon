@@ -113,6 +113,10 @@ python scripts/i5_netlink_rehearsal.py --contract-doubles \
   --tun-cake-probe /path/to/tun-cake \
   --agent-runtime /path/to/agent-runtime \
   --agent-fleet /path/to/agent-fleet
+
+# P92：追加真实 tracekit CLI 闭环探针（stats/query/tail 隔离聚合 NDJSON，八跳仍为合同替身）
+python scripts/i5_netlink_rehearsal.py --contract-doubles \
+  --tracekit /path/to/tracekit
 ```
 
 P89 的 certwarden / cake-control 探针使用隔离临时配置，只核对健康、就绪、认证、版本与
@@ -124,7 +128,10 @@ Prometheus 指标表面契约并记录接口差异；真实探针进程不替代
 tun-cake daemon / agent-runtime / agent-fleet 探针以隔离临时配置校验 HTTP 表面、Bearer 认证、
 Prometheus 指标与 tracekit 生命周期，分别标记 `tun-cake-probe` / `agent-runtime-probe` /
 `agent-fleet-probe` 为 `real_binary`，并记录 tun-cake 缺少 `/api/trace/tail`、agent-fleet
-`/v1` 前缀/指标认证与缺少 trace 尾部等 I2 契约差异。
+`/v1` 前缀/指标认证与缺少 trace 尾部等 I2 契约差异。P92 的 tracekit 探针在隔离临时目录
+聚合真实 platoon `/api/trace/tail` 与八个合同替身 NDJSON，使用真实 tracekit CLI 的
+`version`/`stats`/`query`/`tail` 校验修复重放八跳 trace、故障与重派事件，标记
+`tracekit-probe=real_binary`，不替代八跳合同替身。
 
 注册表只负责发现地址与路径，不包含令牌；需要鉴权的服务在演示/部署侧通过环境变量或
 反向代理注入凭据。I2 验收记录见

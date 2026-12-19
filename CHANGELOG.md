@@ -7,10 +7,20 @@
 
 ### 当前基线
 
-- 全量测试 `838 passed, 6 skipped`，MVP 功能点覆盖 `51/51`。
+- 全量测试 `840 passed, 6 skipped`，MVP 功能点覆盖 `51/51`。
 
 ### 新增
 
+- I5 真实 tracekit CLI 闭环探针（P92，issue #53）：
+  `scripts/i5_netlink_rehearsal.py` 新增 `--tracekit PATH`，将真实 platoon
+  `/api/trace/tail` 与八个 I5 合同替身的 NDJSON 段复制到隔离临时目录，交由真实 tracekit CLI
+  执行 `version` / `stats` / `query` / `tail`，校验修复重放 trace id 下的八跳
+  `netlink.hop.*` 共 16 条事件、`audit.fault`、`netlink.redispatch` 与
+  `platoon.redispatch` 均可被真实 CLI 统计、过滤查询并生成 tail 快照；同时让修复重放使用
+  独立的 `repaired_trace_id`，与主 trace 的故障注入证据分离。报告与 JSON 摘要以
+  `tracekit-probe` / `tracekit_probe` 标记 `real_binary`，八个 I5 链路跳仍全部标注
+  `contract_double`，不宣称真实八项目或 15 项目全量联调完成。验收记录见
+  [`docs/acceptance/p92-i5-tracekit-probe.md`](docs/acceptance/p92-i5-tracekit-probe.md)。
 - I5 真实 tun-cake / agent-runtime / agent-fleet 边界探针（P91，issue #53）：
   `scripts/i5_netlink_rehearsal.py` 新增 `--tun-cake-probe PATH`、`--agent-runtime PATH`
   与 `--agent-fleet PATH`，以隔离临时配置分别启动真实进程，校验 tun-cake daemon 的

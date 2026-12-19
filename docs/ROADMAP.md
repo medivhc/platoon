@@ -18,8 +18,9 @@ P86 补齐 G-INT 故障注入闭环排练脚本与真实 platoon / floweye / wat
 P87 扩展长稳/回放与重派循环并完成全量耗时 Top-20 与最慢模块归因，P88 完成第三轮长稳回归、全量基线核对与最慢用例建议，
 P89 为 I5 网络全家桶排练补齐 certwarden / cake-control 真实服务边界探针与契约差异证据，
 P90 补齐真实 fwdstack 数据面边界探针与 I2 HTTP 契约差异证据，
-P91 补齐真实 tun-cake daemon / agent-runtime / agent-fleet 边界探针与 I2 契约差异证据；
-全量测试 `838 passed, 6 skipped`，MVP 功能点覆盖 `51/51`。
+P91 补齐真实 tun-cake daemon / agent-runtime / agent-fleet 边界探针与 I2 契约差异证据，
+P92 补齐真实 tracekit CLI 闭环探针并分离修复重放 trace id；
+全量测试 `840 passed, 6 skipped`，MVP 功能点覆盖 `51/51`。
 
 ## P46 · GA 打磨（`p46-ga-polish`）
 
@@ -1085,3 +1086,47 @@ nexus-ui（I3）驾驶舱与 watchtower-go（I4）巡检器的重派调用链真
   [`docs/acceptance/p91-i5-boundary-probes-report.md`](acceptance/p91-i5-boundary-probes-report.md)。
 - 全量测试 `838 passed, 6 skipped`（844 条收集）；验收记录：
   [`docs/acceptance/p91-i5-boundary-probes.md`](acceptance/p91-i5-boundary-probes.md)。
+
+## P92 · I5 真实 tracekit CLI 闭环探针（`p92-next`）
+
+**主题**：P91 合入后八个 I5 链路跳仍全部为 `contract_double`；排练虽用 Python SDK 写出
+tracekit NDJSON 并直接解析，但尚未由真实 tracekit CLI 对 I5 全链证据执行统计、过滤查询与
+tail 快照，且修复重放命名为独立 `repaired_trace_id` 却仍由合同替身写入主 trace id。
+P92 在同一排练脚本中追加可选真实 tracekit CLI 闭环探针，修复重放 trace id 的写入分离，
+同时保持八跳仍为明确标注的合同替身。
+
+### 目标清单
+
+- [x] 基于 `origin/main@de13c4b` 新建 `p92-next`，不修改或推送 `main`，不修改 sibling 仓库。
+- [x] 先补验收用例：`--tracekit` 缺失二进制时的稳定拒绝、真实/替身组合探针 10/10、
+      少一跳查询时 9/10 失败面，并保留 P87/P88/P89/P90/P91 既有边界。
+- [x] 为 `scripts/i5_netlink_rehearsal.py` 新增 `--tracekit PATH`：将真实 platoon
+      `/api/trace/tail` 与八个合同替身 NDJSON 复制到隔离临时目录，依次运行真实 tracekit
+      `version`、全量 `stats`、修复重放 trace 过滤 `stats`、`query --event netlink.hop.*`、
+      `audit.fault` / `netlink.redispatch` / `platoon.redispatch` 查询与 `tail -n 3` 快照。
+- [x] 修复修复重放 trace id 写入：重放前把合同替身当前 trace id 切换为
+      `repaired_trace_id`，使主 trace 保留初始链路与故障注入证据，修复重放八跳与
+      `audit.chain` 独立成段并可被真实 tracekit 按 trace id 查询。
+- [x] 报告与 JSON 摘要新增 `tracekit-probe` / `tracekit_probe=real_binary`，八跳继续全部
+      标注 `contract_double`，不宣称真实八项目或 15 项目完成。
+- [x] 生成真实二进制证据报告 `16/16`，同步 README、USER-GUIDE、INTEGRATION、
+      集成注册表、CHANGELOG、路线图、跨平台计数与验收记录。
+- [x] 全量测试、ruff、format、mypy、trace、docs、健康度与 CLI 示例检查全绿。
+
+### 非目标
+
+- 不把真实 tracekit CLI 或任何真实服务探针接入八跳链路；闭环探针只读取隔离临时目录中
+  的 NDJSON 段副本，不证明真实网络服务写入 trace 或数据面能力。
+- 不修改 platoon 产品代码、任务状态机、HTTP 契约、录制格式与版本号；不创建 tag。
+
+### 执行结果（2026-12-19）
+
+- 真实证据：P92 构建的 `tracekit@0.5.0` 与 P91/P90/P89 的 tun-cake / agent-runtime /
+  agent-fleet / fwdstack / certwarden / cake-control 二进制在
+  `--contract-doubles --require-real` 下 `16/16` 通过；真实 tracekit CLI 统计 9 段 59 条
+  事件，修复重放 trace `events=17,hops=8/8`、`query_hops=16`、`query_hop_coverage=8/8`、
+  `query_fault=1`、`query_netlink=1`、`query_platoon=1`、`tail=3`，八个 I5 链路跳仍全部为
+  `contract_double`；报告见
+  [`docs/acceptance/p92-i5-tracekit-probe-report.md`](acceptance/p92-i5-tracekit-probe-report.md)。
+- 全量测试 `840 passed, 6 skipped`（846 条收集）；验收记录：
+  [`docs/acceptance/p92-i5-tracekit-probe.md`](acceptance/p92-i5-tracekit-probe.md)。

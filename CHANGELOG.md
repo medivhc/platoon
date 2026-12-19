@@ -7,10 +7,22 @@
 
 ### 当前基线
 
-- 全量测试 `836 passed, 6 skipped`，MVP 功能点覆盖 `51/51`。
+- 全量测试 `838 passed, 6 skipped`，MVP 功能点覆盖 `51/51`。
 
 ### 新增
 
+- I5 真实 tun-cake / agent-runtime / agent-fleet 边界探针（P91，issue #53）：
+  `scripts/i5_netlink_rehearsal.py` 新增 `--tun-cake-probe PATH`、`--agent-runtime PATH`
+  与 `--agent-fleet PATH`，以隔离临时配置分别启动真实进程，校验 tun-cake daemon 的
+  `version`/配置、`/healthz`、`/metrics`、`/status`、`/version` 与 tracekit 会话，
+  agent-runtime 的 `version`/`doctor`/`serve`、I2 公开端点、Bearer `/v1/*` 认证、
+  Prometheus/JSON 指标与 tracekit 生命周期，以及 agent-fleet 的 `version`/`doctor`/`coord`、
+  公开 `/v1/healthz` `/v1/version`、Bearer `/v1/nodes` `/v1/metrics`；报告逐项记录
+  tun-cake 缺少 `/api/trace/tail`、agent-fleet `/v1` 前缀与 metrics 认证、缺少 trace 尾部
+  等 I2 契约差异，并以 `tun-cake-probe` / `agent-runtime-probe` / `agent-fleet-probe`
+  标记 `real_binary`，八个 I5 链路跳仍全部标注 `contract_double`，不宣称真实八项目或
+  15 项目全量联调完成。验收记录见
+  [`docs/acceptance/p91-i5-boundary-probes.md`](docs/acceptance/p91-i5-boundary-probes.md)。
 - I5 真实 fwdstack 数据面边界探针（P90，issue #53）：`scripts/i5_netlink_rehearsal.py` 新增
   `--fwdstack PATH`，以隔离临时配置与无接口/无路由模式运行真实 fwdstack，校验 `-version`、
   `-platform-info`、`-check-config`、`-print-config` 与 `-run-for` 有界生命周期及 tracekit

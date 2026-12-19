@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""P90 I5 网络全家桶链路排练：隧道 → 策略/整形/转发 → 证书 → 审计 → 分享。
+"""P91 I5 网络全家桶链路排练：隧道 → 策略/整形/转发 → 证书 → 审计 → 分享。
 
 排练始终启动真实 ``platoon serve`` HTTP 服务并开启 tracekit；I5 的八个网络服务
 （quicktunnel、cake-control、tun-cake、fwdstack、certwarden、certmesh、logboat、
@@ -29,7 +29,9 @@ gopaste）尚未形成可运行的真实全链，因此统一用明确标注的�
 10. 传入 ``--certwarden`` / ``--cake-control`` 时追加对应真实服务边界探针检查，
     校验健康、就绪、认证、指标表面契约并记录接口差异，八跳仍保持合同替身；
     传入 ``--fwdstack`` 时追加真实 fwdstack 数据面边界探针，校验 CLI 版本/平台/配置/
-    有界生命周期与 tracekit 事件并记录缺少 HTTP 标准接口的差异。
+    有界生命周期与 tracekit 事件并记录缺少 HTTP 标准接口的差异；
+    传入 ``--tun-cake-probe`` / ``--agent-runtime`` / ``--agent-fleet`` 时追加对应的独立
+    真实边界探针，校验 HTTP/认证/指标/tracekit 表面契约并记录与 I2 标准接口的差异。
 
 用法::
 
@@ -68,7 +70,7 @@ from urllib.parse import urlsplit
 from urllib.request import Request, urlopen
 
 ROOT = Path(__file__).resolve().parents[1]
-DEFAULT_REPORT = ROOT / "docs" / "acceptance" / "p90-i5-fwdstack-probe-report.md"
+DEFAULT_REPORT = ROOT / "docs" / "acceptance" / "p91-i5-boundary-probes-report.md"
 CHAIN_ID = "i5-netlink"
 TERMINAL_STATES = {"succeeded", "failed", "cancelled"}
 
@@ -1003,6 +1005,506 @@ def _run_fwdstack_probe(binary: str, *, tmp: Path) -> Check:
     return Check(section, title, ok, detail)
 
 
+def _run_tun_cake_probe(binary: str, *, tmp: Path) -> Check:
+    section = "真实服务探针"
+    title = "真实 tun-cake 数据面边界探针校验版本/配置/HTTP 健康/指标/状态与 tracekit 并记录标准接口差异"
+    probe_dir = tmp / "tun-cake-probe"
+    trace_dir = probe_dir / "trace"
+    trace_dir.mkdir(parents=True, exist_ok=True)
+    port = _free_port()
+    trace_id = f"0x{time.time_ns():016x}"
+    iface = f"p91{os.getpid() % 10_000_000:07d}"
+    log_path = probe_dir / "tun-cake.log"
+    env = os.environ.copy()
+    for key in ("PLTN_TRACE_ID", "PLTN_PARENT_SPAN_ID", "PLTN_CHAIN_ID", "PLTN_NODE"):
+        env.pop(key, None)
+    version_rc, version_out, _ = _run_cli([binary, "version"], cwd=probe_dir, env=env)
+    version_line = (version_out.strip().splitlines() or [""])[0]
+    version_ok = version_rc == 0 and bool(version_line) and any(ch.isdigit() for ch in version_line)
+    config_rc, config_out, _ = _run_cli(
+        [binary, "-rate", "100000000", "-flow", "triple"], cwd=probe_dir, env=env
+    )
+    config_ok = config_rc == 0 and "tun-cake configuration:" in config_out
+    base = f"http://127.0.0.1:{port}"
+    proc: subprocess.Popen[str] | None = None
+    try:
+        with log_path.open("w", encoding="utf-8") as log:
+            proc = subprocess.Popen(
+                [
+                    binary,
+                    "-run",
+                    "-tun",
+                    iface,
+                    "-metrics-listen",
+                    f"127.0.0.1:{port}",
+                    "-socket",
+                    "",
+                    "-trace-dir",
+                    str(trace_dir),
+                    "-trace-id",
+                    trace_id,
+                    "-chain-id",
+                    CHAIN_ID,
+                    "-rate",
+                    "100000000",
+                    "-stats-interval",
+                    "25ms",
+                ],
+                cwd=probe_dir,
+                env=env,
+                text=True,
+                stdout=log,
+                stderr=log,
+            )
+            _wait_until(
+                lambda: _http_request(f"{base}/healthz", timeout=1.0)[0] == 200,
+                timeout=20.0,
+                interval=0.05,
+                description="tun-cake -run 启动健康检查",
+            )
+        health_status, health_body = _http_request(f"{base}/healthz", timeout=2.0)
+        health_payload = _json(health_body)
+        metrics_status, metrics_body = _http_request(f"{base}/metrics", timeout=2.0)
+        status_status, status_body = _http_request(f"{base}/status", timeout=2.0)
+        http_version_status, http_version_body = _http_request(f"{base}/version", timeout=2.0)
+        trace_status, _ = _http_request(f"{base}/api/trace/tail", timeout=2.0)
+        health_ok = (
+            health_status == 200
+            and isinstance(health_payload, dict)
+            and health_payload.get("ok") is True
+            and health_payload.get("status") in {"ok", "ready"}
+        )
+        metrics_prom = (
+            metrics_status == 200
+            and "# TYPE " in metrics_body
+            and "tun_cake_build_info" in metrics_body
+            and "tun_cake_up" in metrics_body
+        )
+        status_payload = _json(status_body)
+        http_version_payload = _json(http_version_body)
+        status_ok = (
+            status_status == 200
+            and isinstance(status_payload, dict)
+            and str(status_payload.get("version") or "") == version_line
+        )
+        http_version_ok = (
+            http_version_status == 200
+            and isinstance(http_version_payload, dict)
+            and http_version_payload.get("service") == "tun-cake"
+            and str(http_version_payload.get("version") or "") == version_line
+        )
+        _terminate(proc)
+        run_rc = proc.returncode if proc is not None and proc.returncode is not None else 127
+        trace_events: list[dict[str, Any]] = []
+        for segment in sorted(trace_dir.glob("*.ndjson")):
+            try:
+                trace_events.extend(_parse_trace_lines(segment.read_text(encoding="utf-8")))
+            except OSError:
+                continue
+        starts = [event for event in trace_events if event.get("event") == "session.start"]
+        stops = [event for event in trace_events if event.get("event") == "session.stop"]
+        observed_trace = str(starts[0].get("trace") or "") if starts else ""
+        start_kv = starts[0].get("kv") if starts and isinstance(starts[0].get("kv"), dict) else {}
+        stop_kv = stops[-1].get("kv") if stops and isinstance(stops[-1].get("kv"), dict) else {}
+        trace_ok = (
+            bool(starts)
+            and bool(stops)
+            and observed_trace == trace_id
+            and str(stops[-1].get("trace") or "") == trace_id
+            and start_kv.get("service") == "tun-cake"
+            and start_kv.get("chain_id") == CHAIN_ID
+            and stop_kv.get("service") == "tun-cake"
+        )
+        gaps: list[str] = []
+        if trace_status == 404:
+            gaps.append("no-trace-tail")
+        ok = (
+            version_ok
+            and config_ok
+            and run_rc == 0
+            and health_ok
+            and metrics_prom
+            and status_ok
+            and http_version_ok
+            and trace_status == 404
+            and trace_ok
+        )
+        health_detail = str(health_payload.get("status") or "-") if isinstance(health_payload, dict) else "-"
+        detail = (
+            f"cli_version={version_line if version_ok else '-'}; "
+            f"config={'ok' if config_ok else 'fail'}; "
+            f"healthz={health_status}(status={health_detail}); "
+            f"metrics={metrics_status}(prom={'yes' if metrics_prom else 'no'}); "
+            f"status={status_status}; http_version={http_version_status}; "
+            f"trace_tail={trace_status}; trace_events={len(trace_events)}; "
+            f"trace={observed_trace or '-'}(match={'yes' if trace_ok else 'no'}); "
+            f"run_rc={run_rc}; contract_gap={'/'.join(gaps) or '-'}"
+        )
+        if not ok:
+            detail += f"; log={_probe_log_tail(log_path)}"
+        return Check(section, title, ok, detail)
+    except Exception as exc:
+        detail = f"{type(exc).__name__}: {exc}; log={_probe_log_tail(log_path)}"
+        return Check(section, title, False, detail)
+    finally:
+        _terminate(proc)
+
+
+def _run_agent_runtime_probe(binary: str, *, tmp: Path) -> Check:
+    section = "真实服务探针"
+    title = "真实 agent-runtime 边界探针校验 version/doctor、I2 标准端点、Bearer 认证与 tracekit 生命周期"
+    probe_dir = tmp / "agent-runtime-probe"
+    data_dir = probe_dir / "data"
+    workspace_root = probe_dir / "workspace"
+    trace_dir = probe_dir / "trace"
+    trace_dir.mkdir(parents=True, exist_ok=True)
+    port = _free_port()
+    config_path = probe_dir / "config.json"
+    log_path = probe_dir / "agent-runtime.log"
+    config_path.write_text(
+        json.dumps(
+            {
+                "listen": f"127.0.0.1:{port}",
+                "data_dir": str(data_dir),
+                "workspace_root": str(workspace_root),
+                "provider": {"base_url": ""},
+            },
+            ensure_ascii=False,
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    env = os.environ.copy()
+    for key in (
+        "AGENT_TRACE",
+        "PLTN_TRACE",
+        "PLTN_AGENT_TRACE",
+        "PLTN_AGENT_RUNTIME_TRACE",
+        "AGENT_TRACE_DIR",
+        "PLTN_TRACE_DIR",
+        "PLTN_TRACE_PATH",
+        "PLTN_AGENT_TRACE_DIR",
+        "PLTN_AGENT_RUNTIME_TRACE_DIR",
+        "AGENT_TRACE_LEVEL",
+        "PLTN_TRACE_LEVEL",
+        "AGENT_TRACE_CAPACITY",
+        "PLTN_TRACE_CAPACITY",
+    ):
+        env.pop(key, None)
+    env["PLTN_TRACE"] = "on"
+    env["PLTN_TRACE_DIR"] = str(trace_dir)
+    version_rc, version_out, _ = _run_cli([binary, "version"], cwd=probe_dir, env=env)
+    version_line = (version_out.strip().splitlines() or [""])[0]
+    version_ok = version_rc == 0 and bool(version_line)
+    doctor_rc, doctor_out, _ = _run_cli(
+        [binary, "doctor", "--config", str(config_path)], cwd=probe_dir, env=env
+    )
+    doctor_ok = doctor_rc == 0 and "doctor: all required checks passed" in doctor_out
+    base = f"http://127.0.0.1:{port}"
+    proc: subprocess.Popen[str] | None = None
+    try:
+        with log_path.open("w", encoding="utf-8") as log:
+            proc = subprocess.Popen(
+                [binary, "serve", "--config", str(config_path)],
+                cwd=probe_dir,
+                env=env,
+                text=True,
+                stdout=log,
+                stderr=log,
+            )
+            _wait_until(
+                lambda: _http_request(f"{base}/healthz", timeout=1.0)[0] == 200,
+                timeout=20.0,
+                interval=0.05,
+                description="agent-runtime serve 启动健康检查",
+            )
+        token_path = data_dir / "api-token"
+        token = token_path.read_text(encoding="utf-8").strip() if token_path.is_file() else ""
+        token_mode = oct(token_path.stat().st_mode & 0o777) if token_path.is_file() else "-"
+        token_ok = len(token) >= 32 and (os.name != "posix" or token_mode == "0o600")
+        auth = {"Authorization": f"Bearer {token}"}
+        health_status, health_body = _http_request(f"{base}/healthz", timeout=2.0)
+        health_payload = _json(health_body)
+        version_status, version_body = _http_request(f"{base}/version", timeout=2.0)
+        version_payload = _json(version_body)
+        metrics_status, metrics_body = _http_request(f"{base}/metrics", timeout=2.0)
+        metrics_json_status, metrics_json_body = _http_request(f"{base}/metrics?format=json", timeout=2.0)
+        metrics_json_payload = _json(metrics_json_body)
+        no_auth_status, no_auth_body = _http_request(f"{base}/v1/healthz", timeout=2.0)
+        no_auth_payload = _json(no_auth_body)
+        auth_status, auth_body = _http_request(f"{base}/v1/healthz", headers=auth, timeout=2.0)
+        auth_payload = _json(auth_body)
+        v1_version_status, v1_version_body = _http_request(f"{base}/v1/version", headers=auth, timeout=2.0)
+        v1_version_payload = _json(v1_version_body)
+        trace_status, trace_body = _http_request(f"{base}/api/trace/tail?lines=200", timeout=3.0)
+        tail_events = _parse_trace_lines(trace_body)
+        tail_starts = [
+            event
+            for event in tail_events
+            if event.get("event") == "process.start"
+            and isinstance(event.get("kv"), dict)
+            and event["kv"].get("command") == "serve"
+        ]
+        tail_trace = str(tail_starts[0].get("trace") or "") if tail_starts else ""
+        api_traced = any(
+            event.get("event") == "api.request"
+            and event.get("trace") == tail_trace
+            and isinstance(event.get("kv"), dict)
+            and event["kv"].get("path") == "/v1/healthz"
+            for event in tail_events
+        )
+        _terminate(proc)
+        run_rc = proc.returncode if proc is not None and proc.returncode is not None else 127
+        trace_events: list[dict[str, Any]] = []
+        for segment in sorted(trace_dir.glob("*.ndjson")):
+            try:
+                trace_events.extend(_parse_trace_lines(segment.read_text(encoding="utf-8")))
+            except OSError:
+                continue
+        serve_events = [
+            event
+            for event in trace_events
+            if isinstance(event.get("kv"), dict) and event["kv"].get("command") == "serve"
+        ]
+        starts = [event for event in serve_events if event.get("event") == "process.start"]
+        stops = [event for event in serve_events if event.get("event") == "process.stop"]
+        trace_ok = (
+            bool(tail_trace)
+            and bool(starts)
+            and bool(stops)
+            and str(starts[0].get("trace") or "") == tail_trace
+            and str(stops[-1].get("trace") or "") == tail_trace
+            and api_traced
+        )
+        health_ok = (
+            health_status == 200
+            and isinstance(health_payload, dict)
+            and health_payload.get("ok") is True
+            and health_payload.get("status") == "ok"
+            and health_payload.get("version") == version_line
+        )
+        version_http_ok = (
+            version_status == 200
+            and isinstance(version_payload, dict)
+            and version_payload.get("version") == version_line
+        )
+        metrics_prom = (
+            metrics_status == 200
+            and "# TYPE " in metrics_body
+            and "agent_runtime_api_requests_total" in metrics_body
+        )
+        metrics_json_ok = (
+            metrics_json_status == 200
+            and isinstance(metrics_json_payload, dict)
+            and metrics_json_payload.get("ok") is True
+            and metrics_json_payload.get("status") == "ok"
+            and isinstance(metrics_json_payload.get("requests_total"), int)
+            and metrics_json_payload.get("requests_total", 0) >= 1
+        )
+        no_auth_ok = (
+            no_auth_status == 401
+            and isinstance(no_auth_payload, dict)
+            and (no_auth_payload.get("error") or {}).get("code") == "unauthorized"
+        )
+        auth_ok = auth_status == 200 and isinstance(auth_payload, dict) and auth_payload.get("status") == "ok"
+        v1_version_ok = (
+            v1_version_status == 200
+            and isinstance(v1_version_payload, dict)
+            and v1_version_payload.get("version") == version_line
+            and isinstance(v1_version_payload.get("schema_version"), int)
+        )
+        gaps: list[str] = []
+        if health_status == 404:
+            gaps.append("no-healthz")
+        if version_status == 404:
+            gaps.append("no-version")
+        if metrics_status == 404:
+            gaps.append("no-metrics")
+        if trace_status == 404:
+            gaps.append("no-trace-tail")
+        ok = (
+            version_ok
+            and doctor_ok
+            and run_rc == 0
+            and token_ok
+            and health_ok
+            and version_http_ok
+            and metrics_prom
+            and metrics_json_ok
+            and no_auth_ok
+            and auth_ok
+            and v1_version_ok
+            and trace_status == 200
+            and trace_ok
+        )
+        detail = (
+            f"version={version_line if version_ok else '-'}; "
+            f"doctor={'ok' if doctor_ok else 'fail'}; "
+            f"token={token_mode if token_ok else 'fail'}; "
+            f"healthz={health_status}; version_http={version_status}; "
+            f"metrics={metrics_status}(prom={'yes' if metrics_prom else 'no'}); "
+            f"metrics_json={metrics_json_status}; v1_noauth={no_auth_status}; "
+            f"v1_auth={auth_status}; v1_version={v1_version_status}; "
+            f"trace_tail={trace_status}(events={len(tail_events)},api={'yes' if api_traced else 'no'}); "
+            f"trace_events={len(trace_events)}; "
+            f"trace={tail_trace or '-'}(match={'yes' if trace_ok else 'no'}); "
+            f"run_rc={run_rc}; contract_gap={'/'.join(gaps) or 'none'}"
+        )
+        if not ok:
+            detail += f"; log={_probe_log_tail(log_path)}"
+        return Check(section, title, ok, detail)
+    except Exception as exc:
+        detail = f"{type(exc).__name__}: {exc}; log={_probe_log_tail(log_path)}"
+        return Check(section, title, False, detail)
+    finally:
+        _terminate(proc)
+
+
+def _run_agent_fleet_probe(binary: str, *, tmp: Path) -> Check:
+    section = "真实服务探针"
+    title = (
+        "真实 agent-fleet 边界探针校验 version/doctor/coord、Bearer 认证与 Prometheus 指标 "
+        "并记录 I2 标准接口差异"
+    )
+    probe_dir = tmp / "agent-fleet-probe"
+    data_dir = probe_dir / "data"
+    token_path = data_dir / "api-token"
+    probe_dir.mkdir(parents=True, exist_ok=True)
+    port = _free_port()
+    config_path = probe_dir / "config.json"
+    log_path = probe_dir / "agent-fleet.log"
+    config_path.write_text(
+        json.dumps(
+            {
+                "coordinator_id": "p91-boundary-probe",
+                "listen": f"127.0.0.1:{port}",
+                "data_dir": str(data_dir),
+                "api_token_file": str(token_path),
+            },
+            ensure_ascii=False,
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    env = os.environ.copy()
+    version_rc, version_out, _ = _run_cli([binary, "version"], cwd=probe_dir, env=env)
+    version_line = (version_out.strip().splitlines() or [""])[0]
+    version_ok = version_rc == 0 and version_line.startswith("agent-fleet ")
+    doctor_rc, doctor_out, _ = _run_cli(
+        [binary, "doctor", "--config", str(config_path)], cwd=probe_dir, env=env
+    )
+    doctor_ok = doctor_rc == 0 and "config: ok" in doctor_out and "doctor: ok" in doctor_out
+    base = f"http://127.0.0.1:{port}"
+    proc: subprocess.Popen[str] | None = None
+    try:
+        with log_path.open("w", encoding="utf-8") as log:
+            proc = subprocess.Popen(
+                [binary, "coord", "--config", str(config_path)],
+                cwd=probe_dir,
+                env=env,
+                text=True,
+                stdout=log,
+                stderr=log,
+            )
+            _wait_until(
+                lambda: _http_request(f"{base}/v1/healthz", timeout=1.0)[0] == 200,
+                timeout=20.0,
+                interval=0.05,
+                description="agent-fleet coord 启动健康检查",
+            )
+        token = token_path.read_text(encoding="utf-8").strip() if token_path.is_file() else ""
+        token_mode = oct(token_path.stat().st_mode & 0o777) if token_path.is_file() else "-"
+        token_ok = len(token) >= 32 and (os.name != "posix" or token_mode == "0o600")
+        auth = {"Authorization": f"Bearer {token}"}
+        health_status, health_body = _http_request(f"{base}/v1/healthz", timeout=2.0)
+        health_payload = _json(health_body)
+        http_version_status, http_version_body = _http_request(f"{base}/v1/version", timeout=2.0)
+        http_version_payload = _json(http_version_body)
+        http_version = (
+            str(http_version_payload.get("version") or "") if isinstance(http_version_payload, dict) else ""
+        )
+        nodes_noauth_status, nodes_noauth_body = _http_request(f"{base}/v1/nodes", timeout=2.0)
+        nodes_noauth_payload = _json(nodes_noauth_body)
+        nodes_status, nodes_body = _http_request(f"{base}/v1/nodes", headers=auth, timeout=2.0)
+        nodes_payload = _json(nodes_body)
+        metrics_noauth_status, _ = _http_request(f"{base}/v1/metrics", timeout=2.0)
+        metrics_status, metrics_body = _http_request(f"{base}/v1/metrics", headers=auth, timeout=2.0)
+        top_health_status, _ = _http_request(f"{base}/healthz", headers=auth, timeout=2.0)
+        top_version_status, _ = _http_request(f"{base}/version", headers=auth, timeout=2.0)
+        top_metrics_status, _ = _http_request(f"{base}/metrics", headers=auth, timeout=2.0)
+        trace_status, _ = _http_request(f"{base}/api/trace/tail", headers=auth, timeout=2.0)
+        _terminate(proc)
+        run_rc = proc.returncode if proc is not None and proc.returncode is not None else 127
+        health_ok = (
+            health_status == 200
+            and isinstance(health_payload, dict)
+            and health_payload.get("status") == "ok"
+            and isinstance(health_payload.get("nodes"), dict)
+            and isinstance(health_payload.get("queue"), dict)
+            and health_payload["queue"].get("queued") == 0
+        )
+        version_http_ok = (
+            http_version_status == 200
+            and isinstance(http_version_payload, dict)
+            and bool(http_version)
+            and http_version in version_line
+        )
+        nodes_noauth_ok = (
+            nodes_noauth_status == 401
+            and isinstance(nodes_noauth_payload, dict)
+            and (nodes_noauth_payload.get("error") or {}).get("code") == "unauthorized"
+        )
+        nodes_ok = (
+            nodes_status == 200
+            and isinstance(nodes_payload, dict)
+            and isinstance(nodes_payload.get("nodes"), list)
+        )
+        metrics_prom = metrics_status == 200 and "fleet_" in metrics_body
+        gaps: list[str] = []
+        if top_health_status == 404:
+            gaps.append("v1-prefix")
+        if metrics_noauth_status == 401:
+            gaps.append("metrics-auth")
+        if trace_status == 404:
+            gaps.append("no-trace-tail")
+        ok = (
+            version_ok
+            and doctor_ok
+            and run_rc == 0
+            and token_ok
+            and health_ok
+            and version_http_ok
+            and nodes_noauth_ok
+            and nodes_ok
+            and metrics_noauth_status == 401
+            and metrics_prom
+            and top_health_status == 404
+            and top_version_status == 404
+            and top_metrics_status == 404
+            and trace_status == 404
+        )
+        detail = (
+            f"version={version_line if version_ok else '-'}; "
+            f"doctor={'ok' if doctor_ok else 'fail'}; "
+            f"token={token_mode if token_ok else 'fail'}; "
+            f"healthz={health_status}; version_http={http_version_status}; "
+            f"nodes_noauth={nodes_noauth_status}; nodes_auth={nodes_status}; "
+            f"metrics={metrics_status}(prom={'yes' if metrics_prom else 'no'}); "
+            f"metrics_noauth={metrics_noauth_status}; top_healthz={top_health_status}; "
+            f"top_version={top_version_status}; top_metrics={top_metrics_status}; "
+            f"trace_tail={trace_status}; trace=none; run_rc={run_rc}; "
+            f"contract_gap={'/'.join(gaps) or '-'}"
+        )
+        if not ok:
+            detail += f"; log={_probe_log_tail(log_path)}"
+        return Check(section, title, ok, detail)
+    except Exception as exc:
+        detail = f"{type(exc).__name__}: {exc}; log={_probe_log_tail(log_path)}"
+        return Check(section, title, False, detail)
+    finally:
+        _terminate(proc)
+
+
 def _git(*args: str) -> str:
     try:
         result = subprocess.run(
@@ -1025,6 +1527,9 @@ def _collect(
     certwarden_binary: str | None,
     cake_control_binary: str | None,
     fwdstack_binary: str | None,
+    tun_cake_probe_binary: str | None,
+    agent_runtime_binary: str | None,
+    agent_fleet_binary: str | None,
 ) -> tuple[list[Check], dict[str, dict[str, str]], dict[str, Any]]:
     checks: list[Check] = []
     trace_id = f"0x{time.time_ns():016x}"
@@ -1079,6 +1584,25 @@ def _collect(
                 "-version/-platform-info/-check-config/-run-for <isolated-temp>/fwdstack.yaml"
             ),
         }
+    if tun_cake_probe_binary:
+        components["tun-cake-probe"] = {
+            "mode": "real_binary",
+            "detail": (
+                f"{tun_cake_probe_binary} -run -tun <ephemeral-tun> "
+                "-metrics-listen 127.0.0.1:<free-port> -socket '' "
+                "-trace-dir <isolated-temp>/trace"
+            ),
+        }
+    if agent_runtime_binary:
+        components["agent-runtime-probe"] = {
+            "mode": "real_binary",
+            "detail": f"{agent_runtime_binary} version/doctor/serve --config <isolated-temp>/config.json",
+        }
+    if agent_fleet_binary:
+        components["agent-fleet-probe"] = {
+            "mode": "real_binary",
+            "detail": f"{agent_fleet_binary} version/doctor/coord --config <isolated-temp>/config.json",
+        }
 
     extra: dict[str, Any] = {
         "chain_id": CHAIN_ID,
@@ -1088,6 +1612,9 @@ def _collect(
         "certwarden_probe": "real_binary" if certwarden_binary else "not_run",
         "cake_control_probe": "real_binary" if cake_control_binary else "not_run",
         "fwdstack_probe": "real_binary" if fwdstack_binary else "not_run",
+        "tun_cake_probe": "real_binary" if tun_cake_probe_binary else "not_run",
+        "agent_runtime_probe": "real_binary" if agent_runtime_binary else "not_run",
+        "agent_fleet_probe": "real_binary" if agent_fleet_binary else "not_run",
     }
 
     platoon = PlatoonServer(
@@ -1390,6 +1917,12 @@ def _collect(
             checks.append(_run_cake_control_probe(cake_control_binary, tmp=tmp))
         if fwdstack_binary:
             checks.append(_run_fwdstack_probe(fwdstack_binary, tmp=tmp))
+        if tun_cake_probe_binary:
+            checks.append(_run_tun_cake_probe(tun_cake_probe_binary, tmp=tmp))
+        if agent_runtime_binary:
+            checks.append(_run_agent_runtime_probe(agent_runtime_binary, tmp=tmp))
+        if agent_fleet_binary:
+            checks.append(_run_agent_fleet_probe(agent_fleet_binary, tmp=tmp))
         extra.update(
             {
                 "task_id": task_id,
@@ -1448,6 +1981,9 @@ def _render(
     has_certwarden_probe = "certwarden-probe" in components
     has_cake_probe = "cake-control-probe" in components
     has_fwdstack_probe = "fwdstack-probe" in components
+    has_tun_cake_probe = "tun-cake-probe" in components
+    has_agent_runtime_probe = "agent-runtime-probe" in components
+    has_agent_fleet_probe = "agent-fleet-probe" in components
     real_components = "`platoon serve`（真实子进程 HTTP + tracekit）"
     if has_checker:
         real_components += (
@@ -1475,8 +2011,30 @@ def _render(
             "`-print-config` 与 `-run-for` 有界生命周期及 tracekit NDJSON，"
             "并记录缺少 HTTP 标准接口的契约差异，fwdstack 跳本身仍为合同替身）"
         )
+    if has_tun_cake_probe:
+        real_components += (
+            "，以及真实 `tun-cake` 数据面边界探针"
+            "（在隔离临时配置与临时 TUN 名称下校验 CLI/配置、`/healthz`、`/metrics`、"
+            "`/status`、`/version` 与 tracekit `session.start`/`session.stop`，"
+            "并记录缺少 trace tail 的契约差异，tun-cake 跳本身仍为合同替身）"
+        )
+    if has_agent_runtime_probe:
+        real_components += (
+            "，以及真实 `agent-runtime` 边界探针"
+            "（以隔离恢复模式配置校验 `version`/`doctor`/`serve`、I2 公开 `/healthz`、"
+            "`/version`、`/metrics`、`/api/trace/tail`、Bearer `/v1/*` 与 tracekit 生命周期；"
+            "agent-runtime 不属于 I5 八跳）"
+        )
+    if has_agent_fleet_probe:
+        real_components += (
+            "，以及真实 `agent-fleet` 边界探针"
+            "（以隔离 SQLite/锁/token 配置校验 `version`/`doctor`/`coord`、公开 "
+            "`/v1/healthz`、`/v1/version`、Bearer `/v1/nodes` 与 `/v1/metrics`，"
+            "并记录 `/v1` 前缀、metrics 认证与缺少标准接口/trace tail 的契约差异；"
+            "agent-fleet 不属于 I5 八跳）"
+        )
     lines = [
-        "# P90 · I5 网络全家桶链路排练报告",
+        "# P91 · I5 网络全家桶链路排练报告",
         "",
         f"> 生成时间：{now}",
         f"> 分支 / 提交：`{branch}` / `{commit}`",
@@ -1507,7 +2065,10 @@ def _render(
             f"- tun-cake netlink 检查：`{extra.get('tun_cake_check', 'not_run')}`",
             f"- 真实服务探针：certwarden_probe={extra.get('certwarden_probe', 'not_run')}；"
             f"cake_control_probe={extra.get('cake_control_probe', 'not_run')}；"
-            f"fwdstack_probe={extra.get('fwdstack_probe', 'not_run')}",
+            f"fwdstack_probe={extra.get('fwdstack_probe', 'not_run')}；"
+            f"tun_cake_probe={extra.get('tun_cake_probe', 'not_run')}；"
+            f"agent_runtime_probe={extra.get('agent_runtime_probe', 'not_run')}；"
+            f"agent_fleet_probe={extra.get('agent_fleet_probe', 'not_run')}",
             "",
             "## 检查明细",
             "",
@@ -1529,7 +2090,8 @@ def _render(
             f"- 本次真实组件：{real_components}；quicktunnel、cake-control、tun-cake、"
             "fwdstack、certwarden、certmesh、logboat、gopaste 八个 I5 链路跳仍全部为明确"
             "标注的进程内合同替身，不是八跳链路使用的真实服务进程；即使运行 certwarden / "
-            "cake-control / fwdstack 边界探针，也不会把真实探针进程接入八跳链路。",
+            "cake-control / fwdstack / tun-cake / agent-runtime / agent-fleet 边界探针，"
+            "也不会把真实探针进程接入八跳链路。",
             "- 合同替身实现了 I2 的 `/healthz`、Prometheus 文本 `/metrics`、`/version`、"
             "`/api/trace/tail` 与链路动作，并写入 `netlink.hop.start` / `netlink.hop.end` / "
             "`audit.chain` / `audit.fault` / `netlink.redispatch` 事件；这些结果只证明 platoon "
@@ -1558,6 +2120,25 @@ def _render(
             "`/metrics`、`/version`、`/api/trace/tail` 端点或监听参数（`-listen` 被拒绝），"
             "与 I2 统一 HTTP 接口契约存在差异。探针不打开真实 TUN、不验证转发数据面、"
             "NAT 或端口映射能力。",
+            "- 真实 `tun-cake` 数据面探针（`tun-cake -run`，隔离临时配置、临时 TUN 名称、"
+            "随机空闲端口的 `-metrics-listen` 与独立 trace 目录）只验证单进程 CLI/配置、"
+            "HTTP `/healthz`（JSON `ok`/`ready`）、`/metrics`（含 `tun_cake_build_info` 与 "
+            "`tun_cake_up` 的 Prometheus 文本）、`/status`、`/version` 与 tracekit "
+            "`session.start`/`session.stop` 共享 trace id；`/api/trace/tail` 为 404，"
+            "与 I2 标准接口存在差异；探针不发送真实数据包、不验证整形队列、转发或策略效果，"
+            "真实二进制需要可用的 TUN 设备/权限（测试替身不创建 TUN）。",
+            "- 真实 `agent-runtime` 探针（隔离临时配置、`provider.base_url` 为空进入仅恢复"
+            "模式）校验 `version`、`doctor`、`serve`、公开 `/healthz`、`/version`、"
+            "`/metrics`（Prometheus 文本与 `?format=json`）、`/api/trace/tail`、Bearer 保护的"
+            "`/v1/healthz` / `/v1/version` 与 tracekit `process.start`/`process.stop` / "
+            "`api.request` 共享 trace id；探针不调用模型、不运行会话、工具或沙箱任务，"
+            "不证明真实 provider/凭据/任务执行能力。",
+            "- 真实 `agent-fleet` 探针（隔离临时配置、SQLite 数据目录、coordinator 锁与 "
+            "`0600` token 文件）校验 `version`、`doctor`、`coord`、公开 `/v1/healthz`、"
+            "`/v1/version`、Bearer 保护的 `/v1/nodes` `/v1/metrics`（Prometheus 文本），并"
+            "记录顶层 `/healthz`、`/version`、`/metrics`、`/api/trace/tail` 为 404 与 "
+            "`/v1/metrics` 需要认证的 I2 契约差异；agent-fleet 未接入 tracekit，探针不注册"
+            "节点、不创建任务、不验证调度、SSE 或 agent-runtime 真实执行链。",
             "- quicktunnel、certmesh、logboat、gopaste 当前仍是设计阶段，fwdstack 的 "
             "conntrack/NAT/端口映射与 cake-control 上游接线仍未完成；本轮不宣称 I5 网络"
             "全家桶已在真实集群或真实八项目上完成，也不宣称 15 个项目全量真实联调完成。",
@@ -1571,7 +2152,7 @@ def _render(
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="P90 I5 网络全家桶链路排练")
+    parser = argparse.ArgumentParser(description="P91 I5 网络全家桶链路排练")
     parser.add_argument("--report", type=Path, default=DEFAULT_REPORT, help="Markdown 报告路径")
     parser.add_argument(
         "--fault-hop",
@@ -1604,6 +2185,21 @@ def main(argv: list[str] | None = None) -> int:
         help="真实 fwdstack 可执行文件，用于独立数据面边界探针（不替代合同替身跳）",
     )
     parser.add_argument(
+        "--tun-cake-probe",
+        metavar="PATH",
+        help="真实 tun-cake 可执行文件，用于独立数据面 HTTP/tracekit 边界探针（不替代合同替身跳）",
+    )
+    parser.add_argument(
+        "--agent-runtime",
+        metavar="PATH",
+        help="真实 agent-runtime 可执行文件，用于独立 I2 边界探针（不替代合同替身跳）",
+    )
+    parser.add_argument(
+        "--agent-fleet",
+        metavar="PATH",
+        help="真实 agent-fleet 可执行文件，用于独立 I2 边界探针（不替代合同替身跳）",
+    )
+    parser.add_argument(
         "--require-real",
         action="store_true",
         help="要求真实 tun-cake 可执行文件执行 netlink check",
@@ -1623,6 +2219,9 @@ def main(argv: list[str] | None = None) -> int:
         certwarden_binary = _resolve_service_binary(args.certwarden, name="certwarden")
         cake_control_binary = _resolve_service_binary(args.cake_control, name="cake-control")
         fwdstack_binary = _resolve_service_binary(args.fwdstack, name="fwdstack")
+        tun_cake_probe_binary = _resolve_service_binary(args.tun_cake_probe, name="tun-cake-probe")
+        agent_runtime_binary = _resolve_service_binary(args.agent_runtime, name="agent-runtime")
+        agent_fleet_binary = _resolve_service_binary(args.agent_fleet, name="agent-fleet")
     except ValueError as exc:
         print(f"错误：{exc}", file=sys.stderr)
         return 1
@@ -1634,7 +2233,7 @@ def main(argv: list[str] | None = None) -> int:
         return 1
 
     started = time.monotonic()
-    with tempfile.TemporaryDirectory(prefix="platoon-p90-i5-") as tmp_name:
+    with tempfile.TemporaryDirectory(prefix="platoon-p91-i5-") as tmp_name:
         checks, components, extra = _collect(
             Path(tmp_name),
             fault_hop=args.fault_hop,
@@ -1642,6 +2241,9 @@ def main(argv: list[str] | None = None) -> int:
             certwarden_binary=certwarden_binary,
             cake_control_binary=cake_control_binary,
             fwdstack_binary=fwdstack_binary,
+            tun_cake_probe_binary=tun_cake_probe_binary,
+            agent_runtime_binary=agent_runtime_binary,
+            agent_fleet_binary=agent_fleet_binary,
         )
         report_text = _render(
             checks,
@@ -1672,6 +2274,9 @@ def main(argv: list[str] | None = None) -> int:
         "certwarden_probe": extra.get("certwarden_probe", "not_run"),
         "cake_control_probe": extra.get("cake_control_probe", "not_run"),
         "fwdstack_probe": extra.get("fwdstack_probe", "not_run"),
+        "tun_cake_probe": extra.get("tun_cake_probe", "not_run"),
+        "agent_runtime_probe": extra.get("agent_runtime_probe", "not_run"),
+        "agent_fleet_probe": extra.get("agent_fleet_probe", "not_run"),
     }
     if args.json:
         print(json.dumps(summary, ensure_ascii=False))

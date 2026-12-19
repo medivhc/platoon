@@ -1,4 +1,4 @@
-"""P90 I5 网络全家桶链路排练脚本的验收边界。
+"""P91 I5 网络全家桶链路排练脚本的验收边界。
 
 用例只通过子进程运行 ``scripts/i5_netlink_rehearsal.py``，不 import
 ``platoon`` 内部模块。八个 I5 网络服务跳均为明确标注的合同替身，真实
@@ -6,8 +6,9 @@
 校验注册表、Prometheus 指标与共享 trace；可选真实 ``certwarden`` /
 ``cake-control`` 二进制运行独立边界探针，记录健康、就绪、认证、指标表面契约
 与差异；可选真实 ``fwdstack`` 二进制校验版本、平台、配置、有界生命周期与
-tracekit 事件并记录缺少 HTTP 接口的契约差异；探针均不替代八跳合同替身。
-报告必须保留未宣称边界。
+tracekit 事件并记录缺少 HTTP 接口的契约差异；可选真实 ``tun-cake`` 数据面、
+``agent-runtime`` 与 ``agent-fleet`` 二进制运行独立 HTTP/认证/指标/tracekit 边界探针并
+记录与 I2 标准接口的差异；探针均不替代八跳合同替身。报告必须保留未宣称边界。
 """
 
 from __future__ import annotations
@@ -65,6 +66,9 @@ def test_i5_netlink_rehearsal_contract_doubles_cover_full_chain(tmp_path: Path) 
     assert summary["certwarden_probe"] == "not_run"
     assert summary["cake_control_probe"] == "not_run"
     assert summary["fwdstack_probe"] == "not_run"
+    assert summary["tun_cake_probe"] == "not_run"
+    assert summary["agent_runtime_probe"] == "not_run"
+    assert summary["agent_fleet_probe"] == "not_run"
     assert summary["components"]["platoon"] == {
         "mode": "python_subprocess",
         "detail": "python -m platoon serve (real HTTP + trace)",
@@ -76,7 +80,7 @@ def test_i5_netlink_rehearsal_contract_doubles_cover_full_chain(tmp_path: Path) 
 
     text = report.read_text(encoding="utf-8")
     for needle in (
-        "# P90 · I5 网络全家桶链路排练报告",
+        "# P91 · I5 网络全家桶链路排练报告",
         "结论：**通过**（9/9）",
         "--contract-doubles",
         "Prometheus",
@@ -84,6 +88,9 @@ def test_i5_netlink_rehearsal_contract_doubles_cover_full_chain(tmp_path: Path) 
         "certwarden_probe=not_run",
         "cake_control_probe=not_run",
         "fwdstack_probe=not_run",
+        "tun_cake_probe=not_run",
+        "agent_runtime_probe=not_run",
+        "agent_fleet_probe=not_run",
         "链路执行",
         "trace 串联",
         "故障注入",
@@ -390,6 +397,9 @@ def test_i5_netlink_rehearsal_rejects_missing_service_probe_binaries(tmp_path: P
         ("--certwarden", "certwarden 可执行文件不存在"),
         ("--cake-control", "cake-control 可执行文件不存在"),
         ("--fwdstack", "fwdstack 可执行文件不存在"),
+        ("--tun-cake-probe", "tun-cake-probe 可执行文件不存在"),
+        ("--agent-runtime", "agent-runtime 可执行文件不存在"),
+        ("--agent-fleet", "agent-fleet 可执行文件不存在"),
     ):
         name = flag.lstrip("-")
         report = tmp_path / f"missing-{name}.md"
@@ -465,7 +475,7 @@ def test_i5_netlink_rehearsal_runs_real_service_boundary_probes(tmp_path: Path) 
 
     text = report.read_text(encoding="utf-8")
     for needle in (
-        "# P90 · I5 网络全家桶链路排练报告",
+        "# P91 · I5 网络全家桶链路排练报告",
         "结论：**通过**（11/11）",
         "certwarden_probe=real_binary",
         "cake_control_probe=real_binary",
@@ -628,7 +638,7 @@ def test_i5_netlink_rehearsal_runs_fwdstack_boundary_probe(tmp_path: Path) -> No
 
     text = report.read_text(encoding="utf-8")
     for needle in (
-        "# P90 · I5 网络全家桶链路排练报告",
+        "# P91 · I5 网络全家桶链路排练报告",
         "结论：**通过**（10/10）",
         "fwdstack_probe=real_binary",
         "真实 fwdstack 数据面边界探针",
@@ -678,3 +688,466 @@ def test_i5_netlink_rehearsal_surfaces_fwdstack_probe_failure(tmp_path: Path) ->
     assert "真实 fwdstack 数据面边界探针" in text
     assert "trace_events=0" in text
     assert "trace=-" in text
+
+
+def _write_fake_tun_cake_probe(path: Path, *, emit_trace: bool = True) -> Path:
+    script = """#!{python}
+import json
+import re
+import signal
+import sys
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+
+args = sys.argv[1:]
+
+
+def stop(*_args):
+    raise SystemExit(0)
+
+
+signal.signal(signal.SIGTERM, stop)
+if args == ["version"]:
+    print("0.7.0-test")
+    sys.exit(0)
+if "-run" not in args:
+    print("tun-cake configuration: rate=100000000 flow=triple")
+    sys.exit(0)
+metrics = args[args.index("-metrics-listen") + 1]
+port = int(metrics.rsplit(":", 1)[1])
+trace_dir = Path(args[args.index("-trace-dir") + 1])
+trace_id = args[args.index("-trace-id") + 1]
+chain_id = args[args.index("-chain-id") + 1]
+EMIT_TRACE = {emit_trace}
+if EMIT_TRACE:
+    trace_dir.mkdir(parents=True, exist_ok=True)
+    events = [
+        {
+            "v": 1,
+            "trace": trace_id,
+            "event": "session.start",
+            "kv": {"service": "tun-cake", "chain_id": chain_id},
+        },
+        {
+            "v": 1,
+            "trace": trace_id,
+            "event": "session.stop",
+            "kv": {"service": "tun-cake"},
+        },
+    ]
+    (trace_dir / "tracekit-fake-000000.ndjson").write_text(
+        "\\n".join(json.dumps(event) for event in events) + "\\n", encoding="utf-8"
+    )
+
+
+def send(handler, status, content_type, body):
+    data = body.encode("utf-8")
+    handler.send_response(status)
+    handler.send_header("Content-Type", content_type)
+    handler.send_header("Content-Length", str(len(data)))
+    handler.end_headers()
+    handler.wfile.write(data)
+
+
+class Handler(BaseHTTPRequestHandler):
+    def log_message(self, format, *args):
+        return
+
+    def do_GET(self):
+        path = self.path.split("?", 1)[0]
+        if path == "/healthz":
+            send(self, 200, "application/json", json.dumps({"ok": True, "status": "ready"}))
+        elif path == "/metrics":
+            body = (
+                "# TYPE tun_cake_build_info gauge\\n"
+                "tun_cake_build_info{version=\\"0.7.0-test\\"} 1\\n"
+                "# TYPE tun_cake_up gauge\\n"
+                "tun_cake_up 1\\n"
+            )
+            send(self, 200, "text/plain; version=0.0.4", body)
+        elif path == "/status":
+            send(self, 200, "application/json", json.dumps({"version": "0.7.0-test"}))
+        elif path == "/version":
+            send(
+                self,
+                200,
+                "application/json",
+                json.dumps({"service": "tun-cake", "version": "0.7.0-test"}),
+            )
+        else:
+            send(self, 404, "text/plain", "404 page not found")
+
+
+class Server(ThreadingHTTPServer):
+    allow_reuse_address = True
+
+
+Server(("127.0.0.1", port), Handler).serve_forever()
+"""
+    script = script.replace("{python}", sys.executable).replace(
+        "{emit_trace}", "True" if emit_trace else "False"
+    )
+    path.write_text(script, encoding="utf-8")
+    path.chmod(0o755)
+    return path
+
+
+def _write_fake_agent_runtime_probe(path: Path, *, emit_trace: bool = True) -> Path:
+    script = """#!{python}
+import json
+import os
+import signal
+import sys
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+
+args = sys.argv[1:]
+VERSION = "0.9.0-test"
+TRACE_ID = "0x1234567890abcdef"
+
+
+def stop(*_args):
+    raise SystemExit(0)
+
+
+signal.signal(signal.SIGTERM, stop)
+if args == ["version"]:
+    print(VERSION)
+    sys.exit(0)
+if args[:1] == ["doctor"]:
+    print("doctor: all required checks passed")
+    sys.exit(0)
+if args[:1] != ["serve"]:
+    sys.exit(2)
+config = json.loads(Path(args[args.index("--config") + 1]).read_text(encoding="utf-8"))
+port = int(config["listen"].rsplit(":", 1)[1])
+data_dir = Path(config["data_dir"])
+data_dir.mkdir(parents=True, exist_ok=True)
+token = "a" * 64
+token_path = data_dir / "api-token"
+token_path.write_text(token + "\\n", encoding="utf-8")
+os.chmod(token_path, 0o600)
+trace_dir = Path(os.environ["PLTN_TRACE_DIR"])
+EMIT_TRACE = {emit_trace}
+trace_events = []
+if EMIT_TRACE:
+    trace_dir.mkdir(parents=True, exist_ok=True)
+    trace_events = [
+        {
+            "v": 1,
+            "trace": TRACE_ID,
+            "event": "process.start",
+            "kv": {"command": "serve"},
+        },
+        {
+            "v": 1,
+            "trace": TRACE_ID,
+            "event": "api.request",
+            "kv": {"path": "/v1/healthz"},
+        },
+        {
+            "v": 1,
+            "trace": TRACE_ID,
+            "event": "process.stop",
+            "kv": {"command": "serve"},
+        },
+    ]
+    (trace_dir / "tracekit-fake-000000.ndjson").write_text(
+        "\\n".join(json.dumps(event) for event in trace_events) + "\\n", encoding="utf-8"
+    )
+
+
+def send(handler, status, content_type, body):
+    data = body.encode("utf-8")
+    handler.send_response(status)
+    handler.send_header("Content-Type", content_type)
+    handler.send_header("Content-Length", str(len(data)))
+    handler.end_headers()
+    handler.wfile.write(data)
+
+
+def authorized(handler):
+    return handler.headers.get("Authorization") == "Bearer " + token
+
+
+class Handler(BaseHTTPRequestHandler):
+    def log_message(self, format, *args):
+        return
+
+    def do_GET(self):
+        path, _, query = self.path.partition("?")
+        if path == "/healthz":
+            send(
+                self,
+                200,
+                "application/json",
+                json.dumps({"ok": True, "status": "ok", "version": VERSION}),
+            )
+        elif path == "/version":
+            send(self, 200, "application/json", json.dumps({"version": VERSION}))
+        elif path == "/metrics":
+            if "format=json" in query:
+                send(
+                    self,
+                    200,
+                    "application/json",
+                    json.dumps({"ok": True, "status": "ok", "requests_total": 3}),
+                )
+            else:
+                body = (
+                    "# TYPE agent_runtime_api_requests_total counter\\n"
+                    "agent_runtime_api_requests_total 3\\n"
+                )
+                send(self, 200, "text/plain; version=0.0.4", body)
+        elif path == "/v1/healthz":
+            if not authorized(self):
+                send(
+                    self,
+                    401,
+                    "application/json",
+                    json.dumps({"error": {"code": "unauthorized"}}),
+                )
+            else:
+                send(self, 200, "application/json", json.dumps({"status": "ok"}))
+        elif path == "/v1/version":
+            if not authorized(self):
+                send(
+                    self,
+                    401,
+                    "application/json",
+                    json.dumps({"error": {"code": "unauthorized"}}),
+                )
+            else:
+                send(
+                    self,
+                    200,
+                    "application/json",
+                    json.dumps({"version": VERSION, "schema_version": 1}),
+                )
+        elif path == "/api/trace/tail":
+            body = "\\n".join(json.dumps(event) for event in trace_events)
+            send(self, 200, "text/plain", body)
+        else:
+            send(self, 404, "application/json", json.dumps({"error": "not_found"}))
+
+
+class Server(ThreadingHTTPServer):
+    allow_reuse_address = True
+
+
+Server(("127.0.0.1", port), Handler).serve_forever()
+"""
+    script = script.replace("{python}", sys.executable).replace(
+        "{emit_trace}", "True" if emit_trace else "False"
+    )
+    path.write_text(script, encoding="utf-8")
+    path.chmod(0o755)
+    return path
+
+
+def _write_fake_agent_fleet_probe(path: Path, *, protect_metrics: bool = True) -> Path:
+    script = """#!{python}
+import json
+import os
+import signal
+import sys
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+
+args = sys.argv[1:]
+VERSION = "0.9.0-test"
+PROTECT_METRICS = {protect_metrics}
+
+
+def stop(*_args):
+    raise SystemExit(0)
+
+
+signal.signal(signal.SIGTERM, stop)
+if args == ["version"]:
+    print("agent-fleet 0.9.0-test (commit test, built test)")
+    sys.exit(0)
+if args[:1] == ["doctor"]:
+    print("config: ok\\ndoctor: ok")
+    sys.exit(0)
+if args[:1] != ["coord"]:
+    sys.exit(2)
+config = json.loads(Path(args[args.index("--config") + 1]).read_text(encoding="utf-8"))
+port = int(config["listen"].rsplit(":", 1)[1])
+data_dir = Path(config["data_dir"])
+data_dir.mkdir(parents=True, exist_ok=True)
+token_path = Path(config["api_token_file"])
+token = "b" * 64
+token_path.write_text(token + "\\n", encoding="utf-8")
+os.chmod(token_path, 0o600)
+
+
+def send(handler, status, content_type, body):
+    data = body.encode("utf-8")
+    handler.send_response(status)
+    handler.send_header("Content-Type", content_type)
+    handler.send_header("Content-Length", str(len(data)))
+    handler.end_headers()
+    handler.wfile.write(data)
+
+
+def authorized(handler):
+    return handler.headers.get("Authorization") == "Bearer " + token
+
+
+def unauthorized(handler):
+    send(
+        handler,
+        401,
+        "application/json",
+        json.dumps({"error": {"code": "unauthorized"}}),
+    )
+
+
+class Handler(BaseHTTPRequestHandler):
+    def log_message(self, format, *args):
+        return
+
+    def do_GET(self):
+        path = self.path.split("?", 1)[0]
+        if path == "/v1/healthz":
+            send(
+                self,
+                200,
+                "application/json",
+                json.dumps({"nodes": {}, "queue": {"queued": 0}, "status": "ok"}),
+            )
+        elif path == "/v1/version":
+            send(self, 200, "application/json", json.dumps({"version": VERSION}))
+        elif path == "/v1/nodes":
+            if not authorized(self):
+                unauthorized(self)
+            else:
+                send(self, 200, "application/json", json.dumps({"nodes": []}))
+        elif path == "/v1/metrics":
+            if PROTECT_METRICS and not authorized(self):
+                unauthorized(self)
+            else:
+                body = (
+                    "# TYPE fleet_queue_depth gauge\\n"
+                    "fleet_queue_depth 0\\n"
+                )
+                send(self, 200, "text/plain; version=0.0.4", body)
+        else:
+            send(self, 404, "application/json", json.dumps({"error": "not_found"}))
+
+
+class Server(ThreadingHTTPServer):
+    allow_reuse_address = True
+
+
+Server(("127.0.0.1", port), Handler).serve_forever()
+"""
+    script = script.replace("{python}", sys.executable).replace(
+        "{protect_metrics}", "True" if protect_metrics else "False"
+    )
+    path.write_text(script, encoding="utf-8")
+    path.chmod(0o755)
+    return path
+
+
+def test_i5_netlink_rehearsal_runs_p91_boundary_probes(tmp_path: Path) -> None:
+    report = tmp_path / "p91-i5-boundary-probes.md"
+    tun_cake = _write_fake_tun_cake_probe(tmp_path / "tun-cake")
+    runtime = _write_fake_agent_runtime_probe(tmp_path / "agent-runtime")
+    fleet = _write_fake_agent_fleet_probe(tmp_path / "agent-fleet")
+    result = subprocess.run(
+        [
+            sys.executable,
+            str(SCRIPT),
+            "--contract-doubles",
+            "--tun-cake-probe",
+            str(tun_cake),
+            "--agent-runtime",
+            str(runtime),
+            "--agent-fleet",
+            str(fleet),
+            "--report",
+            str(report),
+            "--json",
+        ],
+        cwd=REPO,
+        text=True,
+        capture_output=True,
+        timeout=120,
+        check=False,
+    )
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    summary = json.loads(result.stdout)
+    assert summary["ok"] is True
+    assert summary["total"] == 12
+    assert summary["passed"] == 12
+    assert summary["failed"] == 0
+    assert summary["tun_cake_probe"] == "real_binary"
+    assert summary["agent_runtime_probe"] == "real_binary"
+    assert summary["agent_fleet_probe"] == "real_binary"
+    assert summary["components"]["tun-cake-probe"]["mode"] == "real_binary"
+    assert summary["components"]["agent-runtime-probe"]["mode"] == "real_binary"
+    assert summary["components"]["agent-fleet-probe"]["mode"] == "real_binary"
+    for hop in HOPS:
+        assert summary["components"][hop]["mode"] == "contract_double"
+    assert summary["components"]["tun-cake"]["mode"] == "contract_double"
+    assert summary["components"]["fwdstack"]["mode"] == "contract_double"
+
+    text = report.read_text(encoding="utf-8")
+    for needle in (
+        "# P91 · I5 网络全家桶链路排练报告",
+        "结论：**通过**（12/12）",
+        "tun_cake_probe=real_binary",
+        "agent_runtime_probe=real_binary",
+        "agent_fleet_probe=real_binary",
+        "真实 tun-cake 数据面边界探针",
+        "真实 agent-runtime 边界探针",
+        "真实 agent-fleet 边界探针",
+        "contract_gap=no-trace-tail",
+        "contract_gap=v1-prefix/metrics-auth/no-trace-tail",
+        "`contract_double`",
+        "不宣称 15 个项目全量真实联调完成",
+    ):
+        assert needle in text
+
+
+def test_i5_netlink_rehearsal_surfaces_p91_boundary_probe_failures(tmp_path: Path) -> None:
+    report = tmp_path / "p91-i5-boundary-failure.md"
+    runtime = _write_fake_agent_runtime_probe(tmp_path / "agent-runtime-no-trace", emit_trace=False)
+    fleet = _write_fake_agent_fleet_probe(tmp_path / "agent-fleet-open-metrics", protect_metrics=False)
+    result = subprocess.run(
+        [
+            sys.executable,
+            str(SCRIPT),
+            "--contract-doubles",
+            "--agent-runtime",
+            str(runtime),
+            "--agent-fleet",
+            str(fleet),
+            "--report",
+            str(report),
+            "--json",
+        ],
+        cwd=REPO,
+        text=True,
+        capture_output=True,
+        timeout=120,
+        check=False,
+    )
+
+    assert result.returncode == 1, result.stdout + result.stderr
+    summary = json.loads(result.stdout)
+    assert summary["ok"] is False
+    assert summary["total"] == 11
+    assert summary["passed"] == 9
+    assert summary["failed"] == 2
+    assert summary["tun_cake_probe"] == "not_run"
+    assert summary["agent_runtime_probe"] == "real_binary"
+    assert summary["agent_fleet_probe"] == "real_binary"
+    text = report.read_text(encoding="utf-8")
+    assert "结论：**失败**（9/11）" in text
+    assert "真实 agent-runtime 边界探针" in text
+    assert "真实 agent-fleet 边界探针" in text
+    assert "metrics_noauth=200" in text

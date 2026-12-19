@@ -15,8 +15,8 @@ P83 补齐 macOS CI 矩阵与跨平台 PowerShell 语法守护，
 P84 补齐 I3/I4 重派入口 `POST /api/redispatch`，
 P85 补齐缺 `python3-venv` 时的安装 fail-fast 与发行版安装指引，
 P86 补齐 G-INT 故障注入闭环排练脚本与真实 platoon / floweye / watchtower-go / nexus-ui 证据，
-P87 扩展长稳/回放与重派循环并完成全量耗时 Top-20 与最慢模块归因，P88 完成第三轮长稳回归、全量基线核对与最慢用例建议；
-全量测试 `828 passed, 6 skipped`，MVP 功能点覆盖 `51/51`。
+P87 扩展长稳/回放与重派循环并完成全量耗时 Top-20 与最慢模块归因，P88 完成第三轮长稳回归、全量基线核对与最慢用例建议，P89 完成第四轮长稳回归并继续优化最慢用例等待路径；
+全量测试 `831 passed, 6 skipped`，MVP 功能点覆盖 `51/51`。
 
 ## P46 · GA 打磨（`p46-ga-polish`）
 
@@ -959,3 +959,32 @@ nexus-ui（I3）驾驶舱与 watchtower-go（I4）巡检器的重派调用链真
 - 长稳 64 轮单用例 0.36s / 44,296 KiB；重派 48 轮单用例 0.44s / 48,492 KiB；
   G-INT 48 轮 0.34s / 39,124 KiB。
 - 验收记录：[`docs/acceptance/p88-par-soak.md`](acceptance/p88-par-soak.md)。
+
+
+## P89 · 第四轮长稳回归与最慢用例持续加速（`p89-par-soak`）
+
+**主题**：在 P88-next 合入后的 `831 passed, 6 skipped` 基线上核对全量 pytest 基线，
+把长稳/回放与重派循环扩到第四轮并记录单用例耗时与内存峰值，同时把 P88 识别出的
+短等待类最慢用例从固定 sleep 改为按需轮询/缩放参数；保留真实安装旅程语义，不改产品行为。
+
+### 目标清单
+
+- [x] 基于 `origin/main@f26fee4` 新建 `p89-par-soak`，不修改或推送 `main`。
+- [x] 核对全量基线（837 条收集，`831 passed, 6 skipped`），修复 ROADMAP 等文档计数漂移。
+- [x] 将长稳/回放闭环由 64 轮扩展到 72 轮（144 个任务），保留断线截断恢复回放。
+- [x] 将 `POST /api/redispatch` 与 G-INT 排练链路长稳循环由 48 轮扩展到 56 轮。
+- [x] 优化过期邀请、审批等待、发布演练超时与监督 idle 用例的固定等待路径。
+- [x] 用 `/usr/bin/time -v` 记录第四轮单用例墙钟耗时与最大常驻内存峰值。
+- [x] 新增验收记录并同步 README 验收索引、ROADMAP/PLATFORMS/跨平台当前计数。
+
+### 非目标
+
+- 不改变任务状态机、调度、HTTP 路由语义、错误码、录制格式、依赖或版本号。
+- 不跳过真实安装旅程的安装步骤；不把绝对耗时作为 CI 硬门槛；不创建 tag。
+
+### 执行结果（2026-12-19）
+
+- 全量基线 `831 passed, 6 skipped`（837 条收集）；首轮发现 ROADMAP 计数漂移并已修复。
+- 长稳 72 轮单用例 0.28s / 44,960 KiB；重派 56 轮单用例 0.30s / 38,720 KiB；
+  G-INT 56 轮 0.38s / 38,628 KiB；两 HTTP 用例同进程 0.49s / 38,704 KiB。
+- 验收记录：[`docs/acceptance/p89-par-soak.md`](acceptance/p89-par-soak.md)。

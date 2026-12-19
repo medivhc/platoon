@@ -129,8 +129,8 @@ def test_F_REC_002_v_replay_rejects_a_recording_truncated_when_the_producer_disc
 def test_F_REC_002_w_long_run_repeated_task_cycles_stay_consistent_and_replayable(
     api, launch, model, tmp_path: Path
 ) -> None:
-    """长稳回归：连续 20 轮完整任务闭环后无残留状态，录制仍可确定性回放。"""
-    cycles = 20
+    """长稳回归：连续 24 轮完整任务闭环，断线半写后重连恢复仍可确定性回放。"""
+    cycles = 24
     pm_script: list[dict[str, Any]] = []
     for _ in range(cycles):
         pm_script.extend(
@@ -170,7 +170,17 @@ def test_F_REC_002_w_long_run_repeated_task_cycles_stay_consistent_and_replayabl
 
     expected = _snapshot(org, all_task_ids)
     path = org.export_recording(tmp_path / "soak.rec")
-    replayed = api.replay(path, model=ForbiddenModel())
+    payload = path.read_text(encoding="utf-8")
+
+    # 生产端断连留下截断文件：必须报 invalid_recording，重连原子替换后恢复可回放。
+    interrupted = tmp_path / "soak-interrupted.rec"
+    interrupted.write_text(payload[: max(1, len(payload) // 2)], encoding="utf-8")
+    expect_error(lambda: api.replay(interrupted, model=ForbiddenModel()), ERR_INVALID_RECORDING)
+    staging = tmp_path / "soak-reconnected.tmp"
+    staging.write_text(payload, encoding="utf-8")
+    staging.replace(interrupted)
+
+    replayed = api.replay(interrupted, model=ForbiddenModel())
     try:
         assert _snapshot(replayed, all_task_ids) == expected
     finally:

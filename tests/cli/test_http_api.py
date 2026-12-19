@@ -15,7 +15,6 @@ from typing import Any
 
 import pytest
 
-from tests.support import write_text
 from tests.support.http import request_json, request_text, serve_org, wait_for_approval
 
 TOKEN = "w18-secret"
@@ -149,7 +148,7 @@ def _serve(tmp_path: Path, spec_text: str, script_text: str):
         cwd=tmp_path,
         spec_path=spec,
         script_path=script,
-        record_dir=tmp_path / "recordings",
+        record_dir=record_dir,
         token=TOKEN,
     )
 

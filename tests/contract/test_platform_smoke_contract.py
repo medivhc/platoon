@@ -3,10 +3,10 @@
 P65 并行线把 Windows / Android 的平台验收从散落的运行记录收敛成一张看板。
 本契约固定四类边界：
 
-- 清单必须包含 PS-01 ～ PS-10 的稳定 ID，且每行都有平台、检查与通过条件；
+- 清单必须包含 PS-01 ～ PS-11 的稳定 ID，且每行都有平台、检查与通过条件；
 - 状态词只能是 ``PASS`` / ``PARTIAL`` / ``BLOCKED`` / ``NOT RUN``；
 - 没有 Windows 整机 runner 时，Windows 不能标 ``PASS``；Android 标 ``PASS``
-  必须同时有 Termux、``20 passed`` 与 ``verified: true`` 证据；
+  必须同时有 Termux、``22 passed`` 与 ``verified: true`` 证据；
 - 看板必须引用 ``origin/main@<sha>`` 复跑基线，Linux 计数不能高于 README 的当前计数。
 """
 
@@ -33,6 +33,7 @@ REQUIRED_CHECKS = {
     "PS-08": ("Windows", "windows-latest"),
     "PS-09": ("通用", "wheel"),
     "PS-10": ("CI", "windows-latest"),
+    "PS-11": ("macOS", "macos-latest"),
 }
 STATUSES = {"PASS", "PARTIAL", "BLOCKED", "NOT RUN"}
 SEPARATOR = re.compile(r":?-{3,}:?")
@@ -112,6 +113,10 @@ def validate_board(text: str, *, readme_passed: int | None = None) -> list[str]:
     if ps09 is not None and "py3-none-any" not in ps09[2]:
         problems.append("PS-09 必须固定通用 wheel 名称")
 
+    ps11 = checks.get("PS-11")
+    if ps11 is not None and "macos-latest" not in ps11[2]:
+        problems.append("PS-11 必须注明 macos-latest")
+
     status_rows = _table(text, STATUS_HEADER)
     if not status_rows:
         problems.append("缺少平台状态看板表")
@@ -140,7 +145,7 @@ def validate_board(text: str, *, readme_passed: int | None = None) -> list[str]:
     android = status.get("Android")
     if android is not None and android[0] == "PASS":
         evidence = " ".join(android)
-        for needle in ("Termux", "20 passed", "verified: true"):
+        for needle in ("Termux", "22 passed", "verified: true"):
             if needle not in evidence:
                 problems.append(f"Android PASS 缺少证据：{needle}")
 
@@ -178,7 +183,8 @@ def test_platforms_guide_links_the_board_and_keeps_boundaries() -> None:
     assert "tests/contract/test_platform_smoke_contract.py" in guide
     assert "windows-latest" in guide
     assert "Termux aarch64" in guide
-    assert "未单独执行" in guide
+    assert "macos-latest" in guide
+    assert "本地无 macOS runner" in guide
     assert "本地仅脚本解析与分支单测" in guide
 
 
@@ -208,7 +214,7 @@ def test_windows_cannot_be_marked_pass_without_a_windows_runner() -> None:
 
 def test_android_pass_requires_termux_and_replay_evidence() -> None:
     text = BOARD.read_text(encoding="utf-8").replace(
-        "| PASS | QEMU aarch64；20 passed；`t1=succeeded`，`verified: true` |",
+        "| PASS | QEMU aarch64；22 passed, 1 skipped；`t1=succeeded`，`verified: true` |",
         "| PASS | QEMU aarch64 |",
         1,
     )
@@ -219,11 +225,23 @@ def test_android_pass_requires_termux_and_replay_evidence() -> None:
 
 
 def test_missing_main_baseline_is_rejected() -> None:
-    text = re.sub(r"origin/main@[0-9a-f]{7,40}", "main", BOARD.read_text(encoding="utf-8"), count=1)
+    text = re.sub(r"origin/main@[0-9a-f]{7,40}", "main", BOARD.read_text(encoding="utf-8"))
 
     problems = validate_board(text)
 
     assert any("origin/main@" in problem for problem in problems)
+
+
+def test_macos_cannot_be_marked_pass_without_a_macos_runner() -> None:
+    text = BOARD.read_text(encoding="utf-8").replace(
+        "| macOS x86_64 / arm64 | 无本地 runner；CI `macos-latest` | PS-11 | NOT RUN |",
+        "| macOS x86_64 / arm64 | 无本地 runner；CI `macos-latest` | PS-11 | PASS |",
+        1,
+    )
+
+    problems = validate_board(text)
+
+    assert any("macOS" in problem and "PASS" in problem for problem in problems)
 
 
 def test_unknown_status_word_is_rejected() -> None:

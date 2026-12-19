@@ -3,7 +3,7 @@
 Platoon 核心是纯 Python，跨平台差异集中在解释器位置、shell 引号规则、路径分隔符、信号与
 文件权限。本页说明各平台能做什么、怎么安装、和 Linux 有什么差异，以及 CI 如何验证。
 
-> 最近一次基于 `main@1f765b3` 的平台验收看板见
+> 最近一次基于 `main@b396c6a` 的平台验收看板见
 > [跨平台验收看板（2026-12）](cross-platform.md)：Linux 全量、Termux arm64 实测，
 > Windows/macOS 的覆盖边界、平台 smoke 清单与复现命令。
 
@@ -14,8 +14,8 @@ Platoon 核心是纯 Python，跨平台差异集中在解释器位置、shell �
 
 | 平台 | 架构 | 定位 | 测试状态 |
 | --- | --- | --- | --- |
-| Linux | x86_64 / arm64 | 完整节点：组织、工作区、录制回放、HTTP、滚动升级 | 全量 CI；本地 `739 passed, 4 skipped` |
-| macOS | x86_64 / arm64 | 完整节点（除滚动升级的系统级部署脚本） | 与 Linux 同一套 POSIX 路径；未单独执行 |
+| Linux | x86_64 / arm64 | 完整节点：组织、工作区、录制回放、HTTP、滚动升级 | 全量 CI；本地 `811 passed, 5 skipped` |
+| macOS | x86_64 / arm64 | 完整节点（除滚动升级的系统级部署脚本） | 与 Linux 同一套 POSIX 路径；CI `macos-latest`；本地无 macOS runner |
 | Windows 10/11 | amd64 | 完整 worker 节点；单命令脚本使用 PowerShell | CI `windows-latest`；本地仅脚本解析与分支单测 |
 | Android / Termux | arm64 (aarch64) | 轻量 worker：验收、文档、回放类任务 | CI Termux aarch64 容器；本地 QEMU 复跑通过 |
 
@@ -204,7 +204,7 @@ python -m pytest -q
 
 | 任务 | Runner | 覆盖 |
 | --- | --- | --- |
-| `test` | `ubuntu-latest` + `windows-latest`，Python 3.11/3.12/3.13 | 跨平台测试；Windows 跳过仅 POSIX 的发布脚本用例 |
+| `test` | `ubuntu-latest` + `windows-latest` + `macos-latest`，Python 3.11/3.12/3.13 | 跨平台测试；Windows 跳过仅 POSIX 的发布脚本用例 |
 | `android-arm64` | `ubuntu-latest` + QEMU + `termux/termux-docker:aarch64` | Android/Termux/arm64 上的核心 pytest 与回放 |
 | `lint` / `release` | `ubuntu-latest` | ruff、mypy、版本、构建与干净安装 |
 
@@ -219,6 +219,9 @@ python -m pytest -q
 
 # 只跑跨平台兼容层与文档守护
 pytest tests/platform -q
+
+# 有 pwsh/powershell 时额外解析 6 个 Windows 入口脚本（无则跳过）
+pytest tests/platform/test_powershell_syntax.py -q
 ```
 
 各平台的真实执行证据、`PASS` / `PARTIAL` / `BLOCKED` / `NOT RUN` 状态与 smoke 清单

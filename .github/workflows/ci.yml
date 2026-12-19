@@ -54,7 +54,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest]
+        os: [ubuntu-latest, windows-latest, macos-latest]
         python: ["3.11", "3.12", "3.13"]
     env:
       # 因"功能未实现"而失败的用例记为 xfail；其它失败照常让 CI 失败。见 tests/e2e/conftest.py

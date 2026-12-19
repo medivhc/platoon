@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import os
 import queue
+import socket
 import subprocess
 import sys
 import threading
@@ -62,9 +63,9 @@ def run_cli(
     cwd: Path | None = None,
     input_text: str | None = None,
     timeout: float = 120,
-    env: Mapping[str, str] | None = None,
+    env_extra: Mapping[str, str] | None = None,
 ) -> subprocess.CompletedProcess[str]:
-    """运行任意命令；``env=None`` 表示继承当前进程环境。"""
+    """以 ``python -m platoon`` 运行 CLI，返回完整子进程结果。"""
     return subprocess.run(
         [sys.executable, "-m", "platoon", *args],
         cwd=cwd or REPO,
@@ -145,6 +146,13 @@ def stderr_when_stopped(proc: subprocess.Popen[str]) -> str:
             proc.kill()
     assert proc.stderr is not None
     return proc.stderr.read()
+
+
+def free_port() -> int:
+    """返回一个当前空闲的本地端口。"""
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
+        sock.bind(("127.0.0.1", 0))
+        return int(sock.getsockname()[1])
 
 
 def project_version() -> str:

@@ -12,6 +12,7 @@ def test_platforms_document_covers_install_limits_and_differences() -> None:
 
     for needle in (
         "Windows",
+        "macOS",
         "Android",
         "Termux",
         "install.ps1",
@@ -28,10 +29,12 @@ def test_readme_links_the_platform_guide() -> None:
     assert "docs/PLATFORMS.md" in readme
 
 
-def test_ci_runs_windows_and_android_arm64() -> None:
+def test_ci_runs_windows_macos_and_android_arm64() -> None:
     ci = (REPO / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
 
+    assert "os: [ubuntu-latest, windows-latest, macos-latest]" in ci
     assert "windows-latest" in ci
+    assert "macos-latest" in ci
     assert "termux/termux-docker:aarch64" in ci
     assert "android" in ci.lower()
 

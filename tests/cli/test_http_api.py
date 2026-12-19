@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 import json
+import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
 from functools import partial
@@ -15,7 +16,7 @@ from typing import Any
 import pytest
 
 from tests.support import write_text
-from tests.support.http import request_json, request_text, serve_org
+from tests.support.http import request_json, request_text, serve_org, wait_for_approval
 
 TOKEN = "w18-secret"
 
@@ -145,7 +146,7 @@ def _serve(tmp_path: Path, spec_text: str, script_text: str):
         cwd=tmp_path,
         spec_path=spec,
         script_path=script,
-        record_dir=record_dir,
+        record_dir=tmp_path / "recordings",
         token=TOKEN,
     )
 

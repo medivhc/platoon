@@ -128,3 +128,39 @@ def test_child_env_defaults_to_utf8_without_overriding_user_values(
     env = platforms.child_env({"PYTHONUTF8": "0", "PYTHONIOENCODING": "gbk"})
     assert env["PYTHONUTF8"] == "0"
     assert env["PYTHONIOENCODING"] == "gbk"
+
+
+def test_platform_name_covers_windows_macos_linux_and_android(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(platforms, "WINDOWS", True)
+    assert platforms.platform_name() == "windows"
+
+    monkeypatch.setattr(platforms, "WINDOWS", False)
+    monkeypatch.delenv("ANDROID_ROOT", raising=False)
+    monkeypatch.delenv("PREFIX", raising=False)
+    monkeypatch.setattr(platforms.sys, "platform", "darwin")
+    assert platforms.platform_name() == "macos"
+
+    monkeypatch.setattr(platforms.sys, "platform", "linux")
+    assert platforms.platform_name() == "linux"
+
+    monkeypatch.setenv("ANDROID_ROOT", "/system")
+    monkeypatch.setenv("PREFIX", "/data/data/com.termux/files/usr")
+    assert platforms.platform_name() == "android"
+
+
+def test_macos_posix_branch_uses_bin_and_bash(monkeypatch: pytest.MonkeyPatch) -> None:
+    assert platforms.venv_bin_dir(".venv", windows=False) == Path(".venv") / "bin"
+    assert platforms.venv_executable("platoon", ".venv", windows=False) == Path(".venv") / "bin" / "platoon"
+    monkeypatch.setattr(
+        platforms.shutil,
+        "which",
+        lambda name: "/bin/bash" if name == "bash" else None,
+    )
+
+    assert platforms.shell_argv("python -m pytest | tee log", shell="bash") == [
+        "/bin/bash",
+        "-c",
+        "python -m pytest | tee log",
+    ]

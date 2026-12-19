@@ -8,7 +8,7 @@
 > token 邀请与浏览器接受页、成员分页筛选、移除/角色变更与可查询审计日志；
 > HTTP 渠道提供 `/metrics`（JSON/Prometheus）与 `/dashboard` 发布后监控视图。
 
-> 仓库按 spec-driven TDD 推进，当前 `822 passed, 5 skipped`，MVP 功能点覆盖 `51/51`。
+> 仓库按 spec-driven TDD 推进，当前 `825 passed, 5 skipped`，MVP 功能点覆盖 `51/51`。
 
 **第一次使用按这个顺序走：**
 
@@ -451,6 +451,9 @@ python -m build                   # 生成 sdist 与 wheel
 python scripts/verify_release.py  # 全新 venv 安装 wheel 并跑通 run → replay
 python scripts/e2e_release.py     # 一键验收并更新 docs/acceptance/p11-release-e2e.md
 python scripts/members_e2e.py --source  # 成员流验收并更新 docs/acceptance/p46-members-e2e.md
+python scripts/gint_rehearsal.py --contract-doubles  # G-INT 故障注入闭环（合同替身，CI 可跑）
+python scripts/gint_rehearsal.py --watchtower <bin> --nexus-ui <bin> --floweye <bin> --require-real
+                                        # G-INT 闭环真实二进制取证，默认更新 docs/acceptance/p86-gint-rehearsal.md
 make e2e                          # 统一套件：journey + smoke + members + release
 make e2e-quick                    # 快速回归：smoke + members
 python scripts/rolling_upgrade.py status --root /srv/platoon --json  # 升级/回滚状态
@@ -470,6 +473,7 @@ python scripts/rolling_upgrade.py status --root /srv/platoon --json  # 升级/�
 - [W-40 跨平台矩阵补齐（P83）](docs/acceptance/p83-xplat-macos.md)：macOS CI 矩阵、跨平台 PowerShell 语法守护与回归证据
 - [I3/I4 重派入口（P84）](docs/acceptance/p84-i3-redispatch.md)：`POST /api/redispatch` 鉴权、校验、任务转派与 nexus-ui / watchtower-go 对接证据
 - [安装前置探测与 venv fail-fast（P85）](docs/acceptance/p85-install-venv-fail-fast.md)：缺 `python3-venv` 时立即中止、发行版安装提示与回归证据
+- [G-INT 故障注入闭环排练（P86）](docs/acceptance/p86-gint.md)：探测发现 → trace 定位 → platoon 重派 → 修复 → nexus-ui 全程可见，附真实二进制证据报告与合同替身边界
 - [新手教程](docs/tutorial/README.md)：安装 → 首个任务 → 验收闭环 → 成员与审批 → 回放与对比五篇，附 [FAQ](docs/tutorial/FAQ.md)
 - [5 分钟快速上手](docs/QUICKSTART.md)：安装、单命令 demo、回放、取消与清理
 - [用户指南](docs/USER-GUIDE.md)：组织声明、CLI、任务模型、频道/知识、错误码与排查

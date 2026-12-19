@@ -34,6 +34,7 @@
 | 19 | 待审批录制回放 | 安装后的 `platoon run` + `submit` → 等待审批 → `export` → `replay` | `test_cli_replay_pending_approval_journey` |
 | 20 | 取消审批后的父子回放 | 安装后的 `platoon run` + `takeover cancel` → 父任务失败 → `replay` | `test_cli_replay_cancelled_approval_journey` |
 | 21 | 安装后 CLI 错误路径 | `validate` 缺失/非法声明、`run` 非法脚本与 `record-dir`、`replay` 目录、远程审批连接失败/缺 payload | `test_cli_install_run_and_error_paths_journey` |
+| 22 | G-INT 故障注入闭环排练 | `scripts/gint_rehearsal.py --contract-doubles`（CI）/ `--require-real`（真实二进制取证） | `tests/acceptance/test_gint_rehearsal.py` |
 
 ## 运行
 
@@ -51,7 +52,12 @@ make e2e-quick                           # 快速回归：smoke + members
 python scripts/journey_e2e.py --report docs/acceptance/p27-user-journey.md
 python scripts/members_e2e.py --source --report docs/acceptance/p46-members-e2e.md
 python scripts/e2e_release.py --report docs/acceptance/p11-release-e2e.md
+python scripts/gint_rehearsal.py --contract-doubles --report /tmp/opencode/p86-gint-rehearsal-double.md
+python scripts/gint_rehearsal.py --watchtower <watchtower> --nexus-ui <nexus-ui> --floweye <floweye> --require-real
 ```
+
+`gint_rehearsal.py` 的自动化用例只跑 `--contract-doubles`，不依赖 Go 工具链；真实二进制证据
+由维护者用 `--require-real` 单独产出，报告会逐项标注真实模式或合同替身。
 
 最近一次 GA 验收边界加固记录在
 [`docs/acceptance/p58-ga-acceptance.md`](../../docs/acceptance/p58-ga-acceptance.md)：
@@ -62,7 +68,7 @@ python scripts/e2e_release.py --report docs/acceptance/p11-release-e2e.md
 
 ## 发布前检查
 
-- [ ] 二十一条验收路径全部通过
+- [ ] 二十二条验收路径全部通过
 - [ ] `README.md` 的「5 分钟快速上手」命令与 `scripts/` 实际行为一致
 - [ ] `examples/demo/run.json` 能被当前版本回放
 - [ ] `scripts/clean.sh` 不会误删源码、`.git` 或 `examples/`

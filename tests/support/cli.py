@@ -56,27 +56,6 @@ def repo_env(*, extra: Mapping[str, str] | None = None) -> dict[str, str]:
     return env_with_pythonpath(SRC, REPO, extra=extra)
 
 
-def run_command(
-    args: Sequence[str],
-    *,
-    cwd: Path = REPO,
-    input_text: str | None = None,
-    timeout: float = 120,
-    env: Mapping[str, str] | None = None,
-) -> subprocess.CompletedProcess[str]:
-    """运行任意命令；``env=None`` 表示继承当前进程环境。"""
-    return subprocess.run(
-        list(args),
-        cwd=cwd,
-        env=None if env is None else dict(env),
-        input=input_text,
-        text=True,
-        capture_output=True,
-        timeout=timeout,
-        check=False,
-    )
-
-
 def run_cli(
     args: Sequence[str],
     *,
@@ -90,6 +69,27 @@ def run_cli(
         [sys.executable, "-m", "platoon", *args],
         cwd=cwd or REPO,
         env=process_env(extra=env_extra),
+        input=input_text,
+        text=True,
+        capture_output=True,
+        timeout=timeout,
+        check=False,
+    )
+
+
+def run_command(
+    args: Sequence[str],
+    *,
+    cwd: Path = REPO,
+    input_text: str | None = None,
+    timeout: float = 120,
+    env: Mapping[str, str] | None = None,
+) -> subprocess.CompletedProcess[str]:
+    """运行任意命令；``env=None`` 表示继承当前进程环境。"""
+    return subprocess.run(
+        list(args),
+        cwd=cwd,
+        env=None if env is None else dict(env),
         input=input_text,
         text=True,
         capture_output=True,

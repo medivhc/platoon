@@ -85,10 +85,21 @@ go run ./cmd/nexus-ui -registry /home/appen/repos/platoon/docs/integration-regis
 
 # watchtower-go 巡检
 go run ./cmd/watchtower -registry /home/appen/repos/platoon/docs/integration-registry.md
+
+# G-INT 故障注入闭环排练（脚本生成含 platoon + floweye 的临时注册表）
+python scripts/gint_rehearsal.py --contract-doubles
+python scripts/gint_rehearsal.py \
+  --watchtower /path/to/watchtower --nexus-ui /path/to/nexus-ui \
+  --floweye /path/to/floweye --require-real
 ```
 
 注册表只负责发现地址与路径，不包含令牌；需要鉴权的服务在演示/部署侧通过环境变量或
 反向代理注入凭据。I2 验收记录见
 [`docs/acceptance/p82-i2-standard-interfaces.md`](acceptance/p82-i2-standard-interfaces.md)，
 I3/I4 重派入口验收记录见
-[`docs/acceptance/p84-i3-redispatch.md`](acceptance/p84-i3-redispatch.md)。
+[`docs/acceptance/p84-i3-redispatch.md`](acceptance/p84-i3-redispatch.md)，
+G-INT 闭环排练记录见
+[`docs/acceptance/p86-gint.md`](acceptance/p86-gint.md) 与
+[`docs/acceptance/p86-gint-rehearsal.md`](acceptance/p86-gint-rehearsal.md)。排练脚本的临时
+注册表只覆盖 platoon 与目标 floweye；`watchtower-go` / `nexus-ui` 作为编排组件运行，
+不写入该临时注册表，也不改变本文件作为 6 个演示服务正式注册表的角色。

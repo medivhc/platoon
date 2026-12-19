@@ -7,21 +7,17 @@
 
 ### 当前基线
 
-- 全量测试 `822 passed, 5 skipped`，MVP 功能点覆盖 `51/51`。
-
-### 测试
-
-- 长稳/回放与 P85 接口覆盖（P86）：`tests/e2e/test_rec_stability.py` 长稳闭环从 40 轮
-  扩展到 48 轮（96 个任务），继续覆盖断线截断 `invalid_recording` 与重连原子替换后的
-  确定性回放；`POST /api/redispatch` 长稳循环从 24 轮扩展到 32 轮；新增安装器
-  venv/ensurepip 前置探测与 fail-fast 12 轮多路径重复回归（缺 venv、venv 命令失败、
-  缺 ensurepip 提示），校验无半成品目录、稳定错误提示且无 `Traceback` / 网络误导；
-  收敛 P85 两条分支合并遗留的 `tests/support/cli.py` 重复定义；记录真实基线
-  `821 passed, 5 skipped`（166.21s）的目录耗时分布。验收记录见
-  [`docs/acceptance/p86-par-stability.md`](docs/acceptance/p86-par-stability.md)。
+- 全量测试 `825 passed, 5 skipped`，MVP 功能点覆盖 `51/51`。
 
 ### 新增
 
+- G-INT 故障注入闭环排练（P86，issue #53）：新增 `scripts/gint_rehearsal.py`，启动真实
+  `platoon serve` 与 tracekit，覆盖探测发现、trace 定位、`POST /api/redispatch` 重派、
+  重派任务交付、目标修复与 nexus-ui 故障/恢复全程可见；优先驱动真实 floweye /
+  watchtower-go / nexus-ui 可执行文件，缺失时回退到明确标注的合同替身，`--require-real`
+  强制三者全真实，`--contract-doubles` 供无 Go 的 CI 回归。脚本输出 JSON 摘要与带组件模式
+  的 Markdown 报告，明确不宣称 15 项目全量真实联调或真实集群故障注入。验收记录见
+  [`docs/acceptance/p86-gint.md`](docs/acceptance/p86-gint.md)。
 - I3/I4 重派入口（P84）：`POST /api/redispatch` 接收 nexus-ui 驾驶舱与 watchtower-go
   巡检器发送的 `work_package`（必填）及可选 `reason`、`service`、`detail`、`to`，
   校验后为组织创建可查询、可录制回放的任务，并返回 `202` JSON（`ok`、`redispatched`、
@@ -32,8 +28,9 @@
 
 ### 修复
 
-- 修复 P85 合并遗留的 `tests/support/cli.py` 重复定义（`process_env` / `cli_env` /
-  `run_cli`），收敛为单一来源并保持既有测试支撑契约；对外产品行为不变。
+- 测试支撑回归（P86）：修复 P85 合并再次引入的 `tests/support/cli.py` 重复定义
+  （`process_env` / `cli_env` / `run_cli`）及其导致的 `process_env ↔ src_env` 递归，
+  恢复 `ruff check` 与 CLI 测试夹具；新增环境辅助与子进程回归用例。对外产品行为不变。
 - 安装前置探测（P85，issue #52）：`install.sh` 在创建 venv 前检查 `venv` / `ensurepip`；
   缺少 `python3-venv` 或 `python -m venv` 失败时立即中止，并按 Debian/Ubuntu、
   Fedora/RHEL/CentOS、Alpine、Arch、openSUSE 与 macOS 给出对应安装命令，不再落入

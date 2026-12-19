@@ -190,9 +190,40 @@ dev:
 """
 
 
+REDISPATCH_SOAK_CYCLES = 24
+
+
+def _redispatch_soak_script(cycles: int) -> str:
+    lines = ["pm:"]
+    lines.extend("  - {action: deliver, status: success, artifact: soak-pm}" for _ in range(cycles))
+    lines.append("dev:")
+    lines.extend("  - {action: deliver, status: success, artifact: soak-dev}" for _ in range(cycles))
+    return "\n".join(lines) + "\n"
+
+
 @pytest.fixture
 def redispatch_server(tmp_path: Path):
     yield from _serve(tmp_path, REDISPATCH_SPEC, REDISPATCH_SCRIPT)
+
+
+@pytest.fixture
+def redispatch_soak_server(tmp_path: Path):
+    spec = tmp_path / "org.yaml"
+    script = tmp_path / "script.yaml"
+    spec.write_text(REDISPATCH_SPEC, encoding="utf-8")
+    script.write_text(_redispatch_soak_script(REDISPATCH_SOAK_CYCLES), encoding="utf-8")
+    server = serve_org(
+        cwd=tmp_path,
+        spec_path=spec,
+        script_path=script,
+        record_dir=tmp_path / "recordings",
+        token=TOKEN,
+    )
+    url = next(server)
+    try:
+        yield url
+    finally:
+        server.close()
 
 
 @pytest.fixture
@@ -1087,6 +1118,77 @@ def test_F_COMM_004_redispatch_accepts_peers_and_turns_them_into_tasks(
         assert status == 200
     assert delegated["state"] == "succeeded"
     assert delegated["result"] == {"artifact": "dev-fix"}
+
+
+@pytest.mark.feature("F-COMM-004")
+def test_F_COMM_004_redispatch_long_run_repeated_cycles_stay_consistent(
+    redispatch_soak_server: str,
+):
+    """长稳回归：连续 24 轮重派（默认根角色与显式 dev 交替）全部生成任务并稳定收口。"""
+    cycles = REDISPATCH_SOAK_CYCLES
+    task_ids: list[str] = []
+    for index in range(cycles):
+        target = "dev" if index % 2 else None
+        payload = {
+            "work_package": f"watchtower:pkg-{index}",
+            "reason": f"巡检异常 {index}",
+            "service": "platoon",
+            "detail": f"probe-{index}",
+        }
+        if target is not None:
+            payload["to"] = target
+        status, created = _request(
+            f"{redispatch_soak_server}/api/redispatch",
+            method="POST",
+            payload=payload,
+        )
+        assert status == 202
+        assert created["ok"] is True
+        assert created["redispatched"] is True
+        assert created["work_package"] == payload["work_package"]
+        assert created["reason"] == payload["reason"]
+        assert created["service"] == payload["service"]
+        assert created["detail"] == payload["detail"]
+        assert created["to"] == (target or "pm")
+        assert created["task"] == created["id"]
+        for needle in (
+            payload["work_package"],
+            payload["reason"],
+            payload["service"],
+            payload["detail"],
+        ):
+            assert needle in created["goal"]
+        task_ids.append(created["task"])
+
+    assert len(task_ids) == len(set(task_ids)) == cycles
+
+    pending = set(task_ids)
+    finished: dict[str, Any] = {}
+    deadline = time.monotonic() + 15.0
+    while pending and time.monotonic() < deadline:
+        for task_id in list(pending):
+            status, task = _request(f"{redispatch_soak_server}/tasks/{task_id}")
+            assert status == 200
+            if task["state"] in {"succeeded", "failed", "cancelled"}:
+                finished[task_id] = task
+                pending.remove(task_id)
+        if pending:
+            time.sleep(0.05)
+    assert pending == set()
+
+    for index, task_id in enumerate(task_ids):
+        expected_role = "dev" if index % 2 else "pm"
+        task = finished[task_id]
+        assert task["state"] == "succeeded"
+        assert task["assignee"] == expected_role
+        assert task["result"] == {"artifact": f"soak-{expected_role}"}
+
+    status, metrics = _request(f"{redispatch_soak_server}/metrics")
+    assert status == 200
+    assert metrics["tasks"]["total"] == cycles
+    assert metrics["tasks"]["non_terminal"] == 0
+    assert metrics["tasks"]["terminal"]["succeeded"] == cycles
+    assert metrics["supervisor"] == {"state": "normal", "task": None}
 
 
 @pytest.mark.feature("F-COMM-004")

@@ -8,7 +8,7 @@
 > PowerShell 7.4（Linux 容器）。
 > 范围：本机能执行的非 Linux 冒烟 + 跨平台兼容层与交付物检查；不修改业务代码。
 > 后续基线：P86 扩展长稳/重派用例并覆盖 P85 安装 fail-fast 后当前全量计数为
-> `822 passed, 5 skipped`（见 [README](../README.md)）；本页保留 P83 复跑证据原样。
+> `826 passed, 6 skipped`（见 [README](../README.md)）；本页保留 P83 复跑证据原样。
 
 ## 1. 结论
 

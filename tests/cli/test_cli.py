@@ -166,7 +166,7 @@ def test_run_announces_when_a_task_needs_human_approval(tmp_path: Path) -> None:
             "--to",
             "pm",
             "--wait",
-            "1",
+            "0.3",
             "--wait-state",
             "succeeded",
             "--json",

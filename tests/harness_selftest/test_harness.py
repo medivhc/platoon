@@ -151,6 +151,33 @@ def test_free_port_is_shared_by_both_support_modules():
     assert http.free_port is cli.free_port
 
 
+def test_run_cli_forwards_env_extra_and_uses_src_env(monkeypatch, tmp_path):
+    import os
+    import subprocess
+    import sys
+
+    from tests.support import cli
+
+    captured: dict[str, object] = {}
+
+    def fake_run(argv, **kwargs):
+        captured["argv"] = argv
+        captured.update(kwargs)
+        return subprocess.CompletedProcess(argv, 0, "", "")
+
+    monkeypatch.setattr(cli.subprocess, "run", fake_run)
+    cli.run_cli(["--version"], cwd=tmp_path, env_extra={"PLATOON_TEST_FLAG": "1"})
+
+    argv = captured["argv"]
+    assert isinstance(argv, list)
+    assert argv[:3] == [sys.executable, "-m", "platoon"]
+    assert argv[3:] == ["--version"]
+    env = captured["env"]
+    assert isinstance(env, dict)
+    assert env["PLATOON_TEST_FLAG"] == "1"
+    assert str(cli.SRC) in env["PYTHONPATH"].split(os.pathsep)
+
+
 def test_wait_for_approval_polls_and_forwards_the_token(monkeypatch):
     from tests.support import http
 

@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import json
+import os
+import shutil
 from pathlib import Path
 from typing import Any
 
@@ -22,6 +24,11 @@ from tests.e2e.harness.harness import DEFAULT_TIMEOUT
 pytestmark = pytest.mark.v2
 
 # 需要 agent-runtime 与 tracekit 二进制的用例在 CI 无这些二进制时跳过。
+_TRACEKIT_BIN = (
+    os.environ.get("PLATOON_TRACEKIT_BIN")
+    or shutil.which("tracekit")
+    or "/home/appen/repos/tracekit/tracekit"
+)
 
 
 def _engine_spec(*, url: str, workspace: Path, trace_dir: Path | None = None) -> OrgSpec:
@@ -81,7 +88,10 @@ def test_F_I2_b_engine_version_shape(api, model, tmp_path, record_dir, monkeypat
         monkeypatch.setenv("AGENT_RUNTIME_TOKEN", engine.token)
         # 直接 GET version
         import urllib.request
-        req = urllib.request.Request(f"{engine.url}/v1/version", headers={"Authorization": f"Bearer {engine.token}"})
+
+        req = urllib.request.Request(
+            f"{engine.url}/v1/version", headers={"Authorization": f"Bearer {engine.token}"}
+        )
         with urllib.request.urlopen(req) as resp:
             payload = json.loads(resp.read())
         assert set(payload) >= {"version", "commit", "build_date", "schema_version"}
@@ -97,11 +107,15 @@ def test_F_I2_c_trace_index_sources_and_tracekit_queryable(api, model, tmp_path,
     api.configure_tracing(directory=str(platoon_trace), service="platoon-i2-test")
     try:
         with FakeAgentRuntime(
-            respond=lambda _input: json.dumps({"action": "deliver", "status": "success", "artifact": "engine.py"}),
+            respond=lambda _input: json.dumps(
+                {"action": "deliver", "status": "success", "artifact": "engine.py"}
+            ),
             trace_dir=engine_trace,
         ) as engine:
             monkeypatch.setenv("AGENT_RUNTIME_TOKEN", engine.token)
-            spec = _engine_spec(url=engine.url, workspace=tmp_path / "engine-workspace", trace_dir=engine_trace)
+            spec = _engine_spec(
+                url=engine.url, workspace=tmp_path / "engine-workspace", trace_dir=engine_trace
+            )
             org = _run_once(api, spec, model, tmp_path, record_dir)
             try:
                 recording = json.loads(Path(org.export_recording(tmp_path / "run.json")).read_text())
@@ -116,18 +130,22 @@ def test_F_I2_c_trace_index_sources_and_tracekit_queryable(api, model, tmp_path,
     assert trace["sources"]["engine"]["events"] > 0
     # 合并视图带 origin
     origins = {e.get("origin") for e in trace["events"]}
-    assert "platoon" in origins and "engine" in origins
+    assert "platoon" in origins
+    assert "engine" in origins
     # trace_ids 非空
     assert trace["sources"]["platoon"]["trace_ids"]
     assert trace["sources"]["engine"]["trace_ids"]
 
 
 @pytest.mark.feature("F-REC-004")
+@pytest.mark.skipif(not Path(_TRACEKIT_BIN).exists(), reason="tracekit 二进制不可用")
 def test_F_I2_d_tracekit_ndjson_parseable(api, model, tmp_path, record_dir, monkeypatch):
     """I2-4：引擎写出的 NDJSON 可被 tracekit CLI 解析（事件数 > 0）。"""
     engine_trace = tmp_path / "engine-trace"
     with FakeAgentRuntime(
-        respond=lambda _input: json.dumps({"action": "deliver", "status": "success", "artifact": "engine.py"}),
+        respond=lambda _input: json.dumps(
+            {"action": "deliver", "status": "success", "artifact": "engine.py"}
+        ),
         trace_dir=engine_trace,
     ) as engine:
         monkeypatch.setenv("AGENT_RUNTIME_TOKEN", engine.token)
@@ -139,9 +157,11 @@ def test_F_I2_d_tracekit_ndjson_parseable(api, model, tmp_path, record_dir, monk
             stop_org(org)
     # tracekit CLI 解析
     import subprocess
+
     result = subprocess.run(
-        ["/home/appen/repos/tracekit/tracekit", "stats", "--dir", str(engine_trace)],
-        capture_output=True, text=True,
+        [_TRACEKIT_BIN, "stats", "--dir", str(engine_trace)],
+        capture_output=True,
+        text=True,
     )
     assert result.returncode == 0, result.stderr
     assert "events" in result.stdout.lower() or result.stdout.strip()
@@ -159,13 +179,16 @@ def test_F_I2_e_engine_metrics_shape(api, model, tmp_path, record_dir, monkeypat
             # platoon HTTP server not started; use org.metrics() directly
             m = org.metrics() if hasattr(org, "metrics") else None
             assert m is not None
-            assert "tasks" in m and "alerts" in m
+            assert "tasks" in m
+            assert "alerts" in m
         finally:
             stop_org(org)
 
 
 @pytest.mark.feature("F-AGENT-010")
-def test_F_I2_f_engine_unreachable_fails_startup_with_model_unavailable(api, model, tmp_path, record_dir, monkeypatch):
+def test_F_I2_f_engine_unreachable_fails_startup_with_model_unavailable(
+    api, model, tmp_path, record_dir, monkeypatch
+):
     """I2-6：引擎不可达时 platoon 启动失败，错误码 model_unavailable。"""
     monkeypatch.setenv("AGENT_RUNTIME_TOKEN", "unused")
     spec = _engine_spec(url="http://127.0.0.1:1", workspace=tmp_path / "engine-workspace")

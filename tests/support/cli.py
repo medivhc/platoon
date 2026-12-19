@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import os
 import queue
+import socket
 import subprocess
 import sys
 import threading
@@ -17,6 +18,13 @@ from .io import write_text
 
 REPO = Path(__file__).resolve().parents[2]
 SRC = REPO / "src"
+
+
+def free_port() -> int:
+    """返回一个当前空闲的本机 TCP 端口，用于端口被占用/连不上的用例。"""
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
+        sock.bind(("127.0.0.1", 0))
+        return int(sock.getsockname()[1])
 
 
 def env_with_pythonpath(
@@ -62,9 +70,9 @@ def run_cli(
     cwd: Path | None = None,
     input_text: str | None = None,
     timeout: float = 120,
-    env: Mapping[str, str] | None = None,
+    env_extra: Mapping[str, str] | None = None,
 ) -> subprocess.CompletedProcess[str]:
-    """运行任意命令；``env=None`` 表示继承当前进程环境。"""
+    """以 ``python -m platoon`` 运行 CLI，返回完整子进程结果。"""
     return subprocess.run(
         [sys.executable, "-m", "platoon", *args],
         cwd=cwd or REPO,

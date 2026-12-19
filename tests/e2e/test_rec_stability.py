@@ -123,3 +123,55 @@ def test_F_REC_002_v_replay_rejects_a_recording_truncated_when_the_producer_disc
         assert _snapshot(replayed, task_ids) == _snapshot(org, task_ids)
     finally:
         stop_org(replayed)
+
+
+@pytest.mark.feature("F-REC-002")
+def test_F_REC_002_w_long_run_repeated_task_cycles_stay_consistent_and_replayable(
+    api, launch, model, tmp_path: Path
+) -> None:
+    """长稳回归：连续 20 轮完整任务闭环后无残留状态，录制仍可确定性回放。"""
+    cycles = 20
+    pm_script: list[dict[str, Any]] = []
+    for _ in range(cycles):
+        pm_script.extend(
+            [
+                turn("delegate", to="dev", goal="写代码", acceptance="能跑"),
+                WAIT,
+                turn("accept"),
+                turn("deliver", status="success", artifact="login.py"),
+            ]
+        )
+    model.script("pm", *pm_script)
+    model.script(
+        "dev",
+        *[turn("deliver", status="success", artifact="login.py") for _ in range(cycles)],
+    )
+
+    org = launch()
+    roots: list[str] = []
+    for index in range(cycles):
+        root = org.submit(f"交付登录功能 {index}", "可以登录", to="pm")
+        org.wait_task(root, "succeeded")
+        roots.append(root)
+
+    assert len(roots) == len(set(roots)) == cycles
+    all_task_ids: list[str] = []
+    for root in roots:
+        task = org.task(root)
+        assert task["state"] == "succeeded"
+        assert task["result"] == {"artifact": "login.py"}
+        assert len(task["children"]) == 1
+        child_id = task["children"][0]
+        child = org.task(child_id)
+        assert child["state"] == "succeeded"
+        assert child["assignee"] == "dev"
+        all_task_ids.extend([root, child_id])
+    assert org.supervisor()["state"] == "normal"
+
+    expected = _snapshot(org, all_task_ids)
+    path = org.export_recording(tmp_path / "soak.rec")
+    replayed = api.replay(path, model=ForbiddenModel())
+    try:
+        assert _snapshot(replayed, all_task_ids) == expected
+    finally:
+        stop_org(replayed)

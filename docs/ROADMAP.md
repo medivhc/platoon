@@ -15,7 +15,7 @@ P83 补齐 macOS CI 矩阵与跨平台 PowerShell 语法守护，
 P84 补齐 I3/I4 重派入口 `POST /api/redispatch`，
 P85 补齐缺 `python3-venv` 时的安装 fail-fast 与发行版安装指引，
 P86 补齐 G-INT 故障注入闭环排练脚本与真实 platoon / floweye / watchtower-go / nexus-ui 证据；
-全量测试 `825 passed, 5 skipped`，MVP 功能点覆盖 `51/51`。
+全量测试 `826 passed, 6 skipped`，MVP 功能点覆盖 `51/51`。
 
 ## P46 · GA 打磨（`p46-ga-polish`）
 
@@ -899,5 +899,5 @@ nexus-ui（I3）驾驶舱与 watchtower-go（I4）巡检器的重派调用链真
   [`docs/acceptance/p86-gint-rehearsal.md`](acceptance/p86-gint-rehearsal.md)。
 - 合同替身模式：`--contract-doubles` 下 `9/9` 通过，pytest 验收用例覆盖报告组件模式与边界；
   `--require-real` 缺少二进制时稳定返回 `1` 且不落报告。
-- 全量测试 `825 passed, 5 skipped`（830 条收集）；验收记录：
+- 全量测试 `826 passed, 6 skipped`（830 条收集）；验收记录：
   [`docs/acceptance/p86-gint.md`](acceptance/p86-gint.md)。

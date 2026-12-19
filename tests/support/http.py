@@ -6,7 +6,6 @@ import contextlib
 import json
 import os
 import signal
-import socket
 import subprocess
 import sys
 import time
@@ -19,13 +18,6 @@ from urllib.request import HTTPRedirectHandler, Request, build_opener, urlopen
 
 from tests.support.cli import free_port as free_port
 from tests.support.cli import process_env, readline, stderr_when_stopped
-
-
-def free_port() -> int:
-    """返回一个当前空闲的本机 TCP 端口，用于端口被占用/连不上的用例。"""
-    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
-        sock.bind(("127.0.0.1", 0))
-        return int(sock.getsockname()[1])
 
 
 class NoRedirect(HTTPRedirectHandler):

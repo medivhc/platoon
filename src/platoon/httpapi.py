@@ -14,9 +14,11 @@ import hmac
 import html
 import json
 import logging
+import math
 import re
 import threading
 import time
+from collections import deque
 from collections.abc import Callable
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -36,12 +38,24 @@ from .errors import (
 )
 from .metrics_render import render_dashboard_page, render_prometheus
 from .org import Org
+from .tracing import trace_tail
 
 LOGGER = logging.getLogger("platoon.httpapi")
 
 _MAX_BODY_BYTES = 1 << 20  # 1 MiB
 _POST_ROUTES = {"/tasks", "/webhook"}
-_GET_ROUTES = {"/health", "/usage", "/budget", "/members", "/approvals", "/metrics", "/dashboard"}
+_GET_ROUTES = {
+    "/health",
+    "/healthz",
+    "/version",
+    "/usage",
+    "/budget",
+    "/members",
+    "/approvals",
+    "/metrics",
+    "/dashboard",
+    "/api/trace/tail",
+}
 
 
 def create_server(
@@ -53,6 +67,43 @@ def create_server(
 ) -> ApiServer:
     """创建一个可启动/停止的 HTTP 服务；``port=0`` 时由系统分配空闲端口。"""
     return ApiServer(org, host=host, port=port, token=token)
+
+
+class _RequestMetrics:
+    """线程安全的 HTTP 请求计数与延迟快照（I2 标准接口）。
+
+    ``requests_total`` 统计进入处理器的全部 HTTP 请求（含当前抓取），
+    ``errors_total`` 统计返回 4xx/5xx 的请求，``latency_ms_p99`` 取最近 10000 次
+    已完成请求的 p99（毫秒）。只保留内存快照，与其它指标一样不跨进程持久化。
+    """
+
+    _MAX_SAMPLES = 10_000
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._requests_total = 0
+        self._errors_total = 0
+        self._latencies_ms: deque[float] = deque(maxlen=self._MAX_SAMPLES)
+
+    def begin(self) -> None:
+        with self._lock:
+            self._requests_total += 1
+
+    def finish(self, elapsed_ms: float, status: int | None) -> None:
+        with self._lock:
+            self._latencies_ms.append(max(elapsed_ms, 0.0))
+            if status is not None and status >= 400:
+                self._errors_total += 1
+
+    def snapshot(self) -> tuple[int, int, float]:
+        with self._lock:
+            requests_total = self._requests_total
+            errors_total = self._errors_total
+            samples = sorted(self._latencies_ms)
+        if not samples:
+            return requests_total, errors_total, 0.0
+        index = max(math.ceil(0.99 * len(samples)) - 1, 0)
+        return requests_total, errors_total, round(samples[index], 3)
 
 
 class ApiServer:
@@ -69,7 +120,11 @@ class ApiServer:
         self.org = org
         self.token = token
         self.started_at = time.monotonic()
-        self._httpd = ThreadingHTTPServer((host, port), _handler_class(org, token, self.started_at))
+        self._metrics = _RequestMetrics()
+        self._httpd = ThreadingHTTPServer(
+            (host, port),
+            _handler_class(org, token, self.started_at, self._metrics),
+        )
         self._httpd.daemon_threads = True
         self._thread: threading.Thread | None = None
 
@@ -112,13 +167,19 @@ class ApiServer:
         self.stop()
 
 
-def _handler_class(org: Org, token: str | None, started_at: float) -> type[BaseHTTPRequestHandler]:
+def _handler_class(
+    org: Org,
+    token: str | None,
+    started_at: float,
+    metrics: _RequestMetrics,
+) -> type[BaseHTTPRequestHandler]:
     class Handler(_ApiHandler):
         pass
 
     Handler.org = org
     Handler.token = token
     Handler.started_at = started_at
+    Handler.metrics = metrics
     return Handler
 
 
@@ -126,6 +187,7 @@ class _ApiHandler(BaseHTTPRequestHandler):
     org: Org
     token: str | None = None
     started_at: float = 0.0
+    metrics: _RequestMetrics
     server_version = f"platoon/{__version__}"
     sys_version = ""
 
@@ -160,6 +222,9 @@ class _ApiHandler(BaseHTTPRequestHandler):
         self._handle("CONNECT", self._unsupported_method)
 
     def _handle(self, method: str, handler: Callable[[], None]) -> None:
+        self._response_status: int | None = None
+        self.metrics.begin()
+        started = time.perf_counter()
         try:
             handler()
         except PlatoonError as exc:
@@ -174,12 +239,21 @@ class _ApiHandler(BaseHTTPRequestHandler):
                 ERR_INTERNAL_ERROR,
                 "服务端内部错误，请查看服务日志",
             )
+        finally:
+            elapsed_ms = (time.perf_counter() - started) * 1000.0
+            self.metrics.finish(elapsed_ms, self._response_status)
 
     def _get(self) -> None:
         parsed = urlsplit(self.path)
         path = _normalize_path(parsed.path)
         if path == "/health":
             self._health()
+            return
+        if path == "/healthz":
+            self._healthz()
+            return
+        if path == "/version":
+            self._version()
             return
         if path.startswith("/invitations/"):
             if path.endswith("/accept"):
@@ -205,6 +279,9 @@ class _ApiHandler(BaseHTTPRequestHandler):
             return
         if path == "/dashboard":
             self._dashboard()
+            return
+        if path == "/api/trace/tail":
+            self._trace_tail(parsed.query)
             return
         if path == "/usage":
             self._usage(parsed.query)
@@ -291,6 +368,23 @@ class _ApiHandler(BaseHTTPRequestHandler):
             },
         )
 
+    def _healthz(self) -> None:
+        """I2 标准 liveness：只需要进程存活，不查任务或存储。"""
+        uptime = max(time.monotonic() - self.started_at, 0.0)
+        self._send_json(
+            HTTPStatus.OK,
+            {
+                "ok": True,
+                "status": "ok",
+                "uptime": round(uptime, 3),
+                "version": __version__,
+            },
+        )
+
+    def _version(self) -> None:
+        """I2 标准版本端点，供 registry 或驾驶舱统一探活。"""
+        self._send_json(HTTPStatus.OK, {"version": __version__})
+
     def _usage(self, query: str) -> None:
         agent = parse_qs(query).get("agent", [None])[0]
         try:
@@ -317,12 +411,16 @@ class _ApiHandler(BaseHTTPRequestHandler):
 
     def _metrics_payload(self) -> dict[str, Any]:
         uptime = max(time.monotonic() - self.started_at, 0.0)
+        requests_total, errors_total, latency_ms_p99 = self.metrics.snapshot()
         return {
             "ok": True,
             "up": 1,
             "org": self.org.spec.name,
             "version": __version__,
             "uptime_seconds": round(uptime, 3),
+            "requests_total": requests_total,
+            "errors_total": errors_total,
+            "latency_ms_p99": latency_ms_p99,
             **self.org.metrics(),
         }
 
@@ -348,6 +446,23 @@ class _ApiHandler(BaseHTTPRequestHandler):
             HTTPStatus.OK,
             render_dashboard_page(self._metrics_payload(), self.org.approvals()),
         )
+
+    def _trace_tail(self, query: str) -> None:
+        """返回 tracekit NDJSON 的尾部，供 I2/I3 标准看板抓取。"""
+        params = parse_qs(query)
+        raw_lines = params.get("lines", params.get("limit", ["200"]))[0]
+        try:
+            lines = int(raw_lines)
+        except ValueError:
+            lines = 0
+        if lines < 1 or lines > 5000:
+            self._error(
+                HTTPStatus.BAD_REQUEST,
+                ERR_INVALID_REQUEST,
+                "lines 必须是 1 到 5000 之间的整数",
+            )
+            return
+        self._send_text(HTTPStatus.OK, trace_tail(lines))
 
     def _takeover(self, task_id: str, payload: dict[str, Any]) -> None:
         """通过 HTTP 执行一次人工接管，校验动作与 payload 形状。"""
@@ -600,6 +715,7 @@ class _ApiHandler(BaseHTTPRequestHandler):
         headers: dict[str, str] | None = None,
     ) -> None:
         body = json.dumps(payload, ensure_ascii=False, default=str).encode("utf-8")
+        self._response_status = int(status)
         self.send_response(int(status))
         self.send_header("Content-Type", "application/json; charset=utf-8")
         self.send_header("Content-Length", str(len(body)))
@@ -613,6 +729,7 @@ class _ApiHandler(BaseHTTPRequestHandler):
 
     def _send_text(self, status: HTTPStatus, body: str) -> None:
         payload = body.encode("utf-8")
+        self._response_status = int(status)
         self.send_response(int(status))
         self.send_header("Content-Type", "text/plain; version=0.0.4; charset=utf-8")
         self.send_header("Content-Length", str(len(payload)))
@@ -622,6 +739,7 @@ class _ApiHandler(BaseHTTPRequestHandler):
 
     def _send_html(self, status: HTTPStatus, body: str) -> None:
         payload = body.encode("utf-8")
+        self._response_status = int(status)
         self.send_response(int(status))
         self.send_header("Content-Type", "text/html; charset=utf-8")
         self.send_header("Content-Length", str(len(payload)))
@@ -636,6 +754,7 @@ class _ApiHandler(BaseHTTPRequestHandler):
         self.wfile.write(payload)
 
     def _send_redirect(self, location: str) -> None:
+        self._response_status = int(HTTPStatus.SEE_OTHER)
         self.send_response(HTTPStatus.SEE_OTHER)
         self.send_header("Location", location)
         self.send_header("Content-Length", "0")

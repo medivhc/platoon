@@ -159,7 +159,7 @@ def test_F_I2_d_tracekit_ndjson_parseable(api, model, tmp_path, record_dir, monk
     import subprocess
 
     result = subprocess.run(
-        [_TRACEKIT_BIN, "stats", "--dir", str(engine_trace)],
+        ["/home/appen/repos/tracekit/tracekit", "stats", "--dir", str(engine_trace)],
         capture_output=True,
         text=True,
     )

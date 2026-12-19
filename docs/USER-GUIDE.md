@@ -79,8 +79,8 @@ python tools/check_trace.py              # 可追溯性：每个 [MVP] 功能点
 在当前分支上的预期结果（与本指南编写时一致）：
 
 ```text
-810 passed, 4 skipped                   # 不设置 PLATOON_PENDING
-810 passed, 4 skipped                   # PLATOON_PENDING=xfail
+811 passed, 4 skipped                   # 不设置 PLATOON_PENDING
+811 passed, 4 skipped                   # PLATOON_PENDING=xfail
 功能点 87 个，其中 MVP 51 个；已有测试覆盖的 MVP：51/51
 ```
 
@@ -964,13 +964,16 @@ PLATOON_API_TOKEN=secret platoon serve org.yaml --script turns.yaml --port 8080
 | 请求 | 说明 |
 | --- | --- |
 | `GET /health` | 健康检查，返回版本、组织名与角色列表；无需鉴权 |
+| `GET /healthz` | I2 标准 liveness，返回 `{ok,status,uptime,version}`；无需鉴权 |
+| `GET /version` | I2 统一版本端点，返回 `{"version": "..."}`；无需鉴权 |
 | `POST /tasks` | 提交 `{"goal", "acceptance", "to"}`，返回 `202` 与任务快照 |
 | `POST /webhook` | 与 `POST /tasks` 等价的 webhook 风格入口 |
 | `GET /tasks/<id>` | 查询任务；未知任务返回 `404 unknown_task`。任务处于 `awaiting_human` 时额外返回 `approval`（`reason` 与 `actions`） |
 | `GET /approvals` | 列出等待人工接管的任务：`{"org", "total", "approvals": [...]}`，每项带 `reason` 与 `actions` |
 | `POST /approvals/<id>/takeover` | 提交 `{"decision": "continue|deliver|cancel", "payload": ..., "actor": "member"}` 执行人工接管；`actor` 可选，省略时使用默认 owner，非法身份返回稳定错误码；`continue` / `deliver` 必须带 payload，`continue` 的 payload 必须是字符串，返回 `200` 与任务快照 |
-| `GET /metrics` | 监控指标：版本、运行时长、任务状态计数、审批积压、角色状态、预算、监督状态与内置告警；`?format=prometheus` 返回 Prometheus 文本，告警同时输出命中阈值、警告阈值与严重阈值；非法 `format` 返回 `400 invalid_request` |
+| `GET /metrics` | 监控指标：版本、运行时长、任务状态计数、审批积压、角色状态、预算、监督状态、内置告警与 HTTP 请求观测（`requests_total`、`errors_total`、`latency_ms_p99`）；`?format=prometheus` 返回 Prometheus 文本（对应 `platoon_requests_total`、`platoon_errors_total`、`platoon_latency_ms_p99`），告警同时输出命中阈值、警告阈值与严重阈值；非法 `format` 返回 `400 invalid_request` |
 | `GET /dashboard` | 浏览器监控页：任务状态、待审批（含下一步命令）、预算、告警（警告 / 严重阈值）与角色概览，每 30 秒自动刷新；动态内容经过 HTML 转义 |
+| `GET /api/trace/tail?lines=200` | I2 tracekit NDJSON 尾部（1–5000 行，`text/plain`）；未开启 trace 时为空文本，配置令牌后需 Bearer |
 | `GET /usage[?agent=pm]` | 预算与用量明细；未知角色返回 `400 unknown_agent` |
 | `GET /budget[?agent=pm]` | `/usage` 的兼容别名 |
 | `GET /members[?role=&query=&limit=&offset=]` | 成员名册分页与筛选；返回 `items` / `total` / `limit` / `offset` / `next_offset` |
@@ -978,8 +981,9 @@ PLATOON_API_TOKEN=secret platoon serve org.yaml --script turns.yaml --port 8080
 | `POST /invitations/<token>/accept` | 接受邀请；HTML 表单返回 `303`，JSON 客户端返回成员对象 |
 
 鉴权在有令牌时启用：`Authorization: Bearer <token>` 或 `X-Platoon-Token: <token>`。邀请接受页只认
-URL 里的 token，不需要额外的 Bearer 令牌；`/members`、`/metrics` 与 `/dashboard` 与任务接口
-一样需要令牌。错误统一返回
+URL 里的 token，不需要额外的 Bearer 令牌；`/health`、`/healthz` 与 `/version` 无需令牌；
+`/members`、`/metrics`、`/api/trace/tail` 与 `/dashboard` 与任务接口一样需要令牌。
+`PLTN_API_TOKEN` / `PLTN_API_URL` 为新前缀别名，历史 `PLATOON_*` 仍可用。错误统一返回
 `{"error": "<code>", "reason": "...", "status": <HTTP 状态码>, "hint": "<下一步建议>"}`；
 `hint` 与 CLI 的 `提示：...` 共用同一份映射，可能省略。请求体非法为 `400 invalid_request`，
 请求体超过 1 MiB 为 `413 invalid_request`（`/tasks`、`/webhook` 与邀请接受路径一致），
@@ -1097,7 +1101,7 @@ python tools/check_trace.py      # 确认你引用的功能点 ID 真实存在
 ## 10. 当前能力边界
 
 下表是当前代码的真实状态（1.2.0 正式发布）。完整测试全绿：
-**810 passed / 4 skipped**（不设置 `PLATOON_PENDING` 也全绿，没有 xfailed；跳过项为 Windows 专用脚本用例与 API 已存在的自检）。
+**811 passed / 4 skipped**（不设置 `PLATOON_PENDING` 也全绿，没有 xfailed；跳过项为 Windows 专用脚本用例与 API 已存在的自检）。
 
 ### 已实现
 

@@ -11,8 +11,7 @@ P64-par-docs 完成新用户上手路径与文档一致性复走，P65-par-ux �
 用户文档检查，P65-par-board 刷新 Windows/Android 平台验收看板并补平台 smoke 契约边界，
 P69 复跑 API 套件关键路径基准并用同负载 A/B 筛查回归，
 P71 新增并发/异常注入边界测试并完成一轮小规模压测，
-P82 修复测试支撑合并回归并补 20 轮连续任务闭环长稳回归，
-全量测试 `810 passed, 4 skipped`，MVP 功能点覆盖 `51/51`。
+全量测试 `811 passed, 4 skipped`，MVP 功能点覆盖 `51/51`。
 
 ## P46 · GA 打磨（`p46-ga-polish`）
 
@@ -749,34 +748,42 @@ README、QUICKSTART 与五篇新手教程，修正合并后重新出现的帮助
   40 passed，`tests/acceptance` 39 passed / 3 skipped。
 - 验收记录：[`docs/acceptance/p70-perf.md`](acceptance/p70-perf.md)。
 
-## P82 · 长稳回归与测试支撑修复（`p82-par-stability`）
+## P82 · I2 标准接口与集成注册表（`p82-i2-standard-interfaces`）
 
-**主题**：舰队停摆恢复后先在最新 `origin/main` 上复跑巡检，修复 P70 squash merge 在
-`tests/support` 与 HTTP API 测试中遗留的冲突残留，恢复全量测试可收集、可全绿；随后补一条
-连续 20 轮任务闭环的确定性回放长稳用例，并同步文档计数与验收记录。
+**主题**：把 Integration Epic 的 I2 标准接口落到最新 `origin/main`：platoon 暴露
+liveness、统一版本、带 HTTP 请求观测的指标与 tracekit NDJSON 尾部端点；维护
+`docs/integration-registry.md` 供 nexus-ui / watchtower-go 发现服务；同时修复合并基线
+遗留的测试支撑故障。
 
 ### 目标清单
 
-- [x] 基于 `origin/main@b396c6a` 新建 `p82-par-stability`，不直接修改或推送 `main`。
-- [x] 恢复 `tests/support/cli.py` 的唯一 `free_port()` 与 `run_cli(env_extra=...)`，
-      `tests/support/http.py` 复用同一实现，并新增自检守卫。
-- [x] 修复 `tests/cli/test_http_api.py` 缺失的 `threading` / `wait_for_approval` 导入与
-      `_serve` 的 `record_dir`，消除 main 上的 20 个 collection error。
-- [x] 在 `tests/e2e/test_rec_stability.py` 新增 20 轮连续任务闭环长稳用例，结束后导出
-      录制并用禁止调用模型的方式确定性回放。
-- [x] 修复 I2 跨仓用例的 lint / format 问题，tracekit 二进制改为环境变量 / `PATH` /
-      默认路径探测，缺失时跳过。
-- [x] 同步 README、USER-GUIDE、ROADMAP、CHANGELOG 当前测试计数并补验收记录。
+- [x] 基于 `origin/main@b396c6a` 新建 `p82-i2-standard-interfaces`，不直接修改或推送 `main`。
+- [x] 先补回归用例：`/healthz`、`/version`、`/api/trace/tail`、指标计数与 `PLTN_` 环境前缀。
+- [x] `GET /healthz` 返回 `{ok,status,uptime,version}`，`GET /version` 返回 `{version}`，均无需令牌。
+- [x] `/metrics` JSON 与 Prometheus 文本新增 `requests_total`、`errors_total`、`latency_ms_p99`。
+- [x] `GET /api/trace/tail?lines=200` 返回 tracekit NDJSON 尾部，未开启 trace 时返回空文本。
+- [x] 新增 `docs/integration-registry.md`，登记 platoon 与组合演示服务的 health/metrics/trace
+      路径及互不冲突的本地端口。
+- [x] 运行期环境变量支持 `PLTN_*` 前缀并保持 `PLATOON_*` 兼容。
+- [x] 修复 `origin/main` 合并后 `tests/support` 与 `tests/cli/test_http_api.py` 的收集/运行回归，
+      整理 `tests/e2e/test_integration_crosscheck.py` lint 格式。
+- [x] 同步 README、用户指南、OPS、TRACING、INTEGRATION、CHANGELOG、路线图与验收记录。
+- [x] 全量测试、ruff、format、mypy、trace、docs、健康度与 CLI 示例检查全绿。
 
 ### 非目标
 
-- 不改变任务状态机、调度、HTTP 路由、错误码、录制格式或产品行为。
-- 不升级版本号、不创建 tag、不直接修改或推送 `main`。
+- 不改变任务状态机、任务路由、错误码语义、录制格式与成员权限矩阵。
+- 不引入新构建链或外部运行时依赖；不修改 tracekit vendored SDK。
+- 不创建 tag、不调整版本号、不直接修改或推送 `main`。
 
 ### 执行结果（2026-12-19）
 
-- 全量测试 `810 passed, 4 skipped`；修复前 main 存在 20 个 collection error 与 21 个
-  fixture 错误，修复后全部恢复，并新增 2 条测试（1 条长稳 e2e + 1 条支撑自检）。
-- `ruff check .`、`ruff format --check .`、`mypy`、`python tools/check_trace.py`、
-  `python tools/check_docs.py --verify-count`、`python tools/check_health.py` 全部通过。
-- 验收记录：[`docs/acceptance/p82-par-stability.md`](acceptance/p82-par-stability.md)。
+- 新增 3 条用例：标准接口三件套、指标请求观测、`PLTN_*` 环境变量前缀。
+- `GET /metrics` 请求计数含当前抓取、`errors_total` 统计 4xx/5xx、p99 基于最近 10000 次
+  已完成请求；Prometheus 对应 `platoon_requests_total`、`platoon_errors_total`、
+  `platoon_latency_ms_p99`。
+- 注册表 `docs/integration-registry.md` 可被 nexus-ui 与 watchtower-go 的 Markdown/YAML
+  解析器直接读取；platoon 的 `trace` 指向新增的 `/api/trace/tail`。
+- 全量测试 `811 passed, 4 skipped`；验收记录：
+  [`docs/acceptance/p82-i2-standard-interfaces.md`](acceptance/p82-i2-standard-interfaces.md)。
+

@@ -18,7 +18,7 @@ platoon run org.yaml --script turns.yaml --submit "交付登录功能" --to pm
 落到本次运行的录制目录下：`<record-dir>/trace/`。显式的 `PLATOON_TRACE_DIR` /
 `PLATOON_TRACE_PATH` 优先。
 
-环境变量（前缀 `PLATOON`）：
+环境变量（新前缀 `PLTN`，历史 `PLATOON` 保持兼容；同一变量两者同时存在时 `PLTN` 优先）：
 
 | 变量 | 含义 |
 | --- | --- |
@@ -31,6 +31,9 @@ platoon run org.yaml --script turns.yaml --submit "交付登录功能" --to pm
 | `PLATOON_TRACE_SEGMENT_BYTES` | 单段大小 |
 | `PLATOON_TRACE_FLUSH` | 后台刷盘间隔，如 `100ms` |
 | `PLATOON_TRACE_SERVICE` | service 名，默认 `platoon` |
+
+上表变量都支持把 `PLATOON_` 换成 `PLTN_`（例如 `PLTN_TRACE_DIR`、`PLTN_TRACE_LEVEL`）；
+没有设置任何 `PLTN_TRACE*` 时继续按 `PLATOON_TRACE*` 解析。
 
 埋点失败不会影响业务：环境变量拼错、目录不可写或 SDK 初始化失败时只禁用
 埋点，`api.launch` 和任务执行继续；修正配置后可在同一进程内重新初始化。
@@ -108,6 +111,13 @@ engine:
 `events` 是 platoon 与引擎 NDJSON 的合并视图，每条事件带 `origin`；读取失败、目录不存在
 或没有开启 trace 时索引为空，录制导出仍然成功。原始 NDJSON 文件不被修改，可继续用
 `tracekit query --dir <directory>` 按 `trace_ids` 查询完整事件链。
+
+## HTTP trace 尾部端点（I2）
+
+`platoon serve` 提供 `GET /api/trace/tail?lines=200`，返回当前 trace 目录最近 N 条
+NDJSON（`text/plain`，1–5000 行）。未开启 trace 或目录不存在时返回 `200` 空文本，
+不报错；配置 `--token` / `PLTN_API_TOKEN` 后该端点与 `/metrics` 一样要求 Bearer 令牌。
+I3 的 nexus-ui 通过 `docs/integration-registry.md` 的 `trace: /api/trace/tail` 抓取它。
 
 ## 查询
 

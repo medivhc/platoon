@@ -13,7 +13,9 @@
 | 数据源 | 获取方式 | 建议频率 | 主要用途 |
 | --- | --- | --- | --- |
 | 健康检查 | `GET /health` | 15s | 进程存活、版本、组织名与角色列表；无需令牌 |
-| 监控指标 | `GET /metrics` | 30s | 任务状态计数、审批积压、角色状态、预算、监督状态与内置告警 |
+| 标准 liveness | `GET /healthz` | 15s | I2 标准 `{ok,status,uptime,version}`；无需令牌 |
+| 版本 | `GET /version` | 按需 | I2 统一版本端点 `{version}`；无需令牌 |
+| 监控指标 | `GET /metrics` | 30s | 任务状态计数、审批积压、角色状态、预算、监督状态、内置告警与 HTTP 请求/错误/p99 |
 | Prometheus 文本 | `GET /metrics?format=prometheus` | 30s | 直接交给 Prometheus 抓取或写入 textfile collector |
 | 监控面板 | `GET /dashboard` | 人工查看 | 浏览器中的任务、审批、预算、告警与角色概览；30s 自动刷新 |
 | 待审批任务 | `GET /approvals` | 30s | 审批积压明细、打回次数与原因 |
@@ -24,6 +26,7 @@
 | 录制文件 | `--export` / `--record-dir` 下的 JSON | 按运行 | 任务事件、模型调用、人类操作；离线统计回放成功率 |
 | tracekit 事件 | `PLATOON_TRACE_DIR` 下的 NDJSON | 持续 | 阶段耗时、派工/交付/验收、生命周期 |
 | 性能基准 | `python -m tests.bench --json`、`tools/bench.py --json` | 每周 / 每次发布 | 中位数与 p95 趋势、回归门禁 |
+| trace 尾部 | `GET /api/trace/tail?lines=200` | 看板按需 | I2/I3 标准 NDJSON 尾部；未开启 trace 时为空文本，配置令牌后需 Bearer |
 
 最小采集只需要 `curl` 或任意 HTTP 客户端。Prometheus 可直接抓取
 `/metrics?format=prometheus`；如果只能写 textfile，也建议用该端点生成 `platoon.prom`，
@@ -36,6 +39,9 @@
 | 指标 | 定义 | 来源 | 初始告警线 |
 | --- | --- | --- | --- |
 | `platoon_up` | `/metrics` 抓取成功为 1，否则 0 | `/metrics` | 连续 3 次为 0（P1） |
+| `platoon_requests_total` | HTTP 请求总数（含当前 `/metrics` 抓取） | `/metrics` 的 `requests_total` | 突增时对照流量与限流 |
+| `platoon_errors_total` | 返回 4xx/5xx 的 HTTP 请求数 | `/metrics` 的 `errors_total` | 5xx > 0 持续 5m（P1）；4xx 按错误码排查 |
+| `platoon_latency_ms_p99` | 最近 10000 次已完成请求的 p99 延迟（毫秒） | `/metrics` 的 `latency_ms_p99` | 同机基线突变时查慢请求 |
 | `platoon_http_errors_total{code}` | 按错误码累计 400/401/404/405/429/500 | 服务响应或访问日志 | 5xx > 0 持续 5m（P1） |
 | `platoon_http_error_ratio` | 非 2xx 请求 / 总请求 | 访问日志 | > 5% 持续 10m（P2） |
 | `platoon_rate_limited_total` | 429 次数 | `/tasks`、`/webhook` 响应 | 占提交量 > 10% 持续 10m（P2） |
@@ -306,7 +312,7 @@ tracekit tail --dir "$PLATOON_TRACE_DIR" --level warn --json
 - `/metrics` 提供任务状态计数与审批积压，但 HTTP 仍没有任务列表接口；逐任务详情请用
   `GET /tasks/<id>` 与 `GET /approvals`，离线统计可继续使用录制、审计或 tracekit。
 - 任务快照没有创建时间，审批等待时长是监控侧首次观察到的时间下界。
-- `/metrics` 与 `/dashboard` 和其它接口一样受 Bearer 令牌保护；浏览器不会自动带令牌，
+- `/healthz`、`/health` 与 `/version` 无需令牌；`/metrics`、`/api/trace/tail` 与 `/dashboard` 和其它业务接口一样受 Bearer 令牌保护；浏览器不会自动带令牌，
   生产环境请通过反向代理注入 `Authorization`，不要把令牌放进 URL 或页面参数。
 - 服务默认只监听 `127.0.0.1`，不内置 TLS；对外暴露时请放在反向代理后并启用令牌。
 - 组织状态与任务表在进程内，崩溃后从 `record-dir` 恢复；重启窗口内的指标需要按不可用处理。

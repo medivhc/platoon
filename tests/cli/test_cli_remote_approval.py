@@ -447,6 +447,16 @@ def test_F_CLI_011_remote_defaults_come_from_environment(approval_server: str, t
 
 
 @pytest.mark.feature("F-CLI-011")
+def test_F_CLI_011_remote_defaults_accept_pltn_env_prefix(approval_server: str, tmp_path: Path):
+    _submit_and_wait_for_approval(approval_server)
+    env = {"PLTN_API_URL": approval_server, "PLTN_API_TOKEN": TOKEN}
+
+    listed = _run(["approvals", "--json"], cwd=tmp_path, env_extra=env)
+    assert listed.returncode == 0, listed.stderr
+    assert json.loads(listed.stdout)["approvals"][0]["id"] == "t2"
+
+
+@pytest.mark.feature("F-CLI-011")
 def test_F_CLI_011_remote_arguments_are_validated(tmp_path: Path):
     bad_url = _run(
         ["approvals", "--url", "ftp://127.0.0.1:8080", "--token", TOKEN],

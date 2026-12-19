@@ -1,0 +1,84 @@
+# 集成注册表（Integration Epic I2 / I3 / I4）
+
+本文件是 15 项目组合的正式服务注册表，由 platoon 仓库维护。nexus-ui 驾驶舱、
+watchtower-go 巡检器与后续自动化工具只解析下方 Markdown 中 `yaml` 代码块里的
+`services` 列表；其余文字仅供人阅读。端口为本仓统一分配的本地演示默认值，部署时
+按实际环境覆盖，避免 15 个项目默认端口冲突。
+
+```yaml
+services:
+  - name: platoon
+    base_url: http://127.0.0.1:8080
+    health: /healthz
+    metrics: /metrics
+    trace: /api/trace/tail
+
+  - name: agent-runtime
+    base_url: http://127.0.0.1:8081
+    health: /healthz
+    metrics: /metrics
+    trace: /api/trace/tail
+
+  - name: tracekit
+    base_url: http://127.0.0.1:8082
+    health: /healthz
+    metrics: /metrics
+    trace: /api/trace/tail
+
+  - name: floweye
+    base_url: http://127.0.0.1:8083
+    health: /healthz
+    metrics: /metrics
+    trace: /api/trace/tail
+
+  - name: watchtower-go
+    base_url: http://127.0.0.1:8084
+    health: /healthz
+    metrics: /metrics
+    trace: /api/trace/tail
+
+  - name: nexus-ui
+    base_url: http://127.0.0.1:8090
+    health: /healthz
+    metrics: /metrics
+    trace: /api/trace/tail
+```
+
+## 字段约定
+
+| 字段 | 必填 | 说明 |
+| --- | --- | --- |
+| `name` | 是 | 服务唯一名；重复时保留首次出现 |
+| `base_url` | 是 | `http://` 或 `https://` 根地址，末尾 `/` 会被忽略 |
+| `health` | 否 | liveness 路径，默认 `/healthz`；也可写绝对 URL |
+| `metrics` | 否 | Prometheus 文本或 JSON 指标路径，默认 `/metrics` |
+| `trace` | 否 | tracekit NDJSON/文本尾部路径，默认 `/api/trace/tail` |
+
+## platoon 提供的标准接口（I2）
+
+- `GET /healthz`：公开 liveness，返回
+  `{"ok": true, "status": "ok", "uptime": <秒>, "version": "<版本>"}`。
+- `GET /version`：公开版本端点，返回 `{"version": "<版本>"}`。
+- `GET /metrics`：JSON 指标；同时提供 `requests_total`、`errors_total`、
+  `latency_ms_p99`。`GET /metrics?format=prometheus` 输出对应
+  `platoon_requests_total`、`platoon_errors_total`、`platoon_latency_ms_p99`。
+- `GET /api/trace/tail?lines=200`：返回 `PLTN_TRACE_DIR` / `PLATOON_TRACE_DIR`
+  或本次运行 trace 目录下最近的 tracekit NDJSON 行；未开启 trace 时返回
+  `200 text/plain` 空响应。配置令牌后 `/metrics`、`/api/trace/tail` 与其它业务接口
+  一样要求 Bearer 令牌。
+- 运行期配置优先读 `PLTN_*`（如 `PLTN_API_TOKEN`、`PLTN_API_URL`、
+  `PLTN_TRACE_DIR`），同时兼容历史 `PLATOON_*`；两者同时存在时 `PLTN_*` 生效。
+
+## 使用
+
+```bash
+# nexus-ui 聚合看板
+go run ./cmd/nexus-ui -registry /home/appen/repos/platoon/docs/integration-registry.md
+
+# watchtower-go 巡检
+go run ./cmd/watchtower -registry /home/appen/repos/platoon/docs/integration-registry.md
+```
+
+注册表只负责发现地址与路径，不包含令牌；需要鉴权的服务在演示/部署侧通过环境变量或
+反向代理注入凭据。I2 验收记录见
+[`docs/acceptance/p82-i2-standard-interfaces.md`](acceptance/p82-i2-standard-interfaces.md)。

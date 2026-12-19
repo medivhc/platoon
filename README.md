@@ -8,7 +8,7 @@
 > token 邀请与浏览器接受页、成员分页筛选、移除/角色变更与可查询审计日志；
 > HTTP 渠道提供 `/metrics`（JSON/Prometheus）与 `/dashboard` 发布后监控视图。
 
-> 仓库按 spec-driven TDD 推进，当前 `810 passed, 4 skipped`，MVP 功能点覆盖 `51/51`。
+> 仓库按 spec-driven TDD 推进，当前 `811 passed, 4 skipped`，MVP 功能点覆盖 `51/51`。
 
 **第一次使用按这个顺序走：**
 
@@ -247,10 +247,14 @@ curl -s -H "Authorization: Bearer secret" "localhost:8080/metrics?format=prometh
 （同样需要令牌；本地未设置令牌时直接可访问）。
 
 - `POST /tasks` 与 `POST /webhook` 等价：提交 `goal`、`acceptance`、`to`，返回 `202` 与任务快照。
-- `GET /tasks/<id>` 查询任务；`GET /usage[?agent=pm]` 返回预算与用量明细；`GET /health` 无需鉴权。
-- `GET /metrics` 返回版本、运行时长、任务状态计数、审批积压、角色状态、预算与监督状态；
-  加 `?format=prometheus` 直接输出 Prometheus 文本。`GET /dashboard` 是同一份数据的 HTML 视图。
-- 设置 `--token` 或 `PLATOON_API_TOKEN` 后，除 `/health` 外的接口要求
+- `GET /tasks/<id>` 查询任务；`GET /usage[?agent=pm]` 返回预算与用量明细；`GET /health`、`/healthz` 与 `/version` 无需鉴权。
+- `GET /metrics` 返回版本、运行时长、任务状态计数、审批积压、角色状态、预算、监督状态与
+  HTTP 请求观测（`requests_total`、`errors_total`、`latency_ms_p99`）；加 `?format=prometheus`
+  直接输出 Prometheus 文本。`GET /dashboard` 是同一份数据的 HTML 视图。
+- I2 标准接口：公开 `GET /healthz`（`{ok,status,uptime,version}`）与 `GET /version`；
+  `GET /api/trace/tail` 提供 tracekit NDJSON 尾部；服务发现见
+  [`docs/integration-registry.md`](docs/integration-registry.md)。
+- 设置 `--token`、`PLTN_API_TOKEN` 或兼容的 `PLATOON_API_TOKEN` 后，除 `/health`、`/healthz` 与 `/version` 外的接口要求
   `Authorization: Bearer <token>` 或 `X-Platoon-Token`。两者都不设置时本地不鉴权；
   不要写成 `--token "$PLATOON_API_TOKEN"` 而变量为空，那会启用空令牌鉴权并让请求返回 `401`。
 - 非法请求、未知角色、未知任务与限流分别返回稳定错误码

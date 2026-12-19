@@ -24,6 +24,19 @@
 - I4 巡检闭环（watchtower-go）：定时探测 registry 全部服务；异常 -> 调 platoon API 触发重派工作包。
 - I5 网络全家桶（tun-cake/fwdstack/quicktunnel/certwarden/certmesh/logboat/gopaste/cake-control）：隧道建立->分流->证书自动签发与 mesh 分发->审计日志->内容暂存分享，一条链路演示 + tracekit 串联定位一次注入故障。
 
+### I2 实施状态（`p82-i2-standard-interfaces`）
+
+- platoon 提供公开 `GET /healthz`（`{ok,status,uptime,version}`）与公开 `GET /version`；
+  `GET /metrics` 的 JSON 与 Prometheus 文本新增 `requests_total`、`errors_total`、
+  `latency_ms_p99`；`GET /api/trace/tail?lines=200` 输出 tracekit NDJSON 尾部（未开启
+  trace 时返回空文本）。
+- 服务注册表落在 [`docs/integration-registry.md`](integration-registry.md)：登记 platoon
+  与 I3/I4 演示服务的 `base_url`、health/metrics/trace 路径与互不冲突的本地端口。
+- 运行期环境变量优先读 `PLTN_*`（`PLTN_API_URL`、`PLTN_API_TOKEN`、`PLTN_TRACE_*`），
+  历史 `PLATOON_*` 保持兼容。
+- 验收记录见
+  [`docs/acceptance/p82-i2-standard-interfaces.md`](acceptance/p82-i2-standard-interfaces.md)。
+
 ## 组合接口要求（进各仓 issue 验收）
 1. /healthz 返回 {ok,status,uptime,version}
 2. /metrics 至少含 requests_total、errors_total、latency_ms_p99

@@ -18,7 +18,7 @@ P86 补齐 G-INT 故障注入闭环排练脚本与真实 platoon / floweye / wat
 P87 扩展长稳/回放与重派循环并完成全量耗时 Top-20 与最慢模块归因，P88 完成第三轮长稳回归、全量基线核对与最慢用例建议，
 P89 为 I5 网络全家桶排练补齐 certwarden / cake-control 真实服务边界探针与契约差异证据，
 P90 补齐真实 fwdstack 数据面边界探针与 I2 HTTP 契约差异证据，
-P91 补齐真实 tun-cake daemon / agent-runtime / agent-fleet 边界探针与 I2 契约差异证据；
+P91 补齐真实 tun-cake daemon / agent-runtime / agent-fleet 边界探针与 I2 契约差异证据，P92 完成第七轮长稳回归并收紧探针/看板轮询等待；
 全量测试 `838 passed, 6 skipped`，MVP 功能点覆盖 `51/51`。
 
 ## P46 · GA 打磨（`p46-ga-polish`）
@@ -1085,3 +1085,32 @@ nexus-ui（I3）驾驶舱与 watchtower-go（I4）巡检器的重派调用链真
   [`docs/acceptance/p91-i5-boundary-probes-report.md`](acceptance/p91-i5-boundary-probes-report.md)。
 - 全量测试 `838 passed, 6 skipped`（844 条收集）；验收记录：
   [`docs/acceptance/p91-i5-boundary-probes.md`](acceptance/p91-i5-boundary-probes.md)。
+
+
+## P92 · 第七轮长稳回归与慢用例持续优化（`p92-par-soak`）
+
+**主题**：在 P91-next 合入后的 `838 passed, 6 skipped` 基线上核对全量 pytest 基线，
+把长稳/回放与重派循环扩到第七轮并记录单用例耗时与内存峰值，继续收紧真实探针健康
+轮询与 G-INT 看板刷新等待；保留真实安装旅程语义，不改产品行为。
+
+### 目标清单
+
+- [x] 基于 `origin/main@de13c4b` 新建 `p92-par-soak`，不修改或推送 `main`。
+- [x] 核对全量基线（844 条收集，`838 passed, 6 skipped`），同步跨平台看板计数漂移。
+- [x] 将长稳/回放闭环由 88 轮扩展到 96 轮（192 个任务），保留断线截断恢复回放。
+- [x] 将 `POST /api/redispatch` 与 G-INT 排练链路长稳循环由 72 轮扩展到 80 轮。
+- [x] 收紧 tun-cake/agent-runtime/agent-fleet 探针健康轮询与 G-INT 看板刷新等待间隔。
+- [x] 用 `/usr/bin/time -v` 记录第七轮单用例墙钟耗时与最大常驻内存峰值。
+- [x] 新增验收记录并同步 README 验收索引、ROADMAP/PLATFORMS/跨平台当前计数。
+
+### 非目标
+
+- 不改变任务状态机、调度、HTTP 路由语义、错误码、录制格式、依赖或版本号。
+- 不跳过真实安装旅程的安装步骤；不把绝对耗时作为 CI 硬门槛；不创建 tag。
+
+### 执行结果（2026-12-19）
+
+- 全量基线 `838 passed, 6 skipped`（844 条收集），文档当前计数与验收索引同步。
+- 长稳 96 轮单用例 0.45s / 47,704 KiB；重派 80 轮单用例 0.87s / 48,652 KiB；
+  G-INT 80 轮 0.33s / 38,824 KiB；两 HTTP 用例同进程 0.44s / 39,024 KiB。
+- 验收记录：[`docs/acceptance/p92-par-soak.md`](acceptance/p92-par-soak.md)。

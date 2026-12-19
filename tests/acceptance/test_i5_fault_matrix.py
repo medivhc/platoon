@@ -46,7 +46,7 @@ def test_i5_fault_matrix_injects_every_hop_in_isolated_rehearsals(tmp_path: Path
         cwd=REPO,
         text=True,
         capture_output=True,
-        timeout=180,
+        timeout=300,
         check=False,
     )
 
@@ -145,7 +145,7 @@ def test_i5_fault_matrix_rejects_empty_or_unknown_hops(tmp_path: Path) -> None:
             cwd=REPO,
             text=True,
             capture_output=True,
-            timeout=60,
+            timeout=120,
             check=False,
         )
 
@@ -176,7 +176,7 @@ def test_i5_fault_matrix_reports_child_failure_without_traceback(tmp_path: Path)
         cwd=REPO,
         text=True,
         capture_output=True,
-        timeout=120,
+        timeout=240,
         check=False,
     )
 

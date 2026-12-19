@@ -53,6 +53,7 @@ from __future__ import annotations
 
 import argparse
 import contextlib
+import errno
 import json
 import os
 import platform
@@ -77,6 +78,9 @@ ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_REPORT = ROOT / "docs" / "acceptance" / "p92-i5-tracekit-probe-report.md"
 CHAIN_ID = "i5-netlink"
 TERMINAL_STATES = {"succeeded", "failed", "cancelled"}
+# 并行子排练与宿主其他进程共享临时端口段；端口在“挑空闲端口→实际 bind”之间可能被抢占，
+# 启动阶段对 EADDRINUSE 做有限重试，避免负载下偶发排练失败。
+PORT_BIND_ATTEMPTS = 5
 
 # 顺序严格对应 I5 演示链路：隧道 → 控制策略 → 整形 → 转发 → 公网证书 →
 # 私网身份 → 审计 → 内容分享。
@@ -216,12 +220,12 @@ def _terminate(proc: subprocess.Popen[str] | None) -> None:
     with contextlib.suppress(OSError):
         proc.terminate()
     try:
-        proc.wait(timeout=5)
+        proc.wait(timeout=10)
     except subprocess.TimeoutExpired:
         with contextlib.suppress(OSError):
             proc.kill()
         with contextlib.suppress(subprocess.TimeoutExpired):
-            proc.wait(timeout=5)
+            proc.wait(timeout=10)
 
 
 class _Server(ThreadingHTTPServer):
@@ -470,9 +474,25 @@ class HopDouble:
                 self.end_headers()
                 self.wfile.write(data)
 
-        self._server = _Server(("127.0.0.1", self.port), Handler)
-        self._thread = threading.Thread(target=self._server.serve_forever, daemon=True)
-        self._thread.start()
+        last_error: OSError | None = None
+        for _ in range(PORT_BIND_ATTEMPTS):
+            try:
+                server = _Server(("127.0.0.1", self.port), Handler)
+            except OSError as exc:
+                if exc.errno != errno.EADDRINUSE:
+                    raise
+                last_error = exc
+                self.port = _free_port()
+                self.base_url = f"http://127.0.0.1:{self.port}"
+                continue
+            self._server = server
+            self._thread = threading.Thread(target=self._server.serve_forever, daemon=True)
+            self._thread.start()
+            return
+        raise OSError(
+            errno.EADDRINUSE,
+            f"无法为合同替身 {self.name} 绑定空闲端口：{last_error}",
+        )
 
     def stop(self) -> None:
         if self._server is not None:
@@ -502,6 +522,22 @@ class PlatoonServer:
         self._proc: subprocess.Popen[str] | None = None
         self._log: Any = None
 
+    def _listening_logged(self) -> bool:
+        """确认日志里的 listening 行确实来自本次 platoon 子进程与当前端口。"""
+        try:
+            text = self.log_path.read_text(encoding="utf-8")
+        except OSError:
+            return False
+        for line in text.splitlines():
+            item = _json(line)
+            if (
+                isinstance(item, dict)
+                and item.get("event") == "listening"
+                and item.get("url") == self.base_url
+            ):
+                return True
+        return False
+
     def start(self) -> None:
         self._log = self.log_path.open("w", encoding="utf-8")
         env = os.environ.copy()
@@ -522,36 +558,64 @@ class PlatoonServer:
             env.pop(key, None)
         env["PLTN_TRACE_DIR"] = str(self.tmp / "platoon-trace")
         env["PLTN_TRACE_LEVEL"] = "info"
-        command = [
-            sys.executable,
-            "-m",
-            "platoon",
-            "serve",
-            str(self.spec_path),
-            "--script",
-            str(self.script_path),
-            "--record-dir",
-            str(self.tmp / "recordings"),
-            "--host",
-            "127.0.0.1",
-            "--port",
-            str(self.port),
-            "--json",
-        ]
-        self._proc = subprocess.Popen(
-            command,
-            cwd=self.tmp,
-            env=env,
-            text=True,
-            stdout=self._log,
-            stderr=self._log,
-        )
-        _wait_until(
-            lambda: _http_request(f"{self.base_url}/healthz", timeout=1.0)[0] == 200,
-            timeout=15.0,
-            interval=0.01,
-            description="platoon serve 启动健康检查",
-        )
+        last_detail = ""
+        for attempt in range(PORT_BIND_ATTEMPTS):
+            if self._log is None:
+                self._log = self.log_path.open("w", encoding="utf-8")
+            command = [
+                sys.executable,
+                "-m",
+                "platoon",
+                "serve",
+                str(self.spec_path),
+                "--script",
+                str(self.script_path),
+                "--record-dir",
+                str(self.tmp / "recordings"),
+                "--host",
+                "127.0.0.1",
+                "--port",
+                str(self.port),
+                "--json",
+            ]
+            self._proc = subprocess.Popen(
+                command,
+                cwd=self.tmp,
+                env=env,
+                text=True,
+                stdout=self._log,
+                stderr=self._log,
+            )
+            deadline = time.monotonic() + 45.0
+            started = False
+            while time.monotonic() < deadline:
+                proc = self._proc
+                if proc is None or proc.poll() is not None:
+                    break
+                if (
+                    self._listening_logged()
+                    and _http_request(f"{self.base_url}/healthz", timeout=5.0)[0] == 200
+                ):
+                    started = True
+                    break
+                time.sleep(0.01)
+            if started:
+                return
+            detail = ""
+            try:
+                detail = " / ".join(
+                    line.strip()
+                    for line in self.log_path.read_text(encoding="utf-8").splitlines()
+                    if line.strip()
+                )[-400:]
+            except OSError:
+                detail = ""
+            last_detail = detail or "platoon serve 未在期限内报告 listening 或提前退出"
+            self.stop()
+            if attempt < PORT_BIND_ATTEMPTS - 1:
+                self.port = _free_port()
+                self.base_url = f"http://127.0.0.1:{self.port}"
+        raise RuntimeError(f"等待超时：platoon serve 启动健康检查（最后状态：{last_detail}）")
 
     def stop(self) -> None:
         _terminate(self._proc)
@@ -579,7 +643,7 @@ def _run_chain(
                 "hop": name,
                 "role": role,
             },
-            timeout=3.0,
+            timeout=10.0,
         )
         payload = _json(body)
         if status != 200 or not isinstance(payload, dict) or payload.get("ok") is not True:
@@ -590,7 +654,14 @@ def _run_chain(
 
 
 def _tail_events(double: HopDouble) -> list[dict[str, Any]]:
-    status, text = _http_request(f"{double.base_url}/api/trace/tail", timeout=2.0)
+    status = 0
+    text = ""
+    for attempt in range(3):
+        status, text = _http_request(f"{double.base_url}/api/trace/tail", timeout=10.0)
+        if status == 200 or status != 0:
+            break
+        if attempt < 2:
+            time.sleep(0.05 * (attempt + 1))
     if status != 200:
         return []
     return _parse_trace_lines(text)
@@ -2411,7 +2482,6 @@ def _collect(
             tmp=tmp,
         )
     registry_path = tmp / "i5-registry.json"
-    _write_registry(registry_path, trace_id=trace_id, doubles=doubles)
 
     components: dict[str, dict[str, str]] = {
         "platoon": {
@@ -2497,12 +2567,13 @@ def _collect(
         platoon.start()
         for double in doubles.values():
             double.start()
+        _write_registry(registry_path, trace_id=trace_id, doubles=doubles)
         _wait_until(
             lambda: all(
-                _http_request(f"{double.base_url}/healthz", timeout=1.0)[0] == 200
+                _http_request(f"{double.base_url}/healthz", timeout=5.0)[0] == 200
                 for double in doubles.values()
             ),
-            timeout=10.0,
+            timeout=30.0,
             interval=0.01,
             description="八跳合同替身健康检查",
         )
@@ -2567,7 +2638,7 @@ def _collect(
             extra["tun_cake_check_detail"] = checker_detail
 
         doubles[fault_hop].state.set_fault(True)
-        health_status, _ = _http_request(f"{doubles[fault_hop].base_url}/healthz", timeout=1.0)
+        health_status, _ = _http_request(f"{doubles[fault_hop].base_url}/healthz", timeout=5.0)
         fault_ok, fault_completed, fault_failed, _, _ = _run_chain(CHAIN_ID, trace_id, doubles)
         expected_index = HOP_NAMES.index(fault_hop)
         audit_status, _ = _http_request(
@@ -2578,7 +2649,7 @@ def _collect(
                 "fault_hop": fault_hop,
                 "fault": "step_503",
             },
-            timeout=2.0,
+            timeout=10.0,
         )
         logboat_events = _tail_events(doubles["logboat"])
         audit_fault = [
@@ -2614,7 +2685,7 @@ def _collect(
             f"{platoon_url}/api/redispatch",
             method="POST",
             payload=payload,
-            timeout=5.0,
+            timeout=15.0,
         )
         redispatch_payload = _json(redispatch_body)
         task_value = redispatch_payload.get("task") if isinstance(redispatch_payload, dict) else None
@@ -2638,7 +2709,7 @@ def _collect(
             )
         )
 
-        trace_status, trace_text = _http_request(f"{platoon_url}/api/trace/tail?lines=500", timeout=2.0)
+        trace_status, trace_text = _http_request(f"{platoon_url}/api/trace/tail?lines=500", timeout=10.0)
         platoon_events = _parse_trace_lines(trace_text)
         redispatch_trace = [
             event
@@ -2659,7 +2730,7 @@ def _collect(
                 "result": "accepted",
                 "task": task_id,
             },
-            timeout=2.0,
+            timeout=10.0,
         )
         logboat_after = _tail_events(doubles["logboat"])
         netlink_redispatch = [
@@ -2688,7 +2759,7 @@ def _collect(
         def _terminal_task() -> dict[str, Any] | None:
             if not task_id:
                 return None
-            status, body = _http_request(f"{platoon_url}/tasks/{task_id}", timeout=2.0)
+            status, body = _http_request(f"{platoon_url}/tasks/{task_id}", timeout=10.0)
             if status != 200:
                 return None
             snapshot = _json(body)
@@ -2698,7 +2769,7 @@ def _collect(
 
         snapshot = _wait_until(
             _terminal_task,
-            timeout=10.0,
+            timeout=30.0,
             interval=0.01,
             description="I5 重派任务进入终态",
         )
@@ -2714,8 +2785,8 @@ def _collect(
 
         doubles[fault_hop].state.set_fault(False)
         _wait_until(
-            lambda: _http_request(f"{doubles[fault_hop].base_url}/healthz", timeout=1.0)[0] == 200,
-            timeout=5.0,
+            lambda: _http_request(f"{doubles[fault_hop].base_url}/healthz", timeout=5.0)[0] == 200,
+            timeout=15.0,
             interval=0.01,
             description="故障跳恢复健康",
         )
@@ -2726,7 +2797,7 @@ def _collect(
         repaired_ok, repaired_completed, repaired_failed, repaired_artifacts, repaired_error = _run_chain(
             CHAIN_ID, repaired_trace_id, doubles
         )
-        metrics_status, metrics_body = _http_request(f"{platoon_url}/metrics", timeout=2.0)
+        metrics_status, metrics_body = _http_request(f"{platoon_url}/metrics", timeout=10.0)
         metrics_payload = _json(metrics_body)
         tasks_metrics: dict[str, Any] = {}
         metrics_ok = False
@@ -2759,10 +2830,10 @@ def _collect(
         healthy = sum(
             1
             for double in doubles.values()
-            if _http_request(f"{double.base_url}/healthz", timeout=1.0)[0] == 200
+            if _http_request(f"{double.base_url}/healthz", timeout=5.0)[0] == 200
         )
         platoon_final_status, platoon_final_trace = _http_request(
-            f"{platoon_url}/api/trace/tail?lines=500", timeout=2.0
+            f"{platoon_url}/api/trace/tail?lines=500", timeout=10.0
         )
         platoon_final_events = _parse_trace_lines(platoon_final_trace)
         total_platoon_redispatches = sum(

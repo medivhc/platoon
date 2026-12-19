@@ -249,11 +249,11 @@ def _run_hop(
                 env=env,
                 text=True,
                 capture_output=True,
-                timeout=120,
+                timeout=240,
                 check=False,
             )
         except subprocess.TimeoutExpired:
-            return _failed_run(index, hop, "子排练超时：120s"), {}
+            return _failed_run(index, hop, "子排练超时：240s"), {}
         except OSError as exc:
             return _failed_run(index, hop, f"{type(exc).__name__}: {exc}"), {}
         # 并行隔离排练的临时端口由内核随机分配，极小概率与并发子排练撞端口；

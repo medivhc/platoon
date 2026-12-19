@@ -1,0 +1,468 @@
+#!/usr/bin/env python3
+"""P93 I5 八跳故障注入矩阵：逐个链路跳验证故障定位、重派、修复与重放。
+
+读取 ``scripts/i5_netlink_rehearsal.py`` 的八跳顺序，对每一跳在独立临时环境
+分别执行一次 ``--fault-hop <hop>`` 子排练：启动真实 ``platoon serve`` 与八个
+明确标注的进程内合同替身，校验链路在指定跳返回 503、写入 ``audit.fault``、
+由真实 ``POST /api/redispatch`` 重派并收口 ``i5-netlink-repair``、修复后以新的
+修复重放 trace id 完成八跳并能从 trace 回溯重派。矩阵汇总每次子排练的 JSON 摘要
+与 Markdown 报告，输出每跳的故障前完成跳数、观察到的 ``failed_hop``、主 trace id、
+修复重放 trace id、重派 trace id 与任务 ID，以及通过/失败的检查计数。
+
+八个 I5 网络服务仍全部是合同替身；显式传入的真实 ``tun-cake`` / certwarden /
+cake-control / fwdstack / tun-cake-probe / agent-runtime / agent-fleet / tracekit
+探针与 P88–P92 相同，只作为各次排练的独立边界证据，不替代八跳链路，也不宣称
+I5 网络全家桶已在真实八项目或 15 项目全量联调完成。
+
+用法::
+
+    python scripts/i5_fault_matrix.py --contract-doubles
+    python scripts/i5_fault_matrix.py --contract-doubles --json
+    python scripts/i5_fault_matrix.py --contract-doubles \\
+        --hops certmesh,gopaste --report /tmp/i5-matrix.md
+    python scripts/i5_fault_matrix.py --contract-doubles \\
+        --tracekit /tmp/opencode/p92-bin/tracekit
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import platform
+import shlex
+import subprocess
+import sys
+import tempfile
+import time
+from dataclasses import dataclass
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Any
+
+ROOT = Path(__file__).resolve().parents[1]
+REHEARSAL = ROOT / "scripts" / "i5_netlink_rehearsal.py"
+DEFAULT_REPORT = ROOT / "docs" / "acceptance" / "p93-i5-fault-matrix-report.md"
+
+# 顺序与 i5_netlink_rehearsal.py 的 I5 八跳一致：
+# 隧道 → 控制策略 → 整形 → 转发 → 公网证书 → 私网身份 → 审计 → 内容分享。
+HOPS: tuple[tuple[str, str], ...] = (
+    ("quicktunnel", "tunnel"),
+    ("cake-control", "control-plane"),
+    ("tun-cake", "shaper"),
+    ("fwdstack", "forwarder"),
+    ("certwarden", "public-ca"),
+    ("certmesh", "private-identity"),
+    ("logboat", "audit"),
+    ("gopaste", "share"),
+)
+HOP_NAMES = tuple(name for name, _ in HOPS)
+HOP_ROLES = dict(HOPS)
+
+
+@dataclass
+class HopRun:
+    index: int
+    hop: str
+    role: str
+    ok: bool
+    checks_total: int
+    checks_passed: int
+    checks_failed: int
+    fault_completed: int
+    failed_hop: str
+    fault_health_status: int
+    trace_id: str
+    repaired_trace_id: str
+    redispatch_trace_id: str
+    task_id: str
+    error: str
+
+    def to_summary(self) -> dict[str, Any]:
+        return {
+            "hop": self.hop,
+            "hop_index": self.index + 1,
+            "role": self.role,
+            "ok": self.ok,
+            "expected_completed": self.index,
+            "fault_completed": self.fault_completed,
+            "failed_hop": self.failed_hop,
+            "fault_health_status": self.fault_health_status,
+            "checks_total": self.checks_total,
+            "checks_passed": self.checks_passed,
+            "checks_failed": self.checks_failed,
+            "trace_id": self.trace_id,
+            "repaired_trace_id": self.repaired_trace_id,
+            "redispatch_trace_id": self.redispatch_trace_id,
+            "task_id": self.task_id,
+            "error": self.error,
+        }
+
+
+def _git(*args: str) -> str:
+    try:
+        result = subprocess.run(
+            ["git", *args],
+            cwd=ROOT,
+            text=True,
+            capture_output=True,
+            check=False,
+        )
+    except OSError:
+        return "unknown"
+    return result.stdout.strip() if result.returncode == 0 else "unknown"
+
+
+def _command_line() -> str:
+    script = Path(sys.argv[0])
+    shown = "scripts/i5_fault_matrix.py" if script.resolve() == Path(__file__).resolve() else str(script)
+    return shlex.join([Path(sys.executable).name, shown, *sys.argv[1:]])
+
+
+def _escape(text: str) -> str:
+    return str(text).replace("|", "\\|").replace("\n", " ")
+
+
+def _as_int(value: Any) -> int:
+    if isinstance(value, bool):
+        return 0
+    if isinstance(value, int):
+        return value
+    try:
+        return int(str(value))
+    except (TypeError, ValueError):
+        return 0
+
+
+def _selected_hops(raw: str) -> list[str]:
+    selected = [part.strip() for part in raw.split(",") if part.strip()]
+    if not selected:
+        raise ValueError(f"--hops 不能为空；可选：{', '.join(HOP_NAMES)}")
+    unknown = [name for name in selected if name not in HOP_NAMES]
+    if unknown:
+        raise ValueError(f"未知链路跳 {', '.join(unknown)}；可选：{', '.join(HOP_NAMES)}")
+    wanted = set(selected)
+    return [name for name in HOP_NAMES if name in wanted]
+
+
+def _child_command(args: argparse.Namespace, *, hop: str, report: Path) -> list[str]:
+    command = [sys.executable, str(REHEARSAL)]
+    if args.contract_doubles:
+        command.append("--contract-doubles")
+    passthrough = (
+        ("tun_cake", "--tun-cake"),
+        ("certwarden", "--certwarden"),
+        ("cake_control", "--cake-control"),
+        ("fwdstack", "--fwdstack"),
+        ("tun_cake_probe", "--tun-cake-probe"),
+        ("agent_runtime", "--agent-runtime"),
+        ("agent_fleet", "--agent-fleet"),
+        ("tracekit", "--tracekit"),
+    )
+    for attribute, flag in passthrough:
+        value = getattr(args, attribute)
+        if value:
+            command.extend([flag, str(value)])
+    if args.require_real:
+        command.append("--require-real")
+    command.extend(["--fault-hop", hop, "--report", str(report), "--json"])
+    return command
+
+
+def _failed_run(index: int, hop: str, error: str, *, payload: dict[str, Any] | None = None) -> HopRun:
+    data = payload if isinstance(payload, dict) else {}
+    total = _as_int(data.get("total"))
+    passed = _as_int(data.get("passed"))
+    return HopRun(
+        index=index,
+        hop=hop,
+        role=HOP_ROLES[hop],
+        ok=False,
+        checks_total=total,
+        checks_passed=passed,
+        checks_failed=max(total - passed, 0),
+        fault_completed=_as_int(data.get("fault_completed")),
+        failed_hop=str(data.get("failed_hop") or ""),
+        fault_health_status=_as_int(data.get("fault_health_status")),
+        trace_id=str(data.get("trace_id") or ""),
+        repaired_trace_id=str(data.get("repaired_trace_id") or ""),
+        redispatch_trace_id=str(data.get("redispatch_trace_id") or ""),
+        task_id=str(data.get("task_id") or ""),
+        error=error,
+    )
+
+
+def _run_hop(
+    args: argparse.Namespace,
+    *,
+    index: int,
+    hop: str,
+    report: Path,
+) -> tuple[HopRun, dict[str, dict[str, str]]]:
+    command = _child_command(args, hop=hop, report=report)
+    env = os.environ.copy()
+    try:
+        result = subprocess.run(
+            command,
+            cwd=ROOT,
+            env=env,
+            text=True,
+            capture_output=True,
+            timeout=120,
+            check=False,
+        )
+    except subprocess.TimeoutExpired:
+        return _failed_run(index, hop, "子排练超时：120s"), {}
+    except OSError as exc:
+        return _failed_run(index, hop, f"{type(exc).__name__}: {exc}"), {}
+
+    payload: dict[str, Any] | None = None
+    try:
+        parsed = json.loads(result.stdout)
+    except ValueError:
+        parsed = None
+    if isinstance(parsed, dict):
+        payload = parsed
+
+    components: dict[str, dict[str, str]] = {}
+    if payload is not None and isinstance(payload.get("components"), dict):
+        components = {
+            str(name): {
+                "mode": str(item.get("mode", "")),
+                "detail": str(item.get("detail", "")),
+            }
+            for name, item in payload["components"].items()
+            if isinstance(item, dict)
+        }
+
+    if result.returncode != 0 or payload is None:
+        lines = (result.stderr or result.stdout or "").strip().splitlines()
+        detail = " / ".join(line.strip() for line in lines[-2:] if line.strip())
+        error = f"rc={result.returncode}; {detail or 'missing JSON summary'}"
+        return _failed_run(index, hop, error, payload=payload), components
+
+    trace_id = str(payload.get("trace_id") or "")
+    repaired_trace_id = str(payload.get("repaired_trace_id") or "")
+    redispatch_trace_id = str(payload.get("redispatch_trace_id") or "")
+    task_id = str(payload.get("task_id") or "")
+    failed_hop = str(payload.get("failed_hop") or "")
+    fault_completed = _as_int(payload.get("fault_completed"))
+    fault_health = _as_int(payload.get("fault_health_status"))
+    total = _as_int(payload.get("total"))
+    passed = _as_int(payload.get("passed"))
+    issues: list[str] = []
+    if payload.get("ok") is not True:
+        issues.append(f"子排练未通过（{passed}/{total}）")
+    if payload.get("fault_hop") != hop:
+        issues.append(f"fault_hop={payload.get('fault_hop')!r} 与目标 {hop!r} 不一致")
+    if failed_hop != hop:
+        issues.append(f"观察到的 failed_hop={failed_hop!r} 与目标 {hop!r} 不一致")
+    if fault_completed != index:
+        issues.append(f"故障前完成跳数 {fault_completed} 应为 {index}")
+    if fault_health != 503:
+        issues.append(f"故障跳健康检查 {fault_health} 应为 503")
+    for field, value in (
+        ("trace_id", trace_id),
+        ("repaired_trace_id", repaired_trace_id),
+        ("redispatch_trace_id", redispatch_trace_id),
+        ("task_id", task_id),
+    ):
+        if not value:
+            issues.append(f"缺少 {field}")
+    if trace_id and repaired_trace_id and trace_id == repaired_trace_id:
+        issues.append("修复重放 trace id 未与主 trace id 分离")
+
+    ok = not issues
+    run = HopRun(
+        index=index,
+        hop=hop,
+        role=HOP_ROLES[hop],
+        ok=ok,
+        checks_total=total,
+        checks_passed=passed,
+        checks_failed=max(total - passed, 0),
+        fault_completed=fault_completed,
+        failed_hop=failed_hop,
+        fault_health_status=fault_health,
+        trace_id=trace_id,
+        repaired_trace_id=repaired_trace_id,
+        redispatch_trace_id=redispatch_trace_id,
+        task_id=task_id,
+        error="; ".join(issues),
+    )
+    return run, components
+
+
+def _render(
+    runs: list[HopRun],
+    components: dict[str, dict[str, str]],
+    *,
+    started: float,
+    command: str,
+) -> str:
+    passed_hops = sum(1 for run in runs if run.ok)
+    failed_hops = len(runs) - passed_hops
+    checks_total = sum(run.checks_total for run in runs)
+    checks_passed = sum(run.checks_passed for run in runs)
+    checks_failed = sum(run.checks_failed for run in runs)
+    status = "通过" if failed_hops == 0 else "失败"
+    now = datetime.now(UTC).astimezone().strftime("%Y-%m-%d %H:%M:%S %Z")
+    branch = _git("rev-parse", "--abbrev-ref", "HEAD")
+    commit = _git("rev-parse", "--short", "HEAD")
+    lines = [
+        "# P93 · I5 八跳故障注入矩阵报告",
+        "",
+        f"> 生成时间：{now}",
+        f"> 分支 / 提交：`{branch}` / `{commit}`",
+        f"> 环境：Python {platform.python_version()}，{platform.system()} {platform.release()}",
+        f"> 命令：`{command.replace('`', '')}`",
+        f"> 结论：**{status}**（{passed_hops}/{len(runs)} 跳，{checks_passed}/{checks_total} 项检查）",
+        "",
+        "## 组件模式",
+        "",
+        "| 组件 | 模式 | 说明 |",
+        "| --- | --- | --- |",
+    ]
+    if components:
+        for name, item in components.items():
+            lines.append(f"| {_escape(name)} | `{_escape(item['mode'])}` | {_escape(item['detail'])} |")
+    else:
+        lines.append("| - | - | 未取得子排练组件摘要 |")
+    lines.extend(
+        [
+            "",
+            "## 故障注入矩阵",
+            "",
+            "| # | 故障跳 | 角色 | 故障前完成 | 观察 failed_hop | 故障健康 | 主 trace id | "
+            "修复重放 trace id | 重派 trace id / 任务 | 检查 | 结果 |",
+            "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |",
+        ]
+    )
+    for run in runs:
+        outcome = "通过" if run.ok else "失败"
+        redispatch = f"{run.redispatch_trace_id or '-'} / {run.task_id or '-'}"
+        lines.append(
+            f"| {run.index + 1} | {_escape(run.hop)} | {_escape(run.role)} | "
+            f"{run.index} | {_escape(run.failed_hop or '-')} | "
+            f"{run.fault_health_status or '-'} | {_escape(run.trace_id or '-')} | "
+            f"{_escape(run.repaired_trace_id or '-')} | {_escape(redispatch)} | "
+            f"{run.checks_passed}/{run.checks_total} | {outcome} |"
+        )
+    failures = [run for run in runs if not run.ok]
+    if failures:
+        lines.extend(["", "## 失败明细", ""])
+        for run in failures:
+            lines.append(f"- `{run.hop}`：{_escape(run.error or '未知失败')}")
+    lines.extend(
+        [
+            "",
+            "## 边界与未宣称项",
+            "",
+            "- P93 把 P87–P92 的单跳故障排练扩展为八个故障跳逐一隔离执行：每一行都由独立的 "
+            "`scripts/i5_netlink_rehearsal.py --fault-hop <hop>` 子进程启动真实 "
+            "`platoon serve` 与八个进程内合同替身，分别核对故障前完成跳数、故障跳健康 503、"
+            "`audit.fault`、`platoon.redispatch` 重派与 trace 定位、`i5-netlink-repair` 收口、"
+            "修复重放及全链恢复。",
+            "- quicktunnel、cake-control、tun-cake、fwdstack、certwarden、certmesh、logboat、"
+            "gopaste 八个 I5 链路跳仍全部为明确标注的 `contract_double`；矩阵不把任何真实服务"
+            "探针接入八跳链路，也不宣称 I5 网络全家桶已在真实八项目或 15 项目全量真实联调完成。",
+            "- quicktunnel、certmesh、logboat、gopaste 仍处于设计阶段，fwdstack 的 conntrack / "
+            "NAT / 端口映射与 cake-control 上游接线仍未完成。",
+            "- 八个故障跳由八个独立临时环境分别验证，不是同时注入多故障，也不证明真实集群"
+            "故障注入、真实数据面或真实网络服务写入 trace 的能力。",
+            "- 每行检查数来自该跳子排练的全部检查；若显式传入真实二进制探针，也只证明各自"
+            "隔离临时配置下的边界契约，不替代八跳合同替身。",
+            "- 组件表中的真实探针项（如 tun-cake-netlink-check、certwarden-probe、"
+            "cake-control-probe、fwdstack-probe、tun-cake-probe、agent-runtime-probe、"
+            "agent-fleet-probe、tracekit-probe）与八个链路服务跳分开登记。",
+            f"- 汇总：故障跳 {passed_hops}/{len(runs)} 通过，检查 {checks_passed}/{checks_total} "
+            f"通过、{checks_failed} 失败；耗时 {time.monotonic() - started:.1f}s。",
+            "",
+        ]
+    )
+    return "\n".join(lines)
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description="P93 I5 八跳故障注入矩阵")
+    parser.add_argument("--report", type=Path, default=DEFAULT_REPORT, help="Markdown 报告路径")
+    parser.add_argument(
+        "--hops",
+        default=",".join(HOP_NAMES),
+        help=f"逗号分隔的故障跳子集（默认全部八跳：{', '.join(HOP_NAMES)}）",
+    )
+    parser.add_argument(
+        "--contract-doubles",
+        action="store_true",
+        help="向每次子排练传递 --contract-doubles（八个 I5 网络服务使用合同替身）",
+    )
+    parser.add_argument("--tun-cake", metavar="PATH", help="真实 tun-cake 可执行文件（netlink check）")
+    parser.add_argument("--certwarden", metavar="PATH", help="真实 certwarden 可执行文件探针")
+    parser.add_argument("--cake-control", metavar="PATH", help="真实 cake-control 可执行文件探针")
+    parser.add_argument("--fwdstack", metavar="PATH", help="真实 fwdstack 可执行文件探针")
+    parser.add_argument("--tun-cake-probe", metavar="PATH", help="真实 tun-cake 数据面边界探针")
+    parser.add_argument("--agent-runtime", metavar="PATH", help="真实 agent-runtime 边界探针")
+    parser.add_argument("--agent-fleet", metavar="PATH", help="真实 agent-fleet 边界探针")
+    parser.add_argument("--tracekit", metavar="PATH", help="真实 tracekit CLI 闭环探针")
+    parser.add_argument(
+        "--require-real",
+        action="store_true",
+        help="向每次子排练传递 --require-real（要求真实 tun-cake netlink check）",
+    )
+    parser.add_argument("--json", action="store_true", help="向 stdout 输出 JSON 摘要")
+    args = parser.parse_args(argv)
+
+    try:
+        selected = _selected_hops(args.hops)
+    except ValueError as exc:
+        print(f"错误：{exc}", file=sys.stderr)
+        return 1
+
+    started = time.monotonic()
+    runs: list[HopRun] = []
+    components: dict[str, dict[str, str]] = {}
+    with tempfile.TemporaryDirectory(prefix="platoon-p93-i5-matrix-") as tmp_name:
+        tmp = Path(tmp_name)
+        for hop in selected:
+            index = HOP_NAMES.index(hop)
+            child_report = tmp / f"{index + 1:02d}-{hop}.md"
+            run, hop_components = _run_hop(args, index=index, hop=hop, report=child_report)
+            runs.append(run)
+            if hop_components and not components:
+                components = hop_components
+        report_text = _render(runs, components, started=started, command=_command_line())
+        report_text = report_text.replace(tmp_name, "<tmp>")
+
+    report = args.report
+    report.parent.mkdir(parents=True, exist_ok=True)
+    report.write_text(report_text, encoding="utf-8")
+
+    passed_hops = sum(1 for run in runs if run.ok)
+    summary = {
+        "ok": passed_hops == len(runs),
+        "total_hops": len(runs),
+        "passed_hops": passed_hops,
+        "failed_hops": len(runs) - passed_hops,
+        "checks_total": sum(run.checks_total for run in runs),
+        "checks_passed": sum(run.checks_passed for run in runs),
+        "checks_failed": sum(run.checks_failed for run in runs),
+        "report": str(report),
+        "components": components,
+        "hops": [run.to_summary() for run in runs],
+    }
+    if args.json:
+        print(json.dumps(summary, ensure_ascii=False))
+    else:
+        print(f"验收报告：{report}")
+        print(
+            f"结果：{passed_hops}/{len(runs)} 跳通过"
+            f"（{summary['checks_passed']}/{summary['checks_total']} 项检查）"
+        )
+        for run in runs:
+            if not run.ok:
+                print(f"FAIL {run.hop}: {run.error}", file=sys.stderr)
+    return 0 if summary["ok"] else 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

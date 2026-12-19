@@ -7,10 +7,21 @@
 
 ### 当前基线
 
-- 全量测试 `840 passed, 6 skipped`，MVP 功能点覆盖 `51/51`。
+- 全量测试 `843 passed, 6 skipped`，MVP 功能点覆盖 `51/51`。
 
 ### 新增
 
+- I5 八跳故障注入矩阵（P93，issue #53）：新增 `scripts/i5_fault_matrix.py`，按
+  quicktunnel → cake-control → tun-cake → fwdstack → certwarden → certmesh → logboat →
+  gopaste 的顺序，对每一跳在独立临时环境运行
+  `scripts/i5_netlink_rehearsal.py --fault-hop <hop>`，校验真实 `platoon serve` 重派的
+  故障前完成跳数、观察到的 `failed_hop`、503 健康、`audit.fault`、`platoon.redispatch`
+  trace 定位、`i5-netlink-repair` 收口、修复后独立修复重放 trace id 与全链恢复，并支持
+  透传 P88–P92 的可选真实二进制探针参数。矩阵输出 Markdown 报告与 JSON 摘要
+  （`total_hops` / `passed_hops` / `checks_total` / 每跳 trace id 与任务 ID）；八个 I5
+  链路跳仍全部标注 `contract_double`，不宣称真实八项目或 15 项目全量联调完成。
+  验收记录见
+  [`docs/acceptance/p93-i5-fault-matrix.md`](docs/acceptance/p93-i5-fault-matrix.md)。
 - I5 真实 tracekit CLI 闭环探针（P92，issue #53）：
   `scripts/i5_netlink_rehearsal.py` 新增 `--tracekit PATH`，将真实 platoon
   `/api/trace/tail` 与八个 I5 合同替身的 NDJSON 段复制到隔离临时目录，交由真实 tracekit CLI

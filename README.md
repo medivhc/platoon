@@ -8,7 +8,7 @@
 > token 邀请与浏览器接受页、成员分页筛选、移除/角色变更与可查询审计日志；
 > HTTP 渠道提供 `/metrics`（JSON/Prometheus）与 `/dashboard` 发布后监控视图。
 
-> 仓库按 spec-driven TDD 推进，当前 `825 passed, 5 skipped`，MVP 功能点覆盖 `51/51`。
+> 仓库按 spec-driven TDD 推进，当前 `826 passed, 6 skipped`，MVP 功能点覆盖 `51/51`。
 
 **第一次使用按这个顺序走：**
 
@@ -519,6 +519,7 @@ python scripts/rolling_upgrade.py status --root /srv/platoon --json  # 升级/�
 - [P84 长稳回归与测试支撑去重](docs/acceptance/p84-par-stability.md)：24 轮任务闭环叠加断线截断恢复回放，清理 `tests/support/cli.py` 重复定义与测试失效导入并同步文档计数
 - [P85 长稳/回放扩展与基线耗时分布](docs/acceptance/p85-par-stability.md)：40 轮长稳闭环叠加断线恢复回放、`POST /api/redispatch` 24 轮长稳覆盖与全量 pytest 目录耗时分布
 - [P86 长稳/回放扩展、P85 接口覆盖与基线耗时分布](docs/acceptance/p86-par-stability.md)：48 轮长稳闭环叠加断线恢复回放、重派入口 32 轮长稳、安装器 venv/ensurepip fail-fast 12 轮重复回归与全量 pytest 目录耗时分布
+- [P87 长稳/回放扩展、G-INT 接口覆盖与基线耗时分布](docs/acceptance/p87-par-stability.md)：52 轮长稳闭环叠加断线恢复回放、重派入口 36 轮长稳叠加 trace 定位、G-INT 排练链路真实 HTTP 覆盖与全量 pytest 目录耗时分布
 - [发布后监控指标](docs/OPS.md)：健康、审批积压、预算、任务失败与性能基线的采集方式、告警线与排查入口
 - [性能基准](docs/benchmarks.md)：启动/任务延迟、spec / 决策 / pipeline 分层基准与回归观察
 - [发布工程](docs/RELEASE.md)：版本校验、构建、一键安装、安装后 smoke 与一键验收

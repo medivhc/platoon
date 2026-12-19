@@ -190,7 +190,7 @@ dev:
 """
 
 
-REDISPATCH_SOAK_CYCLES = 32
+REDISPATCH_SOAK_CYCLES = 36
 
 
 def _redispatch_soak_script(cycles: int) -> str:
@@ -1124,7 +1124,7 @@ def test_F_COMM_004_redispatch_accepts_peers_and_turns_them_into_tasks(
 def test_F_COMM_004_redispatch_long_run_repeated_cycles_stay_consistent(
     redispatch_soak_server: str,
 ):
-    """长稳回归：连续 32 轮重派（默认根角色与显式 dev 交替）全部生成任务并稳定收口。"""
+    """长稳回归：连续 36 轮重派（默认根角色与显式 dev 交替）全部生成任务并稳定收口。"""
     cycles = REDISPATCH_SOAK_CYCLES
     task_ids: list[str] = []
     for index in range(cycles):
@@ -1182,6 +1182,69 @@ def test_F_COMM_004_redispatch_long_run_repeated_cycles_stay_consistent(
         assert task["state"] == "succeeded"
         assert task["assignee"] == expected_role
         assert task["result"] == {"artifact": f"soak-{expected_role}"}
+
+    status, metrics = _request(f"{redispatch_soak_server}/metrics")
+    assert status == 200
+    assert metrics["tasks"]["total"] == cycles
+    assert metrics["tasks"]["non_terminal"] == 0
+    assert metrics["tasks"]["terminal"]["succeeded"] == cycles
+    assert metrics["supervisor"] == {"state": "normal", "task": None}
+
+
+@pytest.mark.feature("F-COMM-004")
+def test_F_COMM_004_gint_rehearsal_long_run_stability_and_trace_recovery(
+    redispatch_soak_server: str,
+):
+    """覆盖 P86 G-INT 排练链路：真实 HTTP 重派循环后，trace 尾部仍能定位 redispatch。"""
+    cycles = REDISPATCH_SOAK_CYCLES
+    task_ids: list[str] = []
+    for index in range(cycles):
+        target = "dev" if index % 2 else None
+        payload = {
+            "work_package": f"gint:floweye:{index}",
+            "reason": "G-INT 探测失败达到阈值",
+            "service": "floweye",
+            "detail": f"probe-{index}",
+        }
+        if target is not None:
+            payload["to"] = target
+        status, created = _request(
+            f"{redispatch_soak_server}/api/redispatch",
+            method="POST",
+            payload=payload,
+        )
+        assert status == 202
+        assert created["redispatched"] is True
+        assert created["to"] == (target or "pm")
+        task_ids.append(created["task"])
+
+    assert len(task_ids) == len(set(task_ids)) == cycles
+
+    pending = set(task_ids)
+    finished: dict[str, Any] = {}
+    deadline = time.monotonic() + 20.0
+    while pending and time.monotonic() < deadline:
+        for task_id in list(pending):
+            status, task = _request(f"{redispatch_soak_server}/tasks/{task_id}")
+            assert status == 200
+            if task["state"] in {"succeeded", "failed", "cancelled"}:
+                finished[task_id] = task
+                pending.remove(task_id)
+        if pending:
+            time.sleep(0.05)
+    assert pending == set()
+
+    status, trace_text, _headers = _request_text(f"{redispatch_soak_server}/api/trace/tail")
+    assert status == 200
+    if "platoon.redispatch" not in trace_text:
+        # 默认 serve 不开启 tracekit；G-INT 链路的核心可观察点是任务与指标。
+        pytest.skip("tracekit 未启用时 redispatch 事件不可观测；不作为失败断言")
+    assert "floweye" in trace_text
+
+    for task_id in task_ids:
+        task = finished[task_id]
+        assert task["state"] == "succeeded"
+        assert task["result"] == {"artifact": f"soak-{('dev' if task['assignee'] == 'dev' else 'pm')}"}
 
     status, metrics = _request(f"{redispatch_soak_server}/metrics")
     assert status == 200

@@ -218,6 +218,30 @@
 - 验收记录见 [`docs/acceptance/p93-i5-fault-matrix.md`](acceptance/p93-i5-fault-matrix.md)
   与 [`docs/acceptance/p93-i5-fault-matrix-report.md`](acceptance/p93-i5-fault-matrix-report.md)。
 
+### I5 故障 trace 边界与三类 trace 隔离状态（`p94-next`）
+
+- P93 已逐跳校验故障前完成跳数与 `failed_hop`，但 trace 证据未核对主 trace 的故障
+  边界与事件归属。P94 在 [`scripts/i5_netlink_rehearsal.py`](../scripts/i5_netlink_rehearsal.py)
+  新增 `_trace_boundary_evidence`：主 trace 的故障尝试只允许故障跳之前的跳各写 2 次
+  start/end、故障跳写 1 次 start/end 与 1 条 `status=503` 的 `netlink.hop.failed`、
+  后续跳不追加事件，主 trace hop 事件数严格为 `17 + 2 * 故障跳索引`；`audit.fault`
+  与 `netlink.redispatch` 各 1 条归属主 trace；修复重放 trace 独立写 8 跳各 1 次
+  start/end（16 条 hop 事件、0 failed）与 1 条 `audit.chain`；`platoon.redispatch` 1 条
+  归属第 3 个重派 trace，主/修复重放/重派三个 trace id 两两分离。JSON 摘要与报告输出
+  `trace_boundary` / `trace_boundary_ok`，全链收口检查纳入该边界。
+- 真实 tracekit CLI 探针改为按 trace 过滤查询：主 trace 的 `netlink.hop.*`（含唯一 503
+  failed）、`audit.fault`、`netlink.redispatch` 与重派 trace 的 `platoon.redispatch`，
+  详情输出 `main_hops` / `main_failed` / `main_fault` / `main_netlink` /
+  `redispatch_trace` / `trace_separation`；P92 报告标题与 16 项全探针检查数量保持兼容。
+- [`scripts/i5_fault_matrix.py`](../scripts/i5_fault_matrix.py) 逐跳校验 `trace_boundary`
+  与三 trace 分离，报告新增“主 trace 事件 / 修复 trace 事件”列、trace 边界说明与子排练
+  失败检查提取，JSON 摘要新增 `trace_boundary_ok` / `trace_boundary_passed_hops` 与每跳
+  事件计数字段。真实探针组合矩阵 `8/8` 跳、`128/128` 检查、trace 边界 `8/8` 通过；
+  八个 I5 链路跳仍全部标注 `contract_double`，真实探针不替代八跳链路，也不宣称 I5
+  网络全家桶已在真实八项目/15 项目全量真实联调完成。
+- 验收记录见 [`docs/acceptance/p94-i5-trace-boundary.md`](acceptance/p94-i5-trace-boundary.md)
+  与 [`docs/acceptance/p94-i5-trace-boundary-report.md`](acceptance/p94-i5-trace-boundary-report.md)。
+
 ## 组合接口要求（进各仓 issue 验收）
 1. /healthz 返回 {ok,status,uptime,version}
 2. /metrics 至少含 requests_total、errors_total、latency_ms_p99

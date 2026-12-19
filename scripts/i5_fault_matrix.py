@@ -75,10 +75,12 @@ class HopRun:
     trace_id: str
     repaired_trace_id: str
     redispatch_trace_id: str
+    trace_boundary: dict[str, Any]
     task_id: str
     error: str
 
     def to_summary(self) -> dict[str, Any]:
+        boundary = self.trace_boundary if isinstance(self.trace_boundary, dict) else {}
         return {
             "hop": self.hop,
             "hop_index": self.index + 1,
@@ -94,6 +96,15 @@ class HopRun:
             "trace_id": self.trace_id,
             "repaired_trace_id": self.repaired_trace_id,
             "redispatch_trace_id": self.redispatch_trace_id,
+            "trace_boundary_ok": boundary.get("ok") is True,
+            "main_trace_hop_events": _as_int(boundary.get("main_hop_events")),
+            "main_trace_failed_events": _as_int(boundary.get("main_failed_events")),
+            "main_audit_fault_events": _as_int(boundary.get("main_audit_fault_events")),
+            "main_netlink_redispatch_events": _as_int(boundary.get("main_netlink_redispatch_events")),
+            "repaired_trace_hop_events": _as_int(boundary.get("repaired_hop_events")),
+            "repaired_trace_failed_events": _as_int(boundary.get("repaired_failed_events")),
+            "repaired_audit_chain_events": _as_int(boundary.get("repaired_audit_chain_events")),
+            "redispatch_trace_events": _as_int(boundary.get("redispatch_trace_events")),
             "task_id": self.task_id,
             "error": self.error,
         }
@@ -173,6 +184,7 @@ def _failed_run(index: int, hop: str, error: str, *, payload: dict[str, Any] | N
     data = payload if isinstance(payload, dict) else {}
     total = _as_int(data.get("total"))
     passed = _as_int(data.get("passed"))
+    boundary = data.get("trace_boundary")
     return HopRun(
         index=index,
         hop=hop,
@@ -187,6 +199,7 @@ def _failed_run(index: int, hop: str, error: str, *, payload: dict[str, Any] | N
         trace_id=str(data.get("trace_id") or ""),
         repaired_trace_id=str(data.get("repaired_trace_id") or ""),
         redispatch_trace_id=str(data.get("redispatch_trace_id") or ""),
+        trace_boundary=boundary if isinstance(boundary, dict) else {},
         task_id=str(data.get("task_id") or ""),
         error=error,
     )
@@ -236,8 +249,24 @@ def _run_hop(
         }
 
     if result.returncode != 0 or payload is None:
-        lines = (result.stderr or result.stdout or "").strip().splitlines()
-        detail = " / ".join(line.strip() for line in lines[-2:] if line.strip())
+        failed_checks: list[str] = []
+        if report.is_file():
+            try:
+                for line in report.read_text(encoding="utf-8").splitlines():
+                    if not line.rstrip().endswith("| 失败 |"):
+                        continue
+                    cells = [cell.strip() for cell in line.strip().strip("|").split("|")]
+                    if len(cells) >= 3:
+                        failed_checks.append(
+                            f"{cells[1]} / {cells[2]}: {cells[3] if len(cells) >= 4 else '无详情'}"
+                        )
+            except OSError:
+                failed_checks = []
+        if failed_checks:
+            detail = " / ".join(failed_checks)[:600]
+        else:
+            lines = (result.stderr or result.stdout or "").strip().splitlines()
+            detail = " / ".join(line.strip() for line in lines[-2:] if line.strip())[:600]
         error = f"rc={result.returncode}; {detail or 'missing JSON summary'}"
         return _failed_run(index, hop, error, payload=payload), components
 
@@ -271,6 +300,82 @@ def _run_hop(
             issues.append(f"缺少 {field}")
     if trace_id and repaired_trace_id and trace_id == repaired_trace_id:
         issues.append("修复重放 trace id 未与主 trace id 分离")
+    if (
+        trace_id
+        and repaired_trace_id
+        and redispatch_trace_id
+        and len({trace_id, repaired_trace_id, redispatch_trace_id}) != 3
+    ):
+        issues.append("主 trace、修复重放 trace 与重派 trace id 未完全分离")
+
+    boundary = payload.get("trace_boundary")
+    trace_boundary: dict[str, Any] = boundary if isinstance(boundary, dict) else {}
+    if not trace_boundary:
+        issues.append("缺少 trace_boundary 证据")
+    else:
+        minimum_main_hops = 17 + 2 * index
+        expected_main_failed = 1
+        expected_repaired_hops = len(HOPS) * 2
+        boundary_rules = (
+            ("trace 边界未通过", trace_boundary.get("ok") is True),
+            (
+                "trace 边界 fault_hop 不一致",
+                trace_boundary.get("fault_hop") == hop,
+            ),
+            (
+                "trace 边界 main_trace_id 不一致",
+                trace_boundary.get("main_trace_id") == trace_id,
+            ),
+            (
+                "trace 边界 repaired_trace_id 不一致",
+                trace_boundary.get("repaired_trace_id") == repaired_trace_id,
+            ),
+            (
+                "trace 边界 redispatch_trace_id 不一致",
+                trace_boundary.get("redispatch_trace_id") == redispatch_trace_id,
+            ),
+            (
+                f"主 trace hop 事件数 {trace_boundary.get('main_hop_events')} 应为 {minimum_main_hops}",
+                _as_int(trace_boundary.get("main_hop_events")) == minimum_main_hops,
+            ),
+            (
+                f"主 trace failed 事件数 {trace_boundary.get('main_failed_events')} 应为 "
+                f"{expected_main_failed}",
+                _as_int(trace_boundary.get("main_failed_events")) == expected_main_failed,
+            ),
+            (
+                "主 trace 缺少 audit.fault 事件",
+                _as_int(trace_boundary.get("main_audit_fault_events")) == 1,
+            ),
+            (
+                "主 trace 缺少 netlink.redispatch 事件",
+                _as_int(trace_boundary.get("main_netlink_redispatch_events")) == 1,
+            ),
+            (
+                f"修复重放 trace hop 事件数 {trace_boundary.get('repaired_hop_events')} 应为 "
+                f"{expected_repaired_hops}",
+                _as_int(trace_boundary.get("repaired_hop_events")) == expected_repaired_hops,
+            ),
+            (
+                "修复重放 trace 不应包含 failed 事件",
+                _as_int(trace_boundary.get("repaired_failed_events")) == 0,
+            ),
+            (
+                "修复重放 trace 缺少 audit.chain 事件",
+                _as_int(trace_boundary.get("repaired_audit_chain_events")) == 1,
+            ),
+            (
+                "重派 trace 缺少 platoon.redispatch 事件",
+                _as_int(trace_boundary.get("redispatch_trace_events")) == 1,
+            ),
+            (
+                "trace 边界未确认主/修复/重派 trace 隔离",
+                trace_boundary.get("trace_separation") is True,
+            ),
+        )
+        for message, passed_rule in boundary_rules:
+            if not passed_rule:
+                issues.append(message)
 
     ok = not issues
     run = HopRun(
@@ -287,6 +392,7 @@ def _run_hop(
         trace_id=trace_id,
         repaired_trace_id=repaired_trace_id,
         redispatch_trace_id=redispatch_trace_id,
+        trace_boundary=trace_boundary,
         task_id=task_id,
         error="; ".join(issues),
     )
@@ -302,6 +408,7 @@ def _render(
 ) -> str:
     passed_hops = sum(1 for run in runs if run.ok)
     failed_hops = len(runs) - passed_hops
+    trace_boundary_passed = sum(1 for run in runs if run.trace_boundary.get("ok") is True)
     checks_total = sum(run.checks_total for run in runs)
     checks_passed = sum(run.checks_passed for run in runs)
     checks_failed = sum(run.checks_failed for run in runs)
@@ -334,18 +441,33 @@ def _render(
             "## 故障注入矩阵",
             "",
             "| # | 故障跳 | 角色 | 故障前完成 | 观察 failed_hop | 故障健康 | 主 trace id | "
-            "修复重放 trace id | 重派 trace id / 任务 | 检查 | 结果 |",
-            "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |",
+            "修复重放 trace id | 重派 trace id / 任务 | 主 trace 事件 | 修复 trace 事件 | "
+            "检查 | 结果 |",
+            "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |",
         ]
     )
     for run in runs:
         outcome = "通过" if run.ok else "失败"
         redispatch = f"{run.redispatch_trace_id or '-'} / {run.task_id or '-'}"
+        boundary = run.trace_boundary if isinstance(run.trace_boundary, dict) else {}
+        main_trace_events = (
+            f"{_as_int(boundary.get('main_hop_events'))} "
+            f"(failed={_as_int(boundary.get('main_failed_events'))})"
+            if boundary
+            else "-"
+        )
+        repaired_trace_events = (
+            f"{_as_int(boundary.get('repaired_hop_events'))} "
+            f"(failed={_as_int(boundary.get('repaired_failed_events'))})"
+            if boundary
+            else "-"
+        )
         lines.append(
             f"| {run.index + 1} | {_escape(run.hop)} | {_escape(run.role)} | "
             f"{run.index} | {_escape(run.failed_hop or '-')} | "
             f"{run.fault_health_status or '-'} | {_escape(run.trace_id or '-')} | "
             f"{_escape(run.repaired_trace_id or '-')} | {_escape(redispatch)} | "
+            f"{_escape(main_trace_events)} | {_escape(repaired_trace_events)} | "
             f"{run.checks_passed}/{run.checks_total} | {outcome} |"
         )
     failures = [run for run in runs if not run.ok]
@@ -372,6 +494,13 @@ def _render(
             "故障注入、真实数据面或真实网络服务写入 trace 的能力。",
             "- 每行检查数来自该跳子排练的全部检查；若显式传入真实二进制探针，也只证明各自"
             "隔离临时配置下的边界契约，不替代八跳合同替身。",
+            "- trace 边界（主/修复/重派 trace 边界隔离）：主 trace 只在初始八跳与故障尝试中、"
+            "故障跳之前的跳写 hop 事件，"
+            "故障跳只写 1 条 status=503 的 `netlink.hop.failed` 且后续跳不执行；`audit.fault` "
+            "与 `netlink.redispatch` 归属主 trace，`platoon.redispatch` 归属第 3 个独立重派 "
+            "trace；修复重放 trace 独立记录 8 跳各 1 次 start/end、0 条 failed 与 1 条 "
+            f"`audit.chain`。主 trace、修复重放 trace 与重派 trace 必须两两分离；trace 边界 "
+            f"{trace_boundary_passed}/{len(runs)} 通过。",
             "- 组件表中的真实探针项（如 tun-cake-netlink-check、certwarden-probe、"
             "cake-control-probe、fwdstack-probe、tun-cake-probe、agent-runtime-probe、"
             "agent-fleet-probe、tracekit-probe）与八个链路服务跳分开登记。",
@@ -438,11 +567,14 @@ def main(argv: list[str] | None = None) -> int:
     report.write_text(report_text, encoding="utf-8")
 
     passed_hops = sum(1 for run in runs if run.ok)
+    trace_boundary_passed_hops = sum(1 for run in runs if run.trace_boundary.get("ok") is True)
     summary = {
         "ok": passed_hops == len(runs),
         "total_hops": len(runs),
         "passed_hops": passed_hops,
         "failed_hops": len(runs) - passed_hops,
+        "trace_boundary_ok": bool(runs) and trace_boundary_passed_hops == len(runs),
+        "trace_boundary_passed_hops": trace_boundary_passed_hops,
         "checks_total": sum(run.checks_total for run in runs),
         "checks_passed": sum(run.checks_passed for run in runs),
         "checks_failed": sum(run.checks_failed for run in runs),

@@ -595,6 +595,168 @@ def _tail_events(double: HopDouble) -> list[dict[str, Any]]:
     return _parse_trace_lines(text)
 
 
+def _trace_boundary_evidence(
+    *,
+    doubles: dict[str, HopDouble],
+    trace_id: str,
+    repaired_trace_id: str,
+    redispatch_trace_id: str,
+    platoon_events: list[dict[str, Any]],
+    fault_hop: str,
+    task_id: str,
+    work_package: str,
+) -> dict[str, Any]:
+    """核对 I5 故障注入主 trace、修复重放 trace 与重派 trace 的事件边界。"""
+    fault_index = HOP_NAMES.index(fault_hop)
+    all_events: list[dict[str, Any]] = []
+    for name, _ in HOPS:
+        all_events.extend(_tail_events(doubles[name]))
+    main_events = [event for event in all_events if _same_trace_id(event.get("trace"), trace_id)]
+    repaired_events = [event for event in all_events if _same_trace_id(event.get("trace"), repaired_trace_id)]
+
+    main_counts = {name: {"start": 0, "end": 0, "failed": 0} for name in HOP_NAMES}
+    repaired_counts = {name: {"start": 0, "end": 0, "failed": 0} for name in HOP_NAMES}
+    boundary_ok = True
+    main_hop_events = 0
+    repaired_hop_events = 0
+
+    for event in main_events:
+        name = str(event.get("event") or "")
+        if name not in {"netlink.hop.start", "netlink.hop.end", "netlink.hop.failed"}:
+            continue
+        main_hop_events += 1
+        kv = event.get("kv") if isinstance(event.get("kv"), dict) else {}
+        hop = str(kv.get("hop") or "")
+        if hop not in main_counts or kv.get("chain_id") != CHAIN_ID:
+            boundary_ok = False
+            continue
+        if name == "netlink.hop.start":
+            main_counts[hop]["start"] += 1
+        elif name == "netlink.hop.end":
+            main_counts[hop]["end"] += 1
+        else:
+            main_counts[hop]["failed"] += 1
+            if hop != fault_hop or str(kv.get("status")) != "503":
+                boundary_ok = False
+
+    repaired_failed_events = 0
+    for event in repaired_events:
+        name = str(event.get("event") or "")
+        if name not in {"netlink.hop.start", "netlink.hop.end", "netlink.hop.failed"}:
+            continue
+        repaired_hop_events += 1
+        kv = event.get("kv") if isinstance(event.get("kv"), dict) else {}
+        hop = str(kv.get("hop") or "")
+        if hop not in repaired_counts or kv.get("chain_id") != CHAIN_ID:
+            boundary_ok = False
+            continue
+        if name == "netlink.hop.start":
+            repaired_counts[hop]["start"] += 1
+        elif name == "netlink.hop.end":
+            repaired_counts[hop]["end"] += 1
+        else:
+            repaired_counts[hop]["failed"] += 1
+            repaired_failed_events += 1
+            boundary_ok = False
+
+    for index, name in enumerate(HOP_NAMES):
+        if index < fault_index:
+            expected_main = (2, 2, 0)
+        elif index == fault_index:
+            expected_main = (1, 1, 1)
+        else:
+            expected_main = (1, 1, 0)
+        counts = main_counts[name]
+        if (counts["start"], counts["end"], counts["failed"]) != expected_main:
+            boundary_ok = False
+        repaired = repaired_counts[name]
+        if (repaired["start"], repaired["end"], repaired["failed"]) != (1, 1, 0):
+            boundary_ok = False
+
+    main_start_events = sum(item["start"] for item in main_counts.values())
+    main_end_events = sum(item["end"] for item in main_counts.values())
+    main_failed_events = sum(item["failed"] for item in main_counts.values())
+    repaired_start_events = sum(item["start"] for item in repaired_counts.values())
+    repaired_end_events = sum(item["end"] for item in repaired_counts.values())
+    expected_main_hops = 17 + 2 * fault_index
+
+    main_audit_fault = [
+        event
+        for event in main_events
+        if event.get("event") == "audit.fault"
+        and isinstance(event.get("kv"), dict)
+        and event["kv"].get("chain_id") == CHAIN_ID
+        and event["kv"].get("fault_hop") == fault_hop
+    ]
+    main_netlink_redispatch = [
+        event
+        for event in main_events
+        if event.get("event") == "netlink.redispatch"
+        and isinstance(event.get("kv"), dict)
+        and event["kv"].get("chain_id") == CHAIN_ID
+        and event["kv"].get("fault_hop") == fault_hop
+        and event["kv"].get("task") == task_id
+    ]
+    repaired_audit_chain = [
+        event
+        for event in repaired_events
+        if event.get("event") == "audit.chain"
+        and isinstance(event.get("kv"), dict)
+        and event["kv"].get("chain_id") == CHAIN_ID
+    ]
+    redispatch_trace_events = [
+        event
+        for event in platoon_events
+        if event.get("event") == "platoon.redispatch"
+        and _same_trace_id(event.get("trace"), redispatch_trace_id)
+        and isinstance(event.get("kv"), dict)
+        and event["kv"].get("work_package") == work_package
+        and event["kv"].get("task") == task_id
+    ]
+    trace_separation_ok = (
+        bool(trace_id)
+        and bool(repaired_trace_id)
+        and bool(redispatch_trace_id)
+        and not _same_trace_id(trace_id, repaired_trace_id)
+        and not _same_trace_id(trace_id, redispatch_trace_id)
+        and not _same_trace_id(repaired_trace_id, redispatch_trace_id)
+    )
+    ok = (
+        boundary_ok
+        and main_hop_events == expected_main_hops
+        and main_failed_events == 1
+        and len(main_audit_fault) == 1
+        and len(main_netlink_redispatch) == 1
+        and repaired_hop_events == len(HOPS) * 2
+        and repaired_start_events == len(HOPS)
+        and repaired_end_events == len(HOPS)
+        and repaired_failed_events == 0
+        and len(repaired_audit_chain) == 1
+        and len(redispatch_trace_events) == 1
+        and trace_separation_ok
+    )
+    return {
+        "ok": ok,
+        "fault_hop": fault_hop,
+        "main_trace_id": trace_id,
+        "repaired_trace_id": repaired_trace_id,
+        "redispatch_trace_id": redispatch_trace_id,
+        "main_hop_events": main_hop_events,
+        "main_start_events": main_start_events,
+        "main_end_events": main_end_events,
+        "main_failed_events": main_failed_events,
+        "main_audit_fault_events": len(main_audit_fault),
+        "main_netlink_redispatch_events": len(main_netlink_redispatch),
+        "repaired_hop_events": repaired_hop_events,
+        "repaired_start_events": repaired_start_events,
+        "repaired_end_events": repaired_end_events,
+        "repaired_failed_events": repaired_failed_events,
+        "repaired_audit_chain_events": len(repaired_audit_chain),
+        "redispatch_trace_events": len(redispatch_trace_events),
+        "trace_separation": trace_separation_ok,
+    }
+
+
 def _write_registry(path: Path, *, trace_id: str, doubles: dict[str, HopDouble]) -> None:
     registry = {
         "chain": CHAIN_ID,
@@ -1534,6 +1696,7 @@ def _run_tracekit_probe(
     platoon_trace_text: str,
     trace_id: str,
     repaired_trace_id: str,
+    redispatch_trace_id: str,
     fault_hop: str,
     work_package: str,
     task_id: str,
@@ -1653,11 +1816,72 @@ def _run_tracekit_probe(
             hop_query_ok and len(hop_names) == len(HOPS) and hop_starts == len(HOPS) and hop_ends == len(HOPS)
         )
 
-        def _query_event(name: str) -> tuple[int, list[dict[str, Any]]]:
+        main_rc, main_out, main_err = _run(
+            "query",
+            "--dir",
+            str(corpus),
+            "--trace",
+            trace_id,
+            "--event",
+            "netlink.hop.*",
+            "--format",
+            "jsonl",
+        )
+        main_hop_events = _parse_trace_lines(main_out)
+        main_counts = {name: {"start": 0, "end": 0, "failed": 0} for name in HOP_NAMES}
+        fault_index = HOP_NAMES.index(fault_hop)
+        main_query_ok = main_rc == 0 and len(main_hop_events) == 17 + 2 * fault_index
+        main_failed_count = 0
+        for event in main_hop_events:
+            kv = event.get("kv") if isinstance(event.get("kv"), dict) else {}
+            hop = str(kv.get("hop") or "")
+            name = str(event.get("event") or "")
+            if not _same_trace_id(event.get("trace"), trace_id):
+                main_query_ok = False
+            if hop not in main_counts or kv.get("chain_id") != CHAIN_ID:
+                main_query_ok = False
+                continue
+            if name == "netlink.hop.start":
+                main_counts[hop]["start"] += 1
+            elif name == "netlink.hop.end":
+                main_counts[hop]["end"] += 1
+            elif name == "netlink.hop.failed":
+                main_counts[hop]["failed"] += 1
+                main_failed_count += 1
+                if hop != fault_hop or str(kv.get("status")) != "503":
+                    main_query_ok = False
+            else:
+                main_query_ok = False
+        for index, name in enumerate(HOP_NAMES):
+            if index < fault_index:
+                expected_main = (2, 2, 0)
+            elif index == fault_index:
+                expected_main = (1, 1, 1)
+            else:
+                expected_main = (1, 1, 0)
+            counts = main_counts[name]
+            if (counts["start"], counts["end"], counts["failed"]) != expected_main:
+                main_query_ok = False
+        main_start_count = sum(item["start"] for item in main_counts.values())
+        main_end_count = sum(item["end"] for item in main_counts.values())
+        main_query_ok = (
+            main_query_ok
+            and main_failed_count == 1
+            and main_start_count == len(HOPS) + fault_index
+            and main_end_count == len(HOPS) + fault_index
+        )
+
+        def _query_event(
+            name: str,
+            *,
+            trace: str,
+        ) -> tuple[int, list[dict[str, Any]]]:
             rc, out, _ = _run(
                 "query",
                 "--dir",
                 str(corpus),
+                "--trace",
+                trace,
                 "--event",
                 name,
                 "--format",
@@ -1665,36 +1889,53 @@ def _run_tracekit_probe(
             )
             return rc, _parse_trace_lines(out)
 
-        fault_rc, fault_events = _query_event("audit.fault")
+        fault_rc, fault_events = _query_event("audit.fault", trace=trace_id)
         fault_matches = [
             event
             for event in fault_events
-            if isinstance(event.get("kv"), dict)
+            if _same_trace_id(event.get("trace"), trace_id)
+            and isinstance(event.get("kv"), dict)
             and event["kv"].get("chain_id") == CHAIN_ID
             and event["kv"].get("fault_hop") == fault_hop
         ]
-        fault_ok = fault_rc == 0 and len(fault_matches) == 1
+        fault_ok = fault_rc == 0 and len(fault_events) == 1 and len(fault_matches) == 1
 
-        redispatch_rc, redispatch_events = _query_event("netlink.redispatch")
+        redispatch_rc, redispatch_events = _query_event("netlink.redispatch", trace=trace_id)
         redispatch_matches = [
             event
             for event in redispatch_events
-            if isinstance(event.get("kv"), dict)
+            if _same_trace_id(event.get("trace"), trace_id)
+            and isinstance(event.get("kv"), dict)
             and event["kv"].get("chain_id") == CHAIN_ID
             and event["kv"].get("fault_hop") == fault_hop
             and event["kv"].get("task") == task_id
         ]
-        redispatch_ok = redispatch_rc == 0 and len(redispatch_matches) == 1
+        redispatch_ok = redispatch_rc == 0 and len(redispatch_events) == 1 and len(redispatch_matches) == 1
 
-        platoon_rc, platoon_events = _query_event("platoon.redispatch")
+        if redispatch_trace_id:
+            platoon_rc, platoon_events = _query_event(
+                "platoon.redispatch",
+                trace=redispatch_trace_id,
+            )
+        else:
+            platoon_rc, platoon_events = 1, []
         platoon_matches = [
             event
             for event in platoon_events
-            if isinstance(event.get("kv"), dict)
+            if _same_trace_id(event.get("trace"), redispatch_trace_id)
+            and isinstance(event.get("kv"), dict)
             and event["kv"].get("work_package") == work_package
             and event["kv"].get("task") == task_id
         ]
-        platoon_query_ok = platoon_rc == 0 and len(platoon_matches) == 1
+        platoon_query_ok = platoon_rc == 0 and len(platoon_events) == 1 and len(platoon_matches) == 1
+        trace_separation_ok = (
+            bool(trace_id)
+            and bool(repaired_trace_id)
+            and bool(redispatch_trace_id)
+            and not _same_trace_id(trace_id, repaired_trace_id)
+            and not _same_trace_id(trace_id, redispatch_trace_id)
+            and not _same_trace_id(repaired_trace_id, redispatch_trace_id)
+        )
 
         tail_rc, tail_out, tail_err = _run(
             "tail",
@@ -1721,9 +1962,11 @@ def _run_tracekit_probe(
             and stats_ok
             and trace_stats_ok
             and hop_query_ok
+            and main_query_ok
             and fault_ok
             and redispatch_ok
             and platoon_query_ok
+            and trace_separation_ok
             and tail_ok
         )
         detail = (
@@ -1734,20 +1977,26 @@ def _run_tracekit_probe(
             f"hops={ts_starts}/{len(HOPS)}; "
             f"query_hops={len(hop_events)}; "
             f"query_hop_coverage={len(hop_names)}/{len(HOPS)}; "
+            f"main_hops={len(main_hop_events)}; "
+            f"main_failed={main_failed_count}; "
             f"query_fault={len(fault_matches)}; "
             f"query_netlink={len(redispatch_matches)}; "
             f"query_platoon={len(platoon_matches)}; "
+            f"main_fault={len(fault_matches)}; "
+            f"main_netlink={len(redispatch_matches)}; "
+            f"redispatch_trace={redispatch_trace_id or '-'}; "
+            f"trace_separation={'yes' if trace_separation_ok else 'no'}; "
             f"tail={len(tail_events)}; trace={repaired_trace_id}; contract_gap=none"
         )
         if not ok:
             stderr_tail = " | ".join(
                 text.strip().splitlines()[-1]
-                for text in (version_err, stats_err, ts_err, query_err, tail_err)
+                for text in (version_err, stats_err, ts_err, query_err, main_err, tail_err)
                 if text.strip()
             )[:300]
             detail += (
                 f"; rc=version:{version_rc},stats:{stats_rc},trace_stats:{ts_rc},"
-                f"query:{query_rc},fault:{fault_rc},redispatch:{redispatch_rc},"
+                f"query:{query_rc},main:{main_rc},fault:{fault_rc},redispatch:{redispatch_rc},"
                 f"platoon:{platoon_rc},tail:{tail_rc}"
             )
             if stderr_tail:
@@ -2165,14 +2414,32 @@ def _collect(
             and isinstance(event.get("kv"), dict)
             and event["kv"].get("work_package") == payload["work_package"]
         )
+        trace_boundary = _trace_boundary_evidence(
+            doubles=doubles,
+            trace_id=trace_id,
+            repaired_trace_id=repaired_trace_id,
+            redispatch_trace_id=platoon_trace_id,
+            platoon_events=platoon_final_events,
+            fault_hop=fault_hop,
+            task_id=task_id,
+            work_package=str(payload["work_package"]),
+        )
         checks.append(
             Check(
                 "全链收口",
-                "八跳恢复全健康且重派 trace 仍可回溯",
-                healthy == len(HOPS) and platoon_final_status == 200 and total_platoon_redispatches == 1,
+                "八跳恢复全健康且重派 trace 仍可回溯，主/修复/重派 trace 边界隔离",
+                healthy == len(HOPS)
+                and platoon_final_status == 200
+                and total_platoon_redispatches == 1
+                and trace_boundary["ok"],
                 f"healthy={healthy}/{len(HOPS)}; platoon_http={platoon_final_status}; "
                 f"redispatch_trace_events={total_platoon_redispatches}; "
-                f"logboat_events={len(logboat_final)}",
+                f"logboat_events={len(logboat_final)}; "
+                f"main_hops={trace_boundary['main_hop_events']}; "
+                f"main_failed={trace_boundary['main_failed_events']}; "
+                f"repaired_hops={trace_boundary['repaired_hop_events']}; "
+                f"repaired_failed={trace_boundary['repaired_failed_events']}; "
+                f"trace_separation={'yes' if trace_boundary['trace_separation'] else 'no'}",
             )
         )
         if certwarden_binary:
@@ -2196,6 +2463,7 @@ def _collect(
                     platoon_trace_text=platoon_final_trace,
                     trace_id=trace_id,
                     repaired_trace_id=repaired_trace_id,
+                    redispatch_trace_id=platoon_trace_id,
                     fault_hop=fault_hop,
                     work_package=str(payload["work_package"]),
                     task_id=task_id,
@@ -2210,6 +2478,7 @@ def _collect(
                 "fault_completed": len(fault_completed),
                 "fault_health_status": health_status,
                 "redispatch_trace_id": platoon_trace_id,
+                "trace_boundary": trace_boundary,
             }
         )
     except Exception as exc:
@@ -2241,6 +2510,24 @@ def _command_line() -> str:
     script = Path(sys.argv[0])
     shown = "scripts/i5_netlink_rehearsal.py" if script.resolve() == Path(__file__).resolve() else str(script)
     return shlex.join([Path(sys.executable).name, shown, *sys.argv[1:]])
+
+
+def _trace_boundary_line(boundary: Any) -> str:
+    if not isinstance(boundary, dict):
+        return "- 故障 trace 边界：not_run"
+    return (
+        "- 故障 trace 边界："
+        f"ok={'yes' if boundary.get('ok') else 'no'}；"
+        f"main_hops={boundary.get('main_hop_events', 0)}；"
+        f"main_failed={boundary.get('main_failed_events', 0)}；"
+        f"main_audit_fault={boundary.get('main_audit_fault_events', 0)}；"
+        f"main_netlink_redispatch={boundary.get('main_netlink_redispatch_events', 0)}；"
+        f"repaired_hops={boundary.get('repaired_hop_events', 0)}；"
+        f"repaired_failed={boundary.get('repaired_failed_events', 0)}；"
+        f"repaired_audit_chain={boundary.get('repaired_audit_chain_events', 0)}；"
+        f"redispatch_trace_events={boundary.get('redispatch_trace_events', 0)}；"
+        f"trace_separation={'yes' if boundary.get('trace_separation') else 'no'}"
+    )
 
 
 def _render(
@@ -2361,6 +2648,7 @@ def _render(
             f"agent_runtime_probe={extra.get('agent_runtime_probe', 'not_run')}；"
             f"agent_fleet_probe={extra.get('agent_fleet_probe', 'not_run')}",
             f"- 真实 tracekit 闭环探针：tracekit_probe={extra.get('tracekit_probe', 'not_run')}",
+            _trace_boundary_line(extra.get("trace_boundary")),
             "",
             "## 检查明细",
             "",
@@ -2579,6 +2867,10 @@ def main(argv: list[str] | None = None) -> int:
         "task_id": extra.get("task_id", ""),
         "repaired_trace_id": extra.get("repaired_trace_id", ""),
         "redispatch_trace_id": extra.get("redispatch_trace_id", ""),
+        "trace_boundary": extra.get("trace_boundary", {}),
+        "trace_boundary_ok": bool(
+            isinstance(extra.get("trace_boundary"), dict) and extra["trace_boundary"].get("ok") is True
+        ),
         "tun_cake_check": extra.get("tun_cake_check", "not_run"),
         "certwarden_probe": extra.get("certwarden_probe", "not_run"),
         "cake_control_probe": extra.get("cake_control_probe", "not_run"),

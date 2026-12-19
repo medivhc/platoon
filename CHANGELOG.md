@@ -785,3 +785,19 @@
 - 验收记录：[`docs/acceptance/p95-i5-trace-contract.md`](docs/acceptance/p95-i5-trace-contract.md)
   与 [`docs/acceptance/p95-i5-trace-contract-report.md`](docs/acceptance/p95-i5-trace-contract-report.md)；
   基线保持 `846 passed, 6 skipped`（852 条收集）。
+
+## P96 · I5 真实 tracekit CLI 逐跳闭环矩阵校验（2026-12-20）
+
+- `scripts/i5_netlink_rehearsal.py` 的 `_run_tracekit_probe` 返回结构化
+  `tracekit_evidence`，JSON 摘要新增 `tracekit_evidence` / `tracekit_probe_ok`，报告新增
+  “真实 tracekit CLI 探针证据”参数行；证据覆盖版本、9 段 stats 与必需事件名、修复 trace
+  stats 17 条 / 8 跳、修复 query 16 条 / 8 跳覆盖、主 query `17 + 2 * 故障跳索引`、
+  故障/重派/platoon 查询各 1 条、三 trace 分离、tail 3 条与 `contract_gap`。
+- `scripts/i5_fault_matrix.py` 逐跳校验 `tracekit_evidence`，报告新增“tracekit CLI 闭环”
+  列与通过率，JSON 摘要新增 `tracekit_probe_requested` / `tracekit_probe_ok` /
+  `tracekit_probe_passed_hops` 与每跳 tracekit 计数字段；未指定 `--tracekit` 时明确写未运行。
+- 真实探针组合下八跳矩阵 `8/8` 跳、`128/128` 检查、tracekit CLI 闭环 `8/8` 通过；
+  八个 I5 链路跳仍全部为 `contract_double`，不宣称真实八项目或 15 项目全量真实联调完成。
+- 验收记录：[`docs/acceptance/p96-i5-tracekit-matrix.md`](docs/acceptance/p96-i5-tracekit-matrix.md)
+  与 [`docs/acceptance/p96-i5-tracekit-matrix-report.md`](docs/acceptance/p96-i5-tracekit-matrix-report.md)；
+  基线保持 `846 passed, 6 skipped`（852 条收集）。

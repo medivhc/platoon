@@ -283,3 +283,31 @@ watchtower-go / nexus-ui 上跑通一次（`9/9`），并保留明确标注合�
   全量真实联调完成。
 - 验收记录见 [`docs/acceptance/p95-i5-trace-contract.md`](acceptance/p95-i5-trace-contract.md)
   与 [`docs/acceptance/p95-i5-trace-contract-report.md`](acceptance/p95-i5-trace-contract-report.md)。
+
+## P96 · I5 真实 tracekit CLI 逐跳闭环矩阵校验（`p96-next`）
+
+- P95 已核对三类 trace 的 NDJSON 事件契约，但真实 `tracekit` CLI 探针的结构化证据只存在
+  于单次排练检查明细，八跳矩阵仅校验子排练检查总数。P96 在
+  [`scripts/i5_netlink_rehearsal.py`](../scripts/i5_netlink_rehearsal.py) 让
+  `_run_tracekit_probe` 返回 `(Check, evidence)`，JSON 摘要新增 `tracekit_evidence` /
+  `tracekit_probe_ok`，报告新增“真实 tracekit CLI 探针证据”参数行；evidence 覆盖版本、
+  9 段 stats 与必需事件名、修复 trace stats 17 条 / 8 跳、修复 query 16 条 / 8 跳覆盖、
+  主 query `17 + 2 * 故障跳索引` 条（start/end 各 `8 + 索引`、唯一 failed=1）、
+  `audit.fault` / `netlink.redispatch` / `platoon.redispatch` 查询各 1 条、三 trace 分离、
+  tail 3 条与 `contract_gap=none`。探针失败时明确写 `contract_gap=probe-failed`。
+- [`scripts/i5_fault_matrix.py`](../scripts/i5_fault_matrix.py) 逐跳解析并校验
+  `tracekit_evidence`：指定 `--tracekit` 或子排练报告 `real_binary` 时，任一版本、stats、
+  query、tail、trace 分离或 `contract_gap` 契约不满足都会进入失败明细；报告新增
+  “tracekit CLI 闭环”列与通过率，JSON 摘要新增 `tracekit_probe_requested` /
+  `tracekit_probe_ok` / `tracekit_probe_passed_hops` 与每跳 tracekit 计数字段。未指定
+  `--tracekit` 时报告明确写未运行，不把未运行误报为失败；并行子排练的
+  `Address already in use` 瞬态重试保持有效。
+- 真实探针组合下八跳矩阵 `8/8` 跳、`128/128` 检查、`tracekit_probe_ok=true`、
+  `tracekit_probe_passed_hops=8`；每跳真实 tracekit stats 事件数分别为
+  `49/51/53/55/57/59/61/64`，修复 trace stats 均为 17 条、修复 query 均为 16 条且
+  8/8 覆盖，主 query 分别为 `17/19/21/23/25/27/29/31` 且唯一 failed=1，tail 均为 3 条。
+  八个 I5 链路跳仍全部标注 `contract_double`，真实 CLI 只读取隔离聚合的 NDJSON 副本，
+  不证明真实网络服务写入 trace 或真实数据面能力，也不宣称 I5 网络全家桶已在真实八项目/
+  15 项目全量真实联调完成。
+- 验收记录见 [`docs/acceptance/p96-i5-tracekit-matrix.md`](acceptance/p96-i5-tracekit-matrix.md)
+  与 [`docs/acceptance/p96-i5-tracekit-matrix-report.md`](acceptance/p96-i5-tracekit-matrix-report.md)。

@@ -2129,13 +2129,51 @@ def _run_tracekit_probe(
     fault_hop: str,
     work_package: str,
     task_id: str,
-) -> Check:
+) -> tuple[Check, dict[str, Any]]:
     section = "真实服务探针"
     title = "真实 tracekit CLI 闭环探针校验 stats/query/tail 可回溯八跳、故障注入与重派 trace"
     probe_dir = tmp / "tracekit-probe"
     corpus = probe_dir / "segments"
     corpus.mkdir(parents=True, exist_ok=True)
     env = os.environ.copy()
+    evidence: dict[str, Any] = {
+        "ok": False,
+        "fault_hop": fault_hop,
+        "trace_id": trace_id,
+        "repaired_trace_id": repaired_trace_id,
+        "redispatch_trace_id": redispatch_trace_id,
+        "version": "",
+        "version_ok": False,
+        "stats_ok": False,
+        "stats_segments": 0,
+        "stats_events": 0,
+        "stats_event_names_ok": False,
+        "trace_stats_ok": False,
+        "trace_stats_events": 0,
+        "trace_stats_start_events": 0,
+        "trace_stats_end_events": 0,
+        "repaired_query_ok": False,
+        "repaired_query_events": 0,
+        "repaired_query_start_events": 0,
+        "repaired_query_end_events": 0,
+        "repaired_query_hop_coverage": 0,
+        "main_query_ok": False,
+        "main_query_events": 0,
+        "main_query_start_events": 0,
+        "main_query_end_events": 0,
+        "main_query_failed_events": 0,
+        "fault_query_ok": False,
+        "fault_query_events": 0,
+        "netlink_redispatch_query_ok": False,
+        "netlink_redispatch_query_events": 0,
+        "platoon_redispatch_query_ok": False,
+        "platoon_redispatch_query_events": 0,
+        "trace_separation_ok": False,
+        "tail_ok": False,
+        "tail_events": 0,
+        "contract_gap": "probe-failed",
+        "error": "",
+    }
 
     def _write_segment(path: Path, text: str) -> None:
         if text and not text.endswith("\n"):
@@ -2174,13 +2212,14 @@ def _run_tracekit_probe(
             "netlink.redispatch",
             "platoon.redispatch",
         )
+        stats_event_names_ok = all(int(stats_by_name.get(name, 0) or 0) > 0 for name in required_events)
         stats_ok = (
             stats_rc == 0
             and isinstance(stats_payload, dict)
             and stats_segments == len(HOPS) + 1
             and isinstance(stats_events, int)
             and stats_events > 0
-            and all(int(stats_by_name.get(name, 0) or 0) > 0 for name in required_events)
+            and stats_event_names_ok
         )
 
         ts_rc, ts_out, ts_err = _run(
@@ -2398,6 +2437,42 @@ def _run_tracekit_probe(
             and trace_separation_ok
             and tail_ok
         )
+        contract_gap = "none" if ok else "probe-failed"
+        evidence.update(
+            {
+                "ok": ok,
+                "version": version_line if version_ok else "",
+                "version_ok": version_ok,
+                "stats_ok": stats_ok,
+                "stats_segments": int(stats_segments or 0),
+                "stats_events": int(stats_events or 0),
+                "stats_event_names_ok": stats_event_names_ok,
+                "trace_stats_ok": trace_stats_ok,
+                "trace_stats_events": int(ts_events or 0),
+                "trace_stats_start_events": ts_starts,
+                "trace_stats_end_events": ts_ends,
+                "repaired_query_ok": hop_query_ok,
+                "repaired_query_events": len(hop_events),
+                "repaired_query_start_events": hop_starts,
+                "repaired_query_end_events": hop_ends,
+                "repaired_query_hop_coverage": len(hop_names),
+                "main_query_ok": main_query_ok,
+                "main_query_events": len(main_hop_events),
+                "main_query_start_events": main_start_count,
+                "main_query_end_events": main_end_count,
+                "main_query_failed_events": main_failed_count,
+                "fault_query_ok": fault_ok,
+                "fault_query_events": len(fault_events),
+                "netlink_redispatch_query_ok": redispatch_ok,
+                "netlink_redispatch_query_events": len(redispatch_events),
+                "platoon_redispatch_query_ok": platoon_query_ok,
+                "platoon_redispatch_query_events": len(platoon_events),
+                "trace_separation_ok": trace_separation_ok,
+                "tail_ok": tail_ok,
+                "tail_events": len(tail_events),
+                "contract_gap": contract_gap,
+            }
+        )
         detail = (
             f"version={version_line if version_ok else '-'}; "
             f"stats=segments={stats_segments if stats_segments is not None else '-'},"
@@ -2415,7 +2490,7 @@ def _run_tracekit_probe(
             f"main_netlink={len(redispatch_matches)}; "
             f"redispatch_trace={redispatch_trace_id or '-'}; "
             f"trace_separation={'yes' if trace_separation_ok else 'no'}; "
-            f"tail={len(tail_events)}; trace={repaired_trace_id}; contract_gap=none"
+            f"tail={len(tail_events)}; trace={repaired_trace_id}; contract_gap={contract_gap}"
         )
         if not ok:
             stderr_tail = " | ".join(
@@ -2430,9 +2505,10 @@ def _run_tracekit_probe(
             )
             if stderr_tail:
                 detail += f"; stderr={stderr_tail}"
-        return Check(section, title, ok, detail)
+        return Check(section, title, ok, detail), evidence
     except Exception as exc:
-        return Check(section, title, False, f"{type(exc).__name__}: {exc}")
+        evidence["error"] = f"{type(exc).__name__}: {exc}"
+        return Check(section, title, False, evidence["error"]), evidence
 
 
 def _git(*args: str) -> str:
@@ -2562,6 +2638,7 @@ def _collect(
         script_path=script_path,
         log_path=tmp / "platoon.log",
     )
+    tracekit_evidence: dict[str, Any] = {}
 
     try:
         platoon.start()
@@ -2903,20 +2980,19 @@ def _collect(
         if agent_fleet_binary:
             checks.append(_run_agent_fleet_probe(agent_fleet_binary, tmp=tmp))
         if tracekit_binary:
-            checks.append(
-                _run_tracekit_probe(
-                    tracekit_binary,
-                    tmp=tmp,
-                    doubles=doubles,
-                    platoon_trace_text=platoon_final_trace,
-                    trace_id=trace_id,
-                    repaired_trace_id=repaired_trace_id,
-                    redispatch_trace_id=platoon_trace_id,
-                    fault_hop=fault_hop,
-                    work_package=str(payload["work_package"]),
-                    task_id=task_id,
-                )
+            tracekit_check, tracekit_evidence = _run_tracekit_probe(
+                tracekit_binary,
+                tmp=tmp,
+                doubles=doubles,
+                platoon_trace_text=platoon_final_trace,
+                trace_id=trace_id,
+                repaired_trace_id=repaired_trace_id,
+                redispatch_trace_id=platoon_trace_id,
+                fault_hop=fault_hop,
+                work_package=str(payload["work_package"]),
+                task_id=task_id,
             )
+            checks.append(tracekit_check)
         extra.update(
             {
                 "task_id": task_id,
@@ -2928,6 +3004,7 @@ def _collect(
                 "redispatch_trace_id": platoon_trace_id,
                 "trace_boundary": trace_boundary,
                 "trace_contract": trace_contract,
+                "tracekit_evidence": tracekit_evidence,
             }
         )
     except Exception as exc:
@@ -2998,6 +3075,34 @@ def _trace_contract_line(contract: Any) -> str:
         f"schema_errors={contract.get('schema_errors', 0)}；"
         f"sequence_errors={contract.get('sequence_errors', 0)}；"
         f"event_count_errors={contract.get('event_count_errors', 0)}"
+    )
+
+
+def _tracekit_evidence_line(evidence: Any) -> str:
+    if not isinstance(evidence, dict) or not evidence:
+        return "- 真实 tracekit CLI 探针证据：not_run"
+    return (
+        "- 真实 tracekit CLI 探针证据："
+        f"ok={'yes' if evidence.get('ok') else 'no'}；"
+        f"version={evidence.get('version') or '-'}；"
+        f"stats_ok={'yes' if evidence.get('stats_ok') else 'no'}；"
+        f"stats_segments={evidence.get('stats_segments', 0)}；"
+        f"stats_events={evidence.get('stats_events', 0)}；"
+        f"stats_event_names={'yes' if evidence.get('stats_event_names_ok') else 'no'}；"
+        f"trace_stats_events={evidence.get('trace_stats_events', 0)}；"
+        f"trace_stats_hops={evidence.get('trace_stats_start_events', 0)}/"
+        f"{evidence.get('trace_stats_end_events', 0)}；"
+        f"repaired_query={evidence.get('repaired_query_events', 0)}；"
+        f"repaired_hops={evidence.get('repaired_query_hop_coverage', 0)}/8；"
+        f"main_query={evidence.get('main_query_events', 0)}；"
+        f"main_start_end_failed={evidence.get('main_query_start_events', 0)}/"
+        f"{evidence.get('main_query_end_events', 0)}/{evidence.get('main_query_failed_events', 0)}；"
+        f"fault_query={evidence.get('fault_query_events', 0)}；"
+        f"netlink_redispatch_query={evidence.get('netlink_redispatch_query_events', 0)}；"
+        f"platoon_redispatch_query={evidence.get('platoon_redispatch_query_events', 0)}；"
+        f"trace_separation={'yes' if evidence.get('trace_separation_ok') else 'no'}；"
+        f"tail={evidence.get('tail_events', 0)}；"
+        f"contract_gap={evidence.get('contract_gap', 'probe-failed')}"
     )
 
 
@@ -3121,6 +3226,7 @@ def _render(
             f"- 真实 tracekit 闭环探针：tracekit_probe={extra.get('tracekit_probe', 'not_run')}",
             _trace_boundary_line(extra.get("trace_boundary")),
             _trace_contract_line(extra.get("trace_contract")),
+            _tracekit_evidence_line(extra.get("tracekit_evidence")),
             "",
             "## 检查明细",
             "",
@@ -3346,6 +3452,10 @@ def main(argv: list[str] | None = None) -> int:
         "trace_contract": extra.get("trace_contract", {}),
         "trace_contract_ok": bool(
             isinstance(extra.get("trace_contract"), dict) and extra["trace_contract"].get("ok") is True
+        ),
+        "tracekit_evidence": extra.get("tracekit_evidence", {}),
+        "tracekit_probe_ok": bool(
+            isinstance(extra.get("tracekit_evidence"), dict) and extra["tracekit_evidence"].get("ok") is True
         ),
         "tun_cake_check": extra.get("tun_cake_check", "not_run"),
         "certwarden_probe": extra.get("certwarden_probe", "not_run"),

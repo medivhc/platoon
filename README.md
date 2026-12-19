@@ -592,3 +592,13 @@ Platoon 采用 [Apache-2.0](LICENSE)。你可以闭源修改、再分发和商�
 - [I5 三 trace NDJSON 事件契约与逐跳序列校验](docs/acceptance/p95-i5-trace-contract.md)：
   核对主/修复/重派 trace 的 NDJSON 字段、逐跳序列与事件集合，八跳矩阵逐跳校验
   `trace_contract`（`8/8` 跳，真实探针组合 `128/128` 检查，八跳仍为 `contract_double`）
+
+## P96 验收记录（2026-12-20）
+
+- [I5 真实 tracekit CLI 逐跳闭环矩阵校验](docs/acceptance/p96-i5-tracekit-matrix.md)：
+  把真实 `tracekit` CLI 的 `version` / `stats` / `query` / `tail` 探针结果结构化为
+  `tracekit_evidence`，八跳矩阵逐跳核对 stats 9 段、修复 trace 17 条 / 8 跳、修复 query
+  16 条 / 8 跳覆盖、主 query `17 + 2 * 故障跳索引`、故障/重派/platoon 查询各 1 条、
+  三 trace 分离与 tail 3 条；真实探针组合 `8/8` 跳、`128/128` 检查、tracekit CLI 闭环
+  `8/8` 通过，八跳仍为 `contract_double`。报告见
+  [`docs/acceptance/p96-i5-tracekit-matrix-report.md`](docs/acceptance/p96-i5-tracekit-matrix-report.md)。

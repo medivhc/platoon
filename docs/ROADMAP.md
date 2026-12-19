@@ -1366,3 +1366,47 @@ P94 在同一排练与矩阵上补齐上述 trace 边界核验，并让真实 tr
 - 长稳 128 轮单用例 0.18s / 50,804 KiB；重派 112 轮单用例 0.29s / 48,568 KiB；
   G-INT 112 轮 0.21s / 38,568 KiB；两 HTTP 用例同进程 0.40s / 38,840 KiB。
 - 验收记录：[`docs/acceptance/p96-par-soak.md`](acceptance/p96-par-soak.md)。
+
+## P96 · I5 真实 tracekit CLI 逐跳闭环矩阵校验（`p96-next`）
+
+**主题**：P95 已把三 trace NDJSON 字段、逐跳序列与事件集合纳入排练和矩阵校验，但真实
+`tracekit` CLI 探针仍只作为单次排练的检查明细存在，矩阵没有逐跳核对 CLI 的 stats、
+query、tail 结果与主/修复/重派 trace 的预期计数。P96 把 tracekit CLI 证据结构化并接入
+八跳故障矩阵，保留全部 `contract_double` 边界与既有探针，不改产品行为。
+
+### 目标清单
+
+- [x] 基于 `origin/main@d715d53` 新建 `p96-next`，不修改或推送 `main`，不修改 sibling 仓库。
+- [x] `scripts/i5_netlink_rehearsal.py` 的 `_run_tracekit_probe` 返回 `(Check, evidence)`，
+      JSON 摘要新增 `tracekit_evidence` / `tracekit_probe_ok`，报告新增真实 tracekit CLI
+      探针证据行；evidence 覆盖版本、stats 段数/事件数/必需事件名、修复 trace stats、
+      修复/主 query、`audit.fault` / `netlink.redispatch` / `platoon.redispatch` 查询、
+      trace 分离、tail 与 `contract_gap`。
+- [x] `scripts/i5_fault_matrix.py` 逐跳校验 `tracekit_evidence`：指定 `--tracekit` 或子排练
+      报告 `real_binary` 时，版本/stats/query/tail/三 trace 分离/`contract_gap` 任一不满足
+      即失败并写入失败明细；报告新增“tracekit CLI 闭环”列与通过率，JSON 摘要新增
+      `tracekit_probe_requested` / `tracekit_probe_ok` / `tracekit_probe_passed_hops` 与每跳
+      tracekit 计数字段；未指定时明确写未运行，不误报失败。
+- [x] 扩展现有验收用例覆盖成功 evidence、丢跳 tracekit 失败 evidence、矩阵正反两路校验
+      与报告通过率；不新增测试条数，基线保持 `846 passed, 6 skipped`（852 条收集）。
+- [x] 生成真实探针组合报告：矩阵 `8/8` 跳、`128/128` 检查、tracekit CLI 闭环 `8/8` 通过；
+      八个 I5 链路跳仍全部为 `contract_double`。
+- [x] 追加同步 INTEGRATION、集成注册表、README、CHANGELOG 与 ROADMAP（仅文件末尾追加），
+      新增 P96 验收记录与报告。
+- [x] 全量测试、ruff、format、mypy、trace、docs、健康度与 CLI 示例检查全绿。
+
+### 非目标
+
+- 不把真实二进制探针接入八跳链路，不宣称真实八项目或 15 项目全量真实联调完成，也不宣称
+  同时多故障或真实集群故障注入。
+- 不改变任务状态机、调度、HTTP 路由语义、错误码、录制格式、依赖或版本号；不创建 tag。
+
+### 执行结果（2026-12-20）
+
+- 真实探针组合下八跳矩阵 `8/8` 跳、`128/128` 检查、`tracekit_probe_ok=true`、
+  `tracekit_probe_passed_hops=8`；每跳 stats 事件 `49/51/53/55/57/59/61/64`，修复 trace
+  stats 均 17 条，修复 query 均 16 条且 8/8 覆盖，主 query `17..31` 且唯一 failed=1，
+  tail 均 3 条，`contract_gap=none`；报告见
+  [`docs/acceptance/p96-i5-tracekit-matrix-report.md`](acceptance/p96-i5-tracekit-matrix-report.md)。
+- 全量测试 `846 passed, 6 skipped`（852 条收集）；验收记录：
+  [`docs/acceptance/p96-i5-tracekit-matrix.md`](acceptance/p96-i5-tracekit-matrix.md)。

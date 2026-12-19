@@ -286,6 +286,45 @@ print(json.dumps({{
         "sequence_errors": 2,
         "event_count_errors": 1,
     }},
+    "tracekit_probe": "real_binary",
+    "tracekit_evidence": {{
+        "ok": False,
+        "fault_hop": hop,
+        "trace_id": "0x1111111111111111",
+        "repaired_trace_id": "0x2222222222222222",
+        "redispatch_trace_id": "0x3333333333333333",
+        "version": "",
+        "version_ok": False,
+        "stats_ok": False,
+        "stats_segments": 1,
+        "stats_events": 1,
+        "stats_event_names_ok": False,
+        "trace_stats_ok": False,
+        "trace_stats_events": 1,
+        "trace_stats_start_events": 0,
+        "trace_stats_end_events": 0,
+        "repaired_query_ok": False,
+        "repaired_query_events": 1,
+        "repaired_query_start_events": 0,
+        "repaired_query_end_events": 0,
+        "repaired_query_hop_coverage": 0,
+        "main_query_ok": False,
+        "main_query_events": 1,
+        "main_query_start_events": 0,
+        "main_query_end_events": 0,
+        "main_query_failed_events": 0,
+        "fault_query_ok": False,
+        "fault_query_events": 0,
+        "netlink_redispatch_query_ok": False,
+        "netlink_redispatch_query_events": 0,
+        "platoon_redispatch_query_ok": False,
+        "platoon_redispatch_query_events": 0,
+        "trace_separation_ok": False,
+        "tail_ok": False,
+        "tail_events": 0,
+        "contract_gap": "probe-failed",
+        "error": "bad tracekit probe",
+    }},
 }}))
 """,
         encoding="utf-8",
@@ -317,9 +356,15 @@ print(json.dumps({{
     assert summary["trace_boundary_passed_hops"] == 0
     assert summary["trace_contract_ok"] is False
     assert summary["trace_contract_passed_hops"] == 0
+    assert summary["tracekit_probe_requested"] is True
+    assert summary["tracekit_probe_ok"] is False
+    assert summary["tracekit_probe_passed_hops"] == 0
     row = summary["hops"][0]
     assert row["ok"] is False
     assert row["trace_contract_ok"] is False
+    assert row["tracekit_probe"] == "real_binary"
+    assert row["tracekit_probe_ok"] is False
+    assert row["tracekit_contract_gap"] == "probe-failed"
     assert row["error"]
     for issue in (
         "trace 边界未通过",
@@ -335,6 +380,19 @@ print(json.dumps({{
         "trace 事件契约 schema 校验未通过",
         "trace 事件契约逐跳序列校验未通过",
         "trace 事件契约事件集合校验未通过",
+        "tracekit CLI 探针未通过",
+        "tracekit CLI version 探针未通过",
+        "tracekit CLI stats 探针未通过",
+        "tracekit CLI stats 必需事件名未覆盖",
+        "tracekit CLI 修复 trace stats 未通过",
+        "tracekit CLI 修复 trace 查询未通过",
+        "tracekit CLI 主 trace hop 查询未通过",
+        "tracekit CLI audit.fault 查询未通过",
+        "tracekit CLI netlink.redispatch 查询未通过",
+        "tracekit CLI platoon.redispatch 查询未通过",
+        "tracekit CLI 未确认主/修复/重派 trace 分离",
+        "tracekit CLI tail 查询未通过",
+        "tracekit CLI contract_gap 应为 none",
     ):
         assert issue in row["error"]
 
@@ -346,5 +404,7 @@ print(json.dumps({{
         "trace 事件契约未通过",
         "trace 边界 0/1 通过。",
         "trace 事件契约 0/1 通过。",
+        "tracekit CLI 闭环 0/1 通过",
+        "tracekit CLI 闭环",
     ):
         assert needle in text

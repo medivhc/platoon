@@ -79,12 +79,15 @@ class HopRun:
     redispatch_trace_id: str
     trace_boundary: dict[str, Any]
     trace_contract: dict[str, Any]
+    tracekit_probe: str
+    tracekit_evidence: dict[str, Any]
     task_id: str
     error: str
 
     def to_summary(self) -> dict[str, Any]:
         boundary = self.trace_boundary if isinstance(self.trace_boundary, dict) else {}
         contract = self.trace_contract if isinstance(self.trace_contract, dict) else {}
+        tracekit = self.tracekit_evidence if isinstance(self.tracekit_evidence, dict) else {}
         return {
             "hop": self.hop,
             "hop_index": self.index + 1,
@@ -129,6 +132,39 @@ class HopRun:
             "trace_contract_schema_errors": _as_int(contract.get("schema_errors")),
             "trace_contract_sequence_errors": _as_int(contract.get("sequence_errors")),
             "trace_contract_event_count_errors": _as_int(contract.get("event_count_errors")),
+            "tracekit_probe": self.tracekit_probe,
+            "tracekit_probe_ok": tracekit.get("ok") is True,
+            "tracekit_version": str(tracekit.get("version") or ""),
+            "tracekit_version_ok": tracekit.get("version_ok") is True,
+            "tracekit_stats_ok": tracekit.get("stats_ok") is True,
+            "tracekit_stats_segments": _as_int(tracekit.get("stats_segments")),
+            "tracekit_stats_events": _as_int(tracekit.get("stats_events")),
+            "tracekit_stats_event_names_ok": tracekit.get("stats_event_names_ok") is True,
+            "tracekit_trace_stats_ok": tracekit.get("trace_stats_ok") is True,
+            "tracekit_trace_stats_events": _as_int(tracekit.get("trace_stats_events")),
+            "tracekit_trace_stats_start_events": _as_int(tracekit.get("trace_stats_start_events")),
+            "tracekit_trace_stats_end_events": _as_int(tracekit.get("trace_stats_end_events")),
+            "tracekit_repaired_query_ok": tracekit.get("repaired_query_ok") is True,
+            "tracekit_repaired_query_events": _as_int(tracekit.get("repaired_query_events")),
+            "tracekit_repaired_query_start_events": _as_int(tracekit.get("repaired_query_start_events")),
+            "tracekit_repaired_query_end_events": _as_int(tracekit.get("repaired_query_end_events")),
+            "tracekit_repaired_query_hop_coverage": _as_int(tracekit.get("repaired_query_hop_coverage")),
+            "tracekit_main_query_ok": tracekit.get("main_query_ok") is True,
+            "tracekit_main_query_events": _as_int(tracekit.get("main_query_events")),
+            "tracekit_main_query_start_events": _as_int(tracekit.get("main_query_start_events")),
+            "tracekit_main_query_end_events": _as_int(tracekit.get("main_query_end_events")),
+            "tracekit_main_query_failed_events": _as_int(tracekit.get("main_query_failed_events")),
+            "tracekit_fault_query_events": _as_int(tracekit.get("fault_query_events")),
+            "tracekit_netlink_redispatch_query_events": _as_int(
+                tracekit.get("netlink_redispatch_query_events")
+            ),
+            "tracekit_platoon_redispatch_query_events": _as_int(
+                tracekit.get("platoon_redispatch_query_events")
+            ),
+            "tracekit_tail_ok": tracekit.get("tail_ok") is True,
+            "tracekit_tail_events": _as_int(tracekit.get("tail_events")),
+            "tracekit_trace_separation_ok": tracekit.get("trace_separation_ok") is True,
+            "tracekit_contract_gap": str(tracekit.get("contract_gap") or ""),
             "task_id": self.task_id,
             "error": self.error,
         }
@@ -210,6 +246,7 @@ def _failed_run(index: int, hop: str, error: str, *, payload: dict[str, Any] | N
     passed = _as_int(data.get("passed"))
     boundary = data.get("trace_boundary")
     contract = data.get("trace_contract")
+    tracekit = data.get("tracekit_evidence")
     return HopRun(
         index=index,
         hop=hop,
@@ -226,6 +263,8 @@ def _failed_run(index: int, hop: str, error: str, *, payload: dict[str, Any] | N
         redispatch_trace_id=str(data.get("redispatch_trace_id") or ""),
         trace_boundary=boundary if isinstance(boundary, dict) else {},
         trace_contract=contract if isinstance(contract, dict) else {},
+        tracekit_probe=str(data.get("tracekit_probe") or "not_run"),
+        tracekit_evidence=tracekit if isinstance(tracekit, dict) else {},
         task_id=str(data.get("task_id") or ""),
         error=error,
     )
@@ -511,6 +550,108 @@ def _run_hop(
             if not passed_rule:
                 issues.append(message)
 
+    tracekit_probe = str(payload.get("tracekit_probe") or "not_run")
+    tracekit_value = payload.get("tracekit_evidence")
+    tracekit_evidence: dict[str, Any] = tracekit_value if isinstance(tracekit_value, dict) else {}
+    if args.tracekit or tracekit_probe == "real_binary":
+        if tracekit_probe != "real_binary":
+            issues.append("tracekit CLI 探针未运行")
+        if not tracekit_evidence:
+            issues.append("缺少 tracekit CLI 探针证据")
+        expected_main_query = 17 + 2 * index
+        expected_main_halves = len(HOPS) + index
+        expected_main_events = 22 + 2 * index + (1 if index > HOP_NAMES.index("logboat") else 0)
+        expected_repaired_events = len(HOPS) * 2 + 1
+        tracekit_rules = (
+            ("tracekit CLI 探针未通过", tracekit_evidence.get("ok") is True),
+            ("tracekit CLI 探针 fault_hop 不一致", tracekit_evidence.get("fault_hop") == hop),
+            (
+                "tracekit CLI 探针主 trace id 不一致",
+                tracekit_evidence.get("trace_id") == trace_id,
+            ),
+            (
+                "tracekit CLI 探针修复 trace id 不一致",
+                tracekit_evidence.get("repaired_trace_id") == repaired_trace_id,
+            ),
+            (
+                "tracekit CLI 探针重派 trace id 不一致",
+                tracekit_evidence.get("redispatch_trace_id") == redispatch_trace_id,
+            ),
+            (
+                "tracekit CLI version 探针未通过",
+                tracekit_evidence.get("version_ok") is True
+                and bool(str(tracekit_evidence.get("version") or "").strip()),
+            ),
+            (
+                "tracekit CLI stats 探针未通过",
+                tracekit_evidence.get("stats_ok") is True
+                and _as_int(tracekit_evidence.get("stats_segments")) == len(HOPS) + 1,
+            ),
+            (
+                "tracekit CLI stats 必需事件名未覆盖",
+                tracekit_evidence.get("stats_event_names_ok") is True,
+            ),
+            (
+                f"tracekit CLI stats 事件总数 {tracekit_evidence.get('stats_events')} 不足",
+                _as_int(tracekit_evidence.get("stats_events"))
+                >= expected_main_events + expected_repaired_events,
+            ),
+            (
+                "tracekit CLI 修复 trace stats 未通过",
+                tracekit_evidence.get("trace_stats_ok") is True
+                and _as_int(tracekit_evidence.get("trace_stats_events")) == expected_repaired_events
+                and _as_int(tracekit_evidence.get("trace_stats_start_events")) == len(HOPS)
+                and _as_int(tracekit_evidence.get("trace_stats_end_events")) == len(HOPS),
+            ),
+            (
+                "tracekit CLI 修复 trace 查询未通过",
+                tracekit_evidence.get("repaired_query_ok") is True
+                and _as_int(tracekit_evidence.get("repaired_query_events")) == len(HOPS) * 2
+                and _as_int(tracekit_evidence.get("repaired_query_start_events")) == len(HOPS)
+                and _as_int(tracekit_evidence.get("repaired_query_end_events")) == len(HOPS)
+                and _as_int(tracekit_evidence.get("repaired_query_hop_coverage")) == len(HOPS),
+            ),
+            (
+                f"tracekit CLI 主 trace hop 查询未通过（应为 {expected_main_query} 条）",
+                tracekit_evidence.get("main_query_ok") is True
+                and _as_int(tracekit_evidence.get("main_query_events")) == expected_main_query
+                and _as_int(tracekit_evidence.get("main_query_start_events")) == expected_main_halves
+                and _as_int(tracekit_evidence.get("main_query_end_events")) == expected_main_halves
+                and _as_int(tracekit_evidence.get("main_query_failed_events")) == 1,
+            ),
+            (
+                "tracekit CLI audit.fault 查询未通过",
+                tracekit_evidence.get("fault_query_ok") is True
+                and _as_int(tracekit_evidence.get("fault_query_events")) == 1,
+            ),
+            (
+                "tracekit CLI netlink.redispatch 查询未通过",
+                tracekit_evidence.get("netlink_redispatch_query_ok") is True
+                and _as_int(tracekit_evidence.get("netlink_redispatch_query_events")) == 1,
+            ),
+            (
+                "tracekit CLI platoon.redispatch 查询未通过",
+                tracekit_evidence.get("platoon_redispatch_query_ok") is True
+                and _as_int(tracekit_evidence.get("platoon_redispatch_query_events")) == 1,
+            ),
+            (
+                "tracekit CLI 未确认主/修复/重派 trace 分离",
+                tracekit_evidence.get("trace_separation_ok") is True,
+            ),
+            (
+                "tracekit CLI tail 查询未通过",
+                tracekit_evidence.get("tail_ok") is True
+                and _as_int(tracekit_evidence.get("tail_events")) == 3,
+            ),
+            (
+                "tracekit CLI contract_gap 应为 none",
+                tracekit_evidence.get("contract_gap") == "none",
+            ),
+        )
+        for message, passed_rule in tracekit_rules:
+            if not passed_rule:
+                issues.append(message)
+
     ok = not issues
     run = HopRun(
         index=index,
@@ -528,6 +669,8 @@ def _run_hop(
         redispatch_trace_id=redispatch_trace_id,
         trace_boundary=trace_boundary,
         trace_contract=trace_contract,
+        tracekit_probe=tracekit_probe,
+        tracekit_evidence=tracekit_evidence,
         task_id=task_id,
         error="; ".join(issues),
     )
@@ -540,11 +683,13 @@ def _render(
     *,
     started: float,
     command: str,
+    tracekit_requested: bool,
 ) -> str:
     passed_hops = sum(1 for run in runs if run.ok)
     failed_hops = len(runs) - passed_hops
     trace_boundary_passed = sum(1 for run in runs if run.trace_boundary.get("ok") is True)
     trace_contract_passed = sum(1 for run in runs if run.trace_contract.get("ok") is True)
+    tracekit_passed = sum(1 for run in runs if run.tracekit_evidence.get("ok") is True)
     checks_total = sum(run.checks_total for run in runs)
     checks_passed = sum(run.checks_passed for run in runs)
     checks_failed = sum(run.checks_failed for run in runs)
@@ -578,8 +723,8 @@ def _render(
             "",
             "| # | 故障跳 | 角色 | 故障前完成 | 观察 failed_hop | 故障健康 | 主 trace id | "
             "修复重放 trace id | 重派 trace id / 任务 | 主 trace 事件 | 修复 trace 事件 | "
-            "trace 事件契约 | 检查 | 结果 |",
-            "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |",
+            "trace 事件契约 | tracekit CLI 闭环 | 检查 | 结果 |",
+            "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |",
         ]
     )
     for run in runs:
@@ -606,13 +751,26 @@ def _render(
             if contract
             else "-"
         )
+        tracekit = run.tracekit_evidence if isinstance(run.tracekit_evidence, dict) else {}
+        if run.tracekit_probe == "real_binary" and tracekit:
+            tracekit_cell = (
+                "ok "
+                f"({_as_int(tracekit.get('stats_events'))} 事件 / "
+                f"main {_as_int(tracekit.get('main_query_events'))} / "
+                f"tail {_as_int(tracekit.get('tail_events'))})"
+                if tracekit.get("ok") is True
+                else "fail"
+            )
+        else:
+            tracekit_cell = "-"
         lines.append(
             f"| {run.index + 1} | {_escape(run.hop)} | {_escape(run.role)} | "
             f"{run.index} | {_escape(run.failed_hop or '-')} | "
             f"{run.fault_health_status or '-'} | {_escape(run.trace_id or '-')} | "
             f"{_escape(run.repaired_trace_id or '-')} | {_escape(redispatch)} | "
             f"{_escape(main_trace_events)} | {_escape(repaired_trace_events)} | "
-            f"{_escape(contract_events)} | {run.checks_passed}/{run.checks_total} | {outcome} |"
+            f"{_escape(contract_events)} | {_escape(tracekit_cell)} | "
+            f"{run.checks_passed}/{run.checks_total} | {outcome} |"
         )
     failures = [run for run in runs if not run.ok]
     if failures:
@@ -655,9 +813,26 @@ def _render(
             "- 组件表中的真实探针项（如 tun-cake-netlink-check、certwarden-probe、"
             "cake-control-probe、fwdstack-probe、tun-cake-probe、agent-runtime-probe、"
             "agent-fleet-probe、tracekit-probe）与八个链路服务跳分开登记。",
+            "- 真实 tracekit CLI 逐跳闭环证据（指定 `--tracekit` 时）：每跳子排练在隔离聚合的 "
+            "platoon 与八个合同替身 NDJSON 段上执行真实 `tracekit version` / `stats` / `query` / "
+            "`tail`，矩阵核对版本探针、9 段 stats（必需事件名覆盖且事件数不少于主/修复 trace "
+            "合计）、修复 trace stats 17 条与 8/8 跳、修复 query 16 条与 8/8 跳覆盖、主 query "
+            "`17 + 2 * 故障跳索引` 条（start/end 各 `8 + 索引`、唯一 failed=1）、`audit.fault` / "
+            "`netlink.redispatch` / `platoon.redispatch` 各 1 条、三 trace 分离、tail 3 条与 "
+            "`contract_gap=none`；"
+            + (
+                f"本次 tracekit CLI 闭环 {tracekit_passed}/{len(runs)} 通过。"
+                if tracekit_requested
+                else "本次未指定 `--tracekit`，tracekit CLI 闭环探针未运行。"
+            ),
             f"- 汇总：故障跳 {passed_hops}/{len(runs)} 通过，检查 {checks_passed}/{checks_total} "
             f"通过、{checks_failed} 失败；trace 事件契约 {trace_contract_passed}/{len(runs)} 通过；"
-            f"耗时 {time.monotonic() - started:.1f}s。",
+            + (
+                f"tracekit CLI 闭环 {tracekit_passed}/{len(runs)} 通过；"
+                if tracekit_requested
+                else "tracekit CLI 闭环未运行；"
+            )
+            + f"耗时 {time.monotonic() - started:.1f}s。",
             "",
         ]
     )
@@ -719,7 +894,14 @@ def main(argv: list[str] | None = None) -> int:
             runs.append(run)
             if hop_components and not components:
                 components = hop_components
-        report_text = _render(runs, components, started=started, command=_command_line())
+        tracekit_requested = bool(args.tracekit) or any(run.tracekit_probe == "real_binary" for run in runs)
+        report_text = _render(
+            runs,
+            components,
+            started=started,
+            command=_command_line(),
+            tracekit_requested=tracekit_requested,
+        )
         report_text = report_text.replace(tmp_name, "<tmp>")
 
     report = args.report
@@ -729,6 +911,7 @@ def main(argv: list[str] | None = None) -> int:
     passed_hops = sum(1 for run in runs if run.ok)
     trace_boundary_passed_hops = sum(1 for run in runs if run.trace_boundary.get("ok") is True)
     trace_contract_passed_hops = sum(1 for run in runs if run.trace_contract.get("ok") is True)
+    tracekit_passed_hops = sum(1 for run in runs if run.tracekit_evidence.get("ok") is True)
     summary = {
         "ok": passed_hops == len(runs),
         "total_hops": len(runs),
@@ -738,6 +921,9 @@ def main(argv: list[str] | None = None) -> int:
         "trace_boundary_passed_hops": trace_boundary_passed_hops,
         "trace_contract_ok": bool(runs) and trace_contract_passed_hops == len(runs),
         "trace_contract_passed_hops": trace_contract_passed_hops,
+        "tracekit_probe_requested": tracekit_requested,
+        "tracekit_probe_ok": tracekit_requested and bool(runs) and tracekit_passed_hops == len(runs),
+        "tracekit_probe_passed_hops": tracekit_passed_hops,
         "checks_total": sum(run.checks_total for run in runs),
         "checks_passed": sum(run.checks_passed for run in runs),
         "checks_failed": sum(run.checks_failed for run in runs),

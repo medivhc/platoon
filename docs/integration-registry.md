@@ -175,3 +175,24 @@ python scripts/i5_fault_matrix.py --contract-doubles --json
 python scripts/i5_fault_matrix.py --contract-doubles \
   --report docs/acceptance/p95-i5-trace-contract-report.md --json
 ```
+
+## P96 · I5 真实 tracekit CLI 逐跳闭环矩阵校验
+
+P96 把真实 `tracekit` CLI 的 `version` / `stats` / `query` / `tail` 探针结果结构化，
+并让八跳故障矩阵逐跳核对：每跳隔离聚合 platoon 与八个合同替身 NDJSON 段，stats 为
+9 段且覆盖 `netlink.hop.start` / `netlink.hop.end` / `audit.chain` / `audit.fault` /
+`netlink.redispatch` / `platoon.redispatch`，修复 trace stats 17 条与 8/8 跳，修复 query
+16 条与 8/8 覆盖，主 query `17 + 2 * 故障跳索引` 条（start/end 各 `8 + 索引`、唯一
+failed=1），故障/重派/platoon 查询各 1 条，三 trace 分离、tail 3 条且
+`contract_gap=none`。矩阵报告新增“tracekit CLI 闭环”列与通过率，JSON 摘要新增
+`tracekit_probe_requested` / `tracekit_probe_ok` / `tracekit_probe_passed_hops` 与每跳
+tracekit 计数字段。八个 I5 链路跳仍全部为 `contract_double`，真实 CLI 只读取隔离聚合的
+NDJSON 副本，不替代八跳链路，也不宣称真实八项目或 15 项目全量真实联调完成。
+
+```bash
+# P96：八跳矩阵逐跳校验真实 tracekit CLI 闭环证据
+python scripts/i5_fault_matrix.py --contract-doubles --json
+python scripts/i5_fault_matrix.py --contract-doubles \
+  --tracekit /path/to/tracekit \
+  --report docs/acceptance/p96-i5-tracekit-matrix-report.md --json
+```

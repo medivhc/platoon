@@ -1267,6 +1267,37 @@ def test_i5_netlink_rehearsal_runs_p92_tracekit_probe(tmp_path: Path) -> None:
     assert summary["passed"] == 10
     assert summary["failed"] == 0
     assert summary["tracekit_probe"] == "real_binary"
+    assert summary["tracekit_probe_ok"] is True
+    evidence = summary["tracekit_evidence"]
+    assert evidence["ok"] is True
+    assert evidence["version_ok"] is True
+    assert evidence["stats_ok"] is True
+    assert evidence["stats_segments"] == 9
+    assert evidence["stats_event_names_ok"] is True
+    assert evidence["trace_stats_ok"] is True
+    assert evidence["trace_stats_events"] == 17
+    assert evidence["trace_stats_start_events"] == 8
+    assert evidence["trace_stats_end_events"] == 8
+    assert evidence["repaired_query_ok"] is True
+    assert evidence["repaired_query_events"] == 16
+    assert evidence["repaired_query_start_events"] == 8
+    assert evidence["repaired_query_end_events"] == 8
+    assert evidence["repaired_query_hop_coverage"] == 8
+    assert evidence["main_query_ok"] is True
+    assert evidence["main_query_events"] == 27
+    assert evidence["main_query_start_events"] == 13
+    assert evidence["main_query_end_events"] == 13
+    assert evidence["main_query_failed_events"] == 1
+    assert evidence["fault_query_ok"] is True
+    assert evidence["fault_query_events"] == 1
+    assert evidence["netlink_redispatch_query_ok"] is True
+    assert evidence["netlink_redispatch_query_events"] == 1
+    assert evidence["platoon_redispatch_query_ok"] is True
+    assert evidence["platoon_redispatch_query_events"] == 1
+    assert evidence["trace_separation_ok"] is True
+    assert evidence["tail_ok"] is True
+    assert evidence["tail_events"] == 3
+    assert evidence["contract_gap"] == "none"
     assert summary["components"]["tracekit-probe"] == {
         "mode": "real_binary",
         "detail": (
@@ -1292,6 +1323,16 @@ def test_i5_netlink_rehearsal_runs_p92_tracekit_probe(tmp_path: Path) -> None:
         "query_platoon=1",
         "tail=3",
         "contract_gap=none",
+        "真实 tracekit CLI 探针证据：ok=yes",
+        "trace_stats_events=17",
+        "trace_stats_hops=8/8",
+        "repaired_query=16",
+        "repaired_hops=8/8",
+        "main_query=27",
+        "main_start_end_failed=13/13/1",
+        "fault_query=1",
+        "netlink_redispatch_query=1",
+        "platoon_redispatch_query=1",
         "`contract_double`",
         "不宣称 15 个项目全量真实联调完成",
     ):
@@ -1326,8 +1367,23 @@ def test_i5_netlink_rehearsal_surfaces_p92_tracekit_probe_failure(tmp_path: Path
     assert summary["passed"] == 9
     assert summary["failed"] == 1
     assert summary["tracekit_probe"] == "real_binary"
+    assert summary["tracekit_probe_ok"] is False
+    evidence = summary["tracekit_evidence"]
+    assert evidence["ok"] is False
+    assert evidence["repaired_query_ok"] is False
+    assert evidence["repaired_query_events"] == 14
+    assert evidence["repaired_query_hop_coverage"] == 7
+    assert evidence["main_query_events"] == 25
+    assert evidence["main_query_failed_events"] == 1
+    assert evidence["tail_ok"] is True
+    assert evidence["tail_events"] == 3
+    assert evidence["contract_gap"] == "probe-failed"
     text = report.read_text(encoding="utf-8")
     assert "结论：**失败**（9/10）" in text
     assert "真实 `tracekit` CLI 闭环探针" in text
     assert "query_hops=14" in text
     assert "query_hop_coverage=7/8" in text
+    assert "真实 tracekit CLI 探针证据：ok=no" in text
+    assert "repaired_query=14" in text
+    assert "repaired_hops=7/8" in text
+    assert "contract_gap=probe-failed" in text

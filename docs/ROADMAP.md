@@ -15,9 +15,8 @@ P83 补齐 macOS CI 矩阵与跨平台 PowerShell 语法守护，
 P84 补齐 I3/I4 重派入口 `POST /api/redispatch`，
 P85 补齐缺 `python3-venv` 时的安装 fail-fast 与发行版安装指引，
 P86 补齐 G-INT 故障注入闭环排练脚本与真实 platoon / floweye / watchtower-go / nexus-ui 证据，
-P87 扩展长稳/回放与重派循环并完成全量耗时 Top-20 与最慢模块归因，
-P88 补齐 I5 网络全家桶链路排练对真实 `tun-cake netlink check` 的接入与 Prometheus 指标契约；
-全量测试 `831 passed, 6 skipped`，MVP 功能点覆盖 `51/51`。
+P87 扩展长稳/回放与重派循环并完成全量耗时 Top-20 与最慢模块归因，P88 完成第三轮长稳回归、全量基线核对与最慢用例建议；
+全量测试 `828 passed, 6 skipped`，MVP 功能点覆盖 `51/51`。
 
 ## P46 · GA 打磨（`p46-ga-polish`）
 
@@ -933,37 +932,30 @@ nexus-ui（I3）驾驶舱与 watchtower-go（I4）巡检器的重派调用链真
 - 全量测试 `826 passed, 6 skipped`（832 条收集）；验收记录：
   [`docs/acceptance/p87-par-bench.md`](acceptance/p87-par-bench.md)。
 
-## P88 · I5 真实 tun-cake netlink 检查器接入（`p88-next`）
+## P88 · 第三轮长稳回归与全量基线核对（`p88-par-soak`）
 
-**主题**：推进 issue #53（Integration Epic W-I1~I5），补齐 P87 遗留的 I5 未覆盖场景：排练
-生成的 chain registry 尚未由真实 `tun-cake netlink check` 校验，且八个合同替身 `/metrics`
-的 JSON 格式与检查器解析的 Prometheus 文本契约不一致。本轮在不把合同替身夸大为真实服务的
-前提下，让真实 tun-cake 检查器参与排练并保留显式边界。
+**主题**：在 P87-i5 合入后的 `828 passed, 6 skipped` 基线上核对全量 pytest 基线，
+给出最慢 10 个用例的加速或拆分建议，再把长稳/回放与重派循环扩到第三轮并记录单用例
+耗时与内存峰值；只动测试循环轮次与文档，不改产品行为。
 
 ### 目标清单
 
-- [x] 基于 `origin/main@235fdea` 新建 `p88-next`，不修改或推送 `main`，不触碰其它节点分支。
-- [x] 将八个 I5 合同替身 `/metrics` 改为标准 Prometheus 文本，暴露三项车队指标。
-- [x] 新增 `--tun-cake PATH`：真实二进制执行 `netlink check -registry ... -trace-id ... -json`，
-      成功结果纳入 trace 串联检查，组件表登记 `tun-cake-netlink-check=real_binary`。
-- [x] 新增 `--require-real` 缺真实检查器的稳定拒绝边界，以及显式 `--tun-cake` 路径校验。
-- [x] 补验收用例：合同替身 9/9、未知故障跳、缺检查器路径、缺 require-real 检查器、显式检查器
-      参数形状与报告标记。
-- [x] 用 `tun-cake@7ea2803` 构建真实二进制跑出 `--require-real` 真实检查器证据报告。
-- [x] 同步 README、USER-GUIDE 计数、INTEGRATION、集成注册表、CHANGELOG、路线图与验收记录。
-- [x] 全量测试、ruff、format、mypy、trace、docs、健康度与 CLI 示例检查全绿。
+- [x] 基于 `origin/main@235fdea` 新建 `p88-par-soak`，不修改或推送 `main`。
+- [x] 核对全量基线（834 条收集，`828 passed, 6 skipped`），修复文档漂移。
+- [x] 产出最慢 10 个用例清单与逐条加速/拆分建议。
+- [x] 将长稳/回放闭环由 56 轮扩展到 64 轮（128 个任务），保留断线截断恢复回放。
+- [x] 将 `POST /api/redispatch` 与 G-INT 排练链路长稳循环由 40 轮扩展到 48 轮。
+- [x] 用 `/usr/bin/time -v` 记录第三轮单用例墙钟耗时与最大常驻内存峰值。
+- [x] 新增验收记录并同步 README 验收索引、ROADMAP/PLATFORMS/跨平台当前计数。
 
 ### 非目标
 
-- 不修改 tun-cake 或其它网络项目仓库；不把八个 `contract_double` 服务跳改为真实进程。
-- 不宣称真实八项目链路或 15 项目全量联调完成；不改变 platoon 任务状态机、HTTP 契约、
-  录制格式与版本号；不创建 tag。
+- 不改变任务状态机、调度、HTTP 路由语义、错误码、录制格式、依赖或版本号。
+- 不重构安装流程或测试夹具；不把绝对耗时作为 CI 硬门槛；不创建 tag。
 
 ### 执行结果（2026-12-19）
 
-- 真实检查器模式：真实 `platoon serve` + 八个合同替身 + `tun-cake@7ea2803` 二进制
-  `netlink check` 在 `--require-real` 下 `9/9` 通过；报告见
-  [`docs/acceptance/p88-i5-tun-cake-check-report.md`](acceptance/p88-i5-tun-cake-check-report.md)。
-- 合同替身模式：`--contract-doubles` 下 `9/9` 通过，`tun_cake_check=not_run` 与边界明示。
-- 全量测试 `831 passed, 6 skipped`（837 条收集）；验收记录：
-  [`docs/acceptance/p88-i5-tun-cake-check.md`](acceptance/p88-i5-tun-cake-check.md)。
+- 全量基线 `828 passed, 6 skipped`（834 条收集）；首轮发现 ROADMAP 计数漂移并已修复。
+- 长稳 64 轮单用例 0.36s / 44,296 KiB；重派 48 轮单用例 0.44s / 48,492 KiB；
+  G-INT 48 轮 0.34s / 39,124 KiB。
+- 验收记录：[`docs/acceptance/p88-par-soak.md`](acceptance/p88-par-soak.md)。

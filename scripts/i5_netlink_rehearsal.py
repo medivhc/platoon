@@ -2206,6 +2206,10 @@ def _collect(
                 "task_id": task_id,
                 "repaired_trace_id": repaired_trace_id,
                 "artifacts": repaired_artifacts,
+                "failed_hop": fault_failed,
+                "fault_completed": len(fault_completed),
+                "fault_health_status": health_status,
+                "redispatch_trace_id": platoon_trace_id,
             }
         )
     except Exception as exc:
@@ -2569,7 +2573,12 @@ def main(argv: list[str] | None = None) -> int:
         "chain_id": extra.get("chain_id", CHAIN_ID),
         "trace_id": extra.get("trace_id", ""),
         "fault_hop": extra.get("fault_hop", args.fault_hop),
+        "failed_hop": extra.get("failed_hop", ""),
+        "fault_completed": extra.get("fault_completed", 0),
+        "fault_health_status": extra.get("fault_health_status", 0),
         "task_id": extra.get("task_id", ""),
+        "repaired_trace_id": extra.get("repaired_trace_id", ""),
+        "redispatch_trace_id": extra.get("redispatch_trace_id", ""),
         "tun_cake_check": extra.get("tun_cake_check", "not_run"),
         "certwarden_probe": extra.get("certwarden_probe", "not_run"),
         "cake_control_probe": extra.get("cake_control_probe", "not_run"),

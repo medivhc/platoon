@@ -19,8 +19,9 @@ P87 扩展长稳/回放与重派循环并完成全量耗时 Top-20 与最慢模�
 P89 为 I5 网络全家桶排练补齐 certwarden / cake-control 真实服务边界探针与契约差异证据，
 P90 补齐真实 fwdstack 数据面边界探针与 I2 HTTP 契约差异证据，
 P91 补齐真实 tun-cake daemon / agent-runtime / agent-fleet 边界探针与 I2 契约差异证据，
-P92 补齐真实 tracekit CLI 闭环探针并分离修复重放 trace id；
-全量测试 `840 passed, 6 skipped`，MVP 功能点覆盖 `51/51`。
+P92 补齐真实 tracekit CLI 闭环探针并分离修复重放 trace id，
+P93 补齐八个 I5 链路跳逐一独立注入故障的故障注入矩阵；
+全量测试 `843 passed, 6 skipped`，MVP 功能点覆盖 `51/51`。
 
 ## P46 · GA 打磨（`p46-ga-polish`）
 
@@ -1130,3 +1131,49 @@ P92 在同一排练脚本中追加可选真实 tracekit CLI 闭环探针，修�
   [`docs/acceptance/p92-i5-tracekit-probe-report.md`](acceptance/p92-i5-tracekit-probe-report.md)。
 - 全量测试 `840 passed, 6 skipped`（846 条收集）；验收记录：
   [`docs/acceptance/p92-i5-tracekit-probe.md`](acceptance/p92-i5-tracekit-probe.md)。
+
+## P93 · I5 八跳故障注入矩阵（`p93-next`）
+
+**主题**：P92 合入后 I5 排练只按单个 `--fault-hop` 验证一次故障注入与修复重放；八个
+链路跳中其余七跳虽可按参数指定，却没有证据证明每一跳都能作为故障点停在正确位置、
+触发独立 `platoon.redispatch` 重派并完成修复重放。P93 在同一 I5 排练上新增八跳故障
+注入矩阵脚本，逐跳在独立临时环境执行并汇总主 trace、修复重放 trace、重派 trace 与
+任务 ID，同时把子排练的故障定位字段稳定输出到 JSON 摘要。
+
+### 目标清单
+
+- [x] 基于 `origin/main@66b2de4` 新建 `p93-next`，不修改或推送 `main`，不修改 sibling 仓库。
+- [x] 为 `scripts/i5_netlink_rehearsal.py` 的 JSON 摘要补充 `failed_hop`、
+      `fault_completed`、`fault_health_status`、`repaired_trace_id` 与
+      `redispatch_trace_id`，保留 P87–P92 的检查数量与报告标题兼容。
+- [x] 新增 `scripts/i5_fault_matrix.py`：按 quicktunnel → cake-control → tun-cake →
+      fwdstack → certwarden → certmesh → logboat → gopaste 顺序逐跳执行隔离
+      `--fault-hop <hop>` 子排练，校验故障前完成跳数、观察 `failed_hop`、503 健康、
+      任务收口、主/修复重放/重派 trace id 与全部检查通过，输出 Markdown 报告与 JSON 摘要；
+      支持 `--hops` 子集与 P88–P92 探针参数透传，未知/空跳稳定拒绝，子排练失败仍落失败报告
+      且不输出 traceback。
+- [x] 先补验收用例：`tests/acceptance/test_i5_fault_matrix.py` 覆盖八跳全量合同替身矩阵
+      `8/8` 跳 `72/72` 检查、空/未知跳拒绝，以及缺失 tracekit 二进制时子排练失败传播。
+- [x] 生成真实探针证据报告：八跳逐跳各携带 tun-cake / certwarden / cake-control /
+      fwdstack / tun-cake-probe / agent-runtime / agent-fleet / tracekit 探针，
+      `128/128` 检查通过，八个 I5 链路跳仍全部标注 `contract_double`。
+- [x] 同步 README、USER-GUIDE 计数、INTEGRATION、集成注册表、CHANGELOG、路线图、
+      跨平台计数、验收索引与验收记录。
+- [x] 全量测试、ruff、format、mypy、trace、docs、健康度与 CLI 示例检查全绿。
+
+### 非目标
+
+- 不把任何真实服务探针或 tracekit CLI 探针接入八跳链路；矩阵只放大故障跳覆盖范围，
+  不宣称 I5 网络全家桶已在真实八项目或真实集群完成。
+- 不模拟同时多故障、不修改 platoon 产品代码、任务状态机、HTTP 契约、录制格式与版本号；
+  不创建 tag。
+
+### 执行结果（2026-12-20）
+
+- 真实证据：八个故障跳逐一以真实 platoon 重派与完整真实探针组合运行，矩阵
+  `8/8` 跳、`128/128` 项检查通过；每跳都在预期故障前完成跳数后停在目标跳、
+  `failed_hop=<hop>`、503 健康、独立重派 trace id 与修复重放 trace id，修复重放完成
+  八跳且任务交付 `i5-netlink-repair`；八个 I5 链路跳仍全部为 `contract_double`。报告见
+  [`docs/acceptance/p93-i5-fault-matrix-report.md`](acceptance/p93-i5-fault-matrix-report.md)。
+- 全量测试 `843 passed, 6 skipped`（849 条收集）；验收记录：
+  [`docs/acceptance/p93-i5-fault-matrix.md`](acceptance/p93-i5-fault-matrix.md)。

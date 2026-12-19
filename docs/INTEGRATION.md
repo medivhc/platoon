@@ -194,6 +194,30 @@
 - 验收记录见 [`docs/acceptance/p92-i5-tracekit-probe.md`](acceptance/p92-i5-tracekit-probe.md)
   与 [`docs/acceptance/p92-i5-tracekit-probe-report.md`](acceptance/p92-i5-tracekit-probe-report.md)。
 
+### I5 八跳故障注入矩阵状态（`p93-next`）
+
+- P92 只按单个 `--fault-hop` 验证一次故障注入与修复重放；P93 新增
+  [`scripts/i5_fault_matrix.py`](../scripts/i5_fault_matrix.py)，按 quicktunnel →
+  cake-control → tun-cake → fwdstack → certwarden → certmesh → logboat → gopaste 顺序，
+  在八个独立临时环境逐跳调用 `scripts/i5_netlink_rehearsal.py --fault-hop <hop>`，
+  核对每跳故障前完成跳数、观察到的 `failed_hop`、故障跳 503 健康、`audit.fault`、
+  `platoon.redispatch` 重派与 trace 定位、`i5-netlink-repair` 收口、独立修复重放
+  trace id、重放八跳成功与全链恢复。
+- `scripts/i5_netlink_rehearsal.py` 的 JSON 摘要新增 `failed_hop`、`fault_completed`、
+  `fault_health_status`、`repaired_trace_id` 与 `redispatch_trace_id`，供矩阵逐跳
+  校验；矩阵报告输出组件模式表、逐跳故障注入矩阵、失败明细与未宣称边界，JSON 摘要
+  输出 `total_hops` / `passed_hops` / `checks_total` / 每跳 trace id 与任务 ID。
+  `--hops` 支持子集，空/未知跳稳定返回 `1` 且不落报告；子排练失败时矩阵仍写失败报告
+  并返回 `1`，不输出 traceback。
+- 矩阵支持透传 P88–P92 的 `--contract-doubles`、`--tun-cake`、`--certwarden`、
+  `--cake-control`、`--fwdstack`、`--tun-cake-probe`、`--agent-runtime`、
+  `--agent-fleet`、`--tracekit` 与 `--require-real`。真实证据中八跳逐跳各携带完整
+  真实探针组合，矩阵 `8/8` 跳、`128/128` 项检查通过；八个 I5 链路跳仍全部标注
+  `contract_double`，真实探针不替代八跳链路，矩阵只覆盖逐一隔离的故障注入，不是同时
+  多故障或真实集群故障注入，也不宣称 I5 网络全家桶已在真实八项目/15 项目全量联调完成。
+- 验收记录见 [`docs/acceptance/p93-i5-fault-matrix.md`](acceptance/p93-i5-fault-matrix.md)
+  与 [`docs/acceptance/p93-i5-fault-matrix-report.md`](acceptance/p93-i5-fault-matrix-report.md)。
+
 ## 组合接口要求（进各仓 issue 验收）
 1. /healthz 返回 {ok,status,uptime,version}
 2. /metrics 至少含 requests_total、errors_total、latency_ms_p99

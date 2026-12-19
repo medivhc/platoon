@@ -35,6 +35,7 @@
 | 20 | 取消审批后的父子回放 | 安装后的 `platoon run` + `takeover cancel` → 父任务失败 → `replay` | `test_cli_replay_cancelled_approval_journey` |
 | 21 | 安装后 CLI 错误路径 | `validate` 缺失/非法声明、`run` 非法脚本与 `record-dir`、`replay` 目录、远程审批连接失败/缺 payload | `test_cli_install_run_and_error_paths_journey` |
 | 22 | G-INT 故障注入闭环排练 | `scripts/gint_rehearsal.py --contract-doubles`（CI）/ `--require-real`（真实二进制取证） | `tests/acceptance/test_gint_rehearsal.py` |
+| 23 | I5 八跳故障注入矩阵 | `scripts/i5_fault_matrix.py --contract-doubles`（逐跳独立临时环境）/ 透传真实探针参数取证 | `tests/acceptance/test_i5_fault_matrix.py` |
 
 ## 运行
 
@@ -54,6 +55,7 @@ python scripts/members_e2e.py --source --report docs/acceptance/p46-members-e2e.
 python scripts/e2e_release.py --report docs/acceptance/p11-release-e2e.md
 python scripts/gint_rehearsal.py --contract-doubles --report /tmp/opencode/p86-gint-rehearsal-double.md
 python scripts/gint_rehearsal.py --watchtower <watchtower> --nexus-ui <nexus-ui> --floweye <floweye> --require-real
+python scripts/i5_fault_matrix.py --contract-doubles --report /tmp/opencode/p93-i5-fault-matrix.md
 ```
 
 `gint_rehearsal.py` 的自动化用例只跑 `--contract-doubles`，不依赖 Go 工具链；真实二进制证据
@@ -68,7 +70,7 @@ python scripts/gint_rehearsal.py --watchtower <watchtower> --nexus-ui <nexus-ui>
 
 ## 发布前检查
 
-- [ ] 二十二条验收路径全部通过
+- [ ] 二十三条验收路径全部通过
 - [ ] `README.md` 的「5 分钟快速上手」命令与 `scripts/` 实际行为一致
 - [ ] `examples/demo/run.json` 能被当前版本回放
 - [ ] `scripts/clean.sh` 不会误删源码、`.git` 或 `examples/`

@@ -311,7 +311,7 @@ def _serve(ctx: Context) -> tuple[str, dict[str, Any]]:
 
 
 def _invite_member(
-    ctx: Context, name: str, *, role: str = "member", ttl: int | None = None
+    ctx: Context, name: str, *, role: str = "member", ttl: float | None = None
 ) -> dict[str, Any]:
     args = [
         "invite",
@@ -864,7 +864,14 @@ def _states(ctx: Context) -> tuple[str, dict[str, Any]]:
     dave = ctx.invitations["dave"]
     grace = ctx.invitations["grace"]
     heidi = ctx.invitations["heidi"]
-    time.sleep(1.2)
+    deadline = time.monotonic() + 3.0
+    while True:
+        status, _, body = _http(f"{ctx.url}{grace['accept_path']}")
+        text = body.decode("utf-8")
+        if status == 200 and "已过期" in text:
+            break
+        _expect(time.monotonic() < deadline, f"过期接受页未显示已过期：{status} {text!r}")
+        time.sleep(0.02)
 
     expired_list = _json_result(
         _run(
@@ -885,10 +892,6 @@ def _states(ctx: Context) -> tuple[str, dict[str, Any]]:
         any(item.get("token") == grace["token"] for item in expired_list),
         f"过期邀请未出现在 expired 列表：{expired_list!r}",
     )
-
-    status, _, body = _http(f"{ctx.url}{grace['accept_path']}")
-    text = body.decode("utf-8")
-    _expect(status == 200 and "已过期" in text, f"过期接受页未显示已过期：{status}")
 
     status, _, body = _http(
         f"{ctx.url}{grace['accept_path']}/accept?format=json",

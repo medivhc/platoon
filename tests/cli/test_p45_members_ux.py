@@ -218,7 +218,7 @@ def test_invitation_page_supports_json_clients(server: RunningServer) -> None:
 
 @pytest.mark.feature("F-MEMBER-003")
 def test_invitation_page_explains_expired_and_revoked(server: RunningServer) -> None:
-    expired = _invite(server.spec, server.record_dir, "grace", ttl="1")
+    expired = _invite(server.spec, server.record_dir, "grace", ttl="0.05")
     revoked = _invite(server.spec, server.record_dir, "heidi")
     _json(
         _run(
@@ -235,9 +235,11 @@ def test_invitation_page_explains_expired_and_revoked(server: RunningServer) -> 
             cwd=server.spec.parent,
         )
     )
-    time.sleep(1.1)
-
+    deadline = time.monotonic() + 3.0
     status, _, body = _http(f"{server.url}{expired['accept_path']}")
+    while time.monotonic() < deadline and "已过期" not in body.decode("utf-8"):
+        time.sleep(0.01)
+        status, _, body = _http(f"{server.url}{expired['accept_path']}")
     assert status == 200
     assert "已过期" in body.decode("utf-8")
 

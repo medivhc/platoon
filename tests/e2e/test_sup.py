@@ -54,9 +54,10 @@ def test_F_SUP_001_a_silent_assignee_is_declared_lost(launch, model):
 
 
 @pytest.mark.feature("F-SUP-001")
-def test_F_SUP_001_b_idle_agents_are_not_mistaken_for_lost(launch):
-    org = launch()
-    stays(lambda: org.agents()["dev"]["state"], lambda s: s == "standby", duration=1.0)
+def test_F_SUP_001_b_idle_agents_are_not_mistaken_for_lost(launch, spec):
+    timeout = spec.supervision["heartbeat_timeout_s"] / 10
+    org = launch(spec.with_supervision(heartbeat_timeout_s=timeout))
+    stays(lambda: org.agents()["dev"]["state"], lambda s: s == "standby", duration=timeout * 3)
     assert not [e for e in org.supervisor()["events"] if e.get("agent") == "dev"]
 
 

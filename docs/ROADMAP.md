@@ -23,8 +23,6 @@ P92 补齐真实 tracekit CLI 闭环探针并分离修复重放 trace id，
 P93 补齐八个 I5 链路跳逐一独立注入故障的故障注入矩阵，
 P94 补齐 I5 故障 trace 边界与主/修复重放/重派三类 trace 隔离校验；
 全量测试 `846 passed, 6 skipped`，MVP 功能点覆盖 `51/51`。
-P93 补齐八个 I5 链路跳逐一独立注入故障的故障注入矩阵，P94 完成第九轮长稳回归并并行化八跳故障矩阵隔离排练；
-全量测试 `843 passed, 6 skipped`，MVP 功能点覆盖 `51/51`。
 
 ## P46 · GA 打磨（`p46-ga-polish`）
 
@@ -1237,7 +1235,7 @@ P94 在同一排练与矩阵上补齐上述 trace 边界核验，并让真实 tr
 - 全量测试 `846 passed, 6 skipped`（852 条收集）；验收记录：
   [`docs/acceptance/p94-i5-trace-boundary.md`](acceptance/p94-i5-trace-boundary.md)。
 
-## P94 · 第九轮长稳回归与慢用例持续优化（`p94-par-soak`）
+## P94-par · 第九轮长稳回归与慢用例持续优化（`p94-par-soak`）
 
 **主题**：在 P93-next 合入后的 `843 passed, 6 skipped` 基线上核对全量 pytest 基线，
 把长稳/回放与重派循环扩到第九轮并记录单用例耗时与内存峰值，将 I5 八跳故障注入矩阵的

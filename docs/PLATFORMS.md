@@ -14,7 +14,7 @@ Platoon 核心是纯 Python，跨平台差异集中在解释器位置、shell �
 
 | 平台 | 架构 | 定位 | 测试状态 |
 | --- | --- | --- | --- |
-| Linux | x86_64 / arm64 | 完整节点：组织、工作区、录制回放、HTTP、滚动升级 | 全量 CI；本地 `816 passed, 5 skipped` |
+| Linux | x86_64 / arm64 | 完整节点：组织、工作区、录制回放、HTTP、滚动升级 | 全量 CI；本地 `818 passed, 5 skipped` |
 | macOS | x86_64 / arm64 | 完整节点（除滚动升级的系统级部署脚本） | 与 Linux 同一套 POSIX 路径；CI `macos-latest`；本地无 macOS runner |
 | Windows 10/11 | amd64 | 完整 worker 节点；单命令脚本使用 PowerShell | CI `windows-latest`；本地仅脚本解析与分支单测 |
 | Android / Termux | arm64 (aarch64) | 轻量 worker：验收、文档、回放类任务 | CI Termux aarch64 容器；本地 QEMU 复跑通过 |

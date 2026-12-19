@@ -67,6 +67,7 @@ api.shutdown_tracing()  # 发 lifecycle.stop，flush 并关闭
 | 引擎检查 | `engine.check.start` / `engine.check.end` | info / warn | `engine`, `provider`, `model`, `status` |
 | 引擎调用 | `engine.call.start` / `engine.call.end` | info / warn | `engine`, `provider`, `model`, `workspace`, `status`, `trace`, `cost`, `duration_s` |
 | 进程生命周期 | `lifecycle.start` / `lifecycle.stop` | info | `service`, `version`, `pid` |
+| 重派任务 | `platoon.redispatch` | info | `work_package`, `reason`, `service`, `detail`, `task`, `result` |
 
 阶段名（低基数）：`submit`（人类下发）、`dispatch`（委派）、`acceptance`
 （验收/打回）、`agent.turn`（某个 agent 处理一次事件）。

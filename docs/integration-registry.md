@@ -66,6 +66,14 @@ services:
   或本次运行 trace 目录下最近的 tracekit NDJSON 行；未开启 trace 时返回
   `200 text/plain` 空响应。配置令牌后 `/metrics`、`/api/trace/tail` 与其它业务接口
   一样要求 Bearer 令牌。
+- `POST /api/redispatch`（I3/I4 业务接口，令牌保护）：接收
+  `{"work_package": "...", "reason"?: "...", "service"?: "...", "detail"?: "...", "to"?: "..."}`，
+  `work_package` 必填且非空；省略 `to` 时交给组织根角色。成功创建组织任务并返回 `202`
+  JSON（`ok`、`redispatched`、`work_package` / `reason` / `service` / `detail` / `to`、
+  `task` 与任务快照），同时记录 `platoon.redispatch` trace 事件；`work_package` 缺失、空白
+  或字段类型错误返回 `400 invalid_request`，未知 `to` 返回 `400 unknown_agent`，非 POST
+  方法返回 `405 method_not_allowed` 与 `Allow: POST`。nexus-ui 的单包转发与 watchtower-go
+  的巡检重派均可直接调用此入口。
 - 运行期配置优先读 `PLTN_*`（如 `PLTN_API_TOKEN`、`PLTN_API_URL`、
   `PLTN_TRACE_DIR`），同时兼容历史 `PLATOON_*`；两者同时存在时 `PLTN_*` 生效。
 
@@ -81,4 +89,6 @@ go run ./cmd/watchtower -registry /home/appen/repos/platoon/docs/integration-reg
 
 注册表只负责发现地址与路径，不包含令牌；需要鉴权的服务在演示/部署侧通过环境变量或
 反向代理注入凭据。I2 验收记录见
-[`docs/acceptance/p82-i2-standard-interfaces.md`](acceptance/p82-i2-standard-interfaces.md)。
+[`docs/acceptance/p82-i2-standard-interfaces.md`](acceptance/p82-i2-standard-interfaces.md)，
+I3/I4 重派入口验收记录见
+[`docs/acceptance/p84-i3-redispatch.md`](acceptance/p84-i3-redispatch.md)。

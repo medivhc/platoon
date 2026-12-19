@@ -79,8 +79,8 @@ python tools/check_trace.py              # 可追溯性：每个 [MVP] 功能点
 在当前分支上的预期结果（与本指南编写时一致）：
 
 ```text
-816 passed, 5 skipped                   # 不设置 PLATOON_PENDING
-816 passed, 5 skipped                   # PLATOON_PENDING=xfail
+818 passed, 5 skipped                   # 不设置 PLATOON_PENDING
+818 passed, 5 skipped                   # PLATOON_PENDING=xfail
 功能点 87 个，其中 MVP 51 个；已有测试覆盖的 MVP：51/51
 ```
 
@@ -371,12 +371,12 @@ platoon errors --category member --json
   `run --as <member>` 可直接以指定成员进入 shell。
   输入 `help` 查看完整列表；从管道读取命令时同样可用。`stop`、`quit`、`exit` 或管道 EOF 都会先
   停止组织（未结束任务进入 `cancelled`，`failure_reason` 为 `org_stopped`），再写 `--export` 录制。
-- `serve` 启动 HTTP 渠道：`POST /tasks`（或 `/webhook`）下发任务、`GET /tasks/<id>` 查询任务、
-  `GET /usage[?agent=...]` 查询用量、`GET /health` 健康检查、`GET /approvals` 查询待审批任务、
-  `POST /approvals/<id>/takeover` 执行人工接管、`GET /metrics` 查询监控指标（JSON 或
-  `?format=prometheus`）、`GET /dashboard` 打开浏览器监控页。`--port 0` 由系统分配端口，
-  `--json` 会先输出一行 `{"event":"listening","url":...}`；设置 `--token` / `PLATOON_API_TOKEN`
-  后除 `/health` 外都要求 Bearer 令牌。详见 8.2。
+- `serve` 启动 HTTP 渠道：`POST /tasks`（或 `/webhook`）下发任务、`POST /api/redispatch`
+  重派工作包、`GET /tasks/<id>` 查询任务、`GET /usage[?agent=...]` 查询用量、`GET /health`
+  健康检查、`GET /approvals` 查询待审批任务、`POST /approvals/<id>/takeover` 执行人工接管、
+  `GET /metrics` 查询监控指标（JSON 或 `?format=prometheus`）、`GET /dashboard` 打开浏览器监控页。`--port 0` 由系统分配端口，
+  `--json` 会先输出一行 `{"event":"listening","url":...}`；设置 `--token` / `PLTN_API_TOKEN` /
+  `PLATOON_API_TOKEN` 后除 `/health`、`/healthz` 与 `/version` 外都要求 Bearer 令牌。详见 8.2。
 - `approvals` / `takeover` 是远程审批命令，直接连接运行中的 `platoon serve`，不需要进入交互式
   shell。`approvals [--url URL] [--token TOKEN] [--timeout SECONDS] [--json]` 列出等待人工接管的
   任务；不带 `--json` 时会输出任务 ID、状态、打回次数、原因摘要，以及 `continue` / `deliver` /
@@ -968,6 +968,7 @@ PLATOON_API_TOKEN=secret platoon serve org.yaml --script turns.yaml --port 8080
 | `GET /version` | I2 统一版本端点，返回 `{"version": "..."}`；无需鉴权 |
 | `POST /tasks` | 提交 `{"goal", "acceptance", "to"}`，返回 `202` 与任务快照 |
 | `POST /webhook` | 与 `POST /tasks` 等价的 webhook 风格入口 |
+| `POST /api/redispatch` | I3/I4 重派入口：提交 `{"work_package", "reason"?, "service"?, "detail"?, "to"?}`，生成组织任务并返回 `202`（含 `ok`、`redispatched`、`task` 与任务快照）；`work_package` 必填且非空，省略 `to` 时交给组织根角色 |
 | `GET /tasks/<id>` | 查询任务；未知任务返回 `404 unknown_task`。任务处于 `awaiting_human` 时额外返回 `approval`（`reason` 与 `actions`） |
 | `GET /approvals` | 列出等待人工接管的任务：`{"org", "total", "approvals": [...]}`，每项带 `reason` 与 `actions` |
 | `POST /approvals/<id>/takeover` | 提交 `{"decision": "continue|deliver|cancel", "payload": ..., "actor": "member"}` 执行人工接管；`actor` 可选，省略时使用默认 owner，非法身份返回稳定错误码；`continue` / `deliver` 必须带 payload，`continue` 的 payload 必须是字符串，返回 `200` 与任务快照 |
@@ -986,7 +987,7 @@ URL 里的 token，不需要额外的 Bearer 令牌；`/health`、`/healthz` 与
 `PLTN_API_TOKEN` / `PLTN_API_URL` 为新前缀别名，历史 `PLATOON_*` 仍可用。错误统一返回
 `{"error": "<code>", "reason": "...", "status": <HTTP 状态码>, "hint": "<下一步建议>"}`；
 `hint` 与 CLI 的 `提示：...` 共用同一份映射，可能省略。请求体非法为 `400 invalid_request`，
-请求体超过 1 MiB 为 `413 invalid_request`（`/tasks`、`/webhook` 与邀请接受路径一致），
+请求体超过 1 MiB 为 `413 invalid_request`（`/tasks`、`/webhook`、`/api/redispatch` 与邀请接受路径一致），
 令牌缺失或错误为 `401 unauthorized`（附 `WWW-Authenticate: Bearer`），超过组织 `rate_limit` 为
 `429 rate_limited`，未知路由为 `404 not_found`，路径存在但方法不对为 `405 method_not_allowed`
 （附 `Allow` 头），未捕获异常为 `500 internal_error`。所有方法（包括 `HEAD` / `TRACE`）都返回
@@ -1101,7 +1102,7 @@ python tools/check_trace.py      # 确认你引用的功能点 ID 真实存在
 ## 10. 当前能力边界
 
 下表是当前代码的真实状态（1.2.0 正式发布）。完整测试全绿：
-**816 passed / 5 skipped**（不设置 `PLATOON_PENDING` 也全绿，没有 xfailed；跳过项为 Windows 专用脚本用例、无 PowerShell 时的语法解析用例与 API 已存在的自检）。
+**818 passed / 5 skipped**（不设置 `PLATOON_PENDING` 也全绿，没有 xfailed；跳过项为 Windows 专用脚本用例、无 PowerShell 时的语法解析用例与 API 已存在的自检）。
 
 ### 已实现
 
@@ -1118,8 +1119,8 @@ python tools/check_trace.py      # 确认你引用的功能点 ID 真实存在
 - 频道发布订阅与 `*` / `**` 通配匹配
 - 预算：`spend` 与模型调用扣费、耗尽即失败任务并通知、`org.budget()` 按 agent / 全组织查询，
   `org.usage()` 提供剩余、模型调用次数/成本、显式 spend 与利用率明细
-- HTTP / webhook 渠道：`platoon serve` 提供任务提交与查询、健康检查、用量查询、可选令牌鉴权、
-  限流与稳定 HTTP 错误码
+- HTTP / webhook 渠道：`platoon serve` 提供任务提交与查询、`POST /api/redispatch` 重派、
+  健康检查、用量查询、可选令牌鉴权、限流与稳定 HTTP 错误码
 - 监督者：心跳失联、违规计数与暂停、打回超限降级、人工接管、监督状态与事件
 - 录制：消息、任务状态、模型调用、人类操作位置；导出 JSON、`load_recording()`、录制结构校验
 - 确定性回放：不调用模型，按录制回合重建同一结果；按 `after_seq` 还原人类操作位置，

@@ -7,15 +7,23 @@
 
 ### 当前基线
 
-- 全量测试 `816 passed, 5 skipped`，MVP 功能点覆盖 `51/51`。
+- 全量测试 `818 passed, 5 skipped`，MVP 功能点覆盖 `51/51`。
 
-### 测试
+### 新增
 
-- 长稳回归与测试支撑去重（P84）：`tests/e2e/test_rec_stability.py` 的长稳闭环扩展到 24 轮，
-  并在导出录制后模拟生产端断连截断、校验 `invalid_recording` 与重连原子替换后的确定性回放；
-  清理 `tests/support/cli.py` 合并遗留的重复函数定义、未定义名字与参数漂移，清理
-  `tests/cli/test_http_api.py` 失效导入/局部变量；同步文档当前基线到 `816 passed, 5 skipped`。
-  验收记录见 [`docs/acceptance/p84-par-stability.md`](docs/acceptance/p84-par-stability.md)。
+- I3/I4 重派入口（P84）：`POST /api/redispatch` 接收 nexus-ui 驾驶舱与 watchtower-go
+  巡检器发送的 `work_package`（必填）及可选 `reason`、`service`、`detail`、`to`，
+  校验后为组织创建可查询、可录制回放的任务，并返回 `202` JSON（`ok`、`redispatched`、
+  `task` 与任务快照）。端点沿用 `/tasks` 的 Bearer / `X-Platoon-Token` 鉴权与
+  `invalid_request`、`unknown_agent` 错误语义；非 POST 方法返回 `405 method_not_allowed`
+  与 `Allow: POST`，并记录 `platoon.redispatch` trace 事件。验收记录见
+  [`docs/acceptance/p84-i3-redispatch.md`](docs/acceptance/p84-i3-redispatch.md)。
+
+### 修复
+
+- 修复 P83 合并遗留的 `tests/support/cli.py` 重复定义（`process_env` / `cli_env` /
+  `free_port`）与 `project_version(root)` 默认参数缺失，避免测试夹具递归与版本读取失败；
+  对外产品行为不变。
 
 ### 跨平台
 

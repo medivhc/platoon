@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 import json
+import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
 from functools import partial
@@ -14,8 +15,7 @@ from typing import Any
 
 import pytest
 
-from tests.support import write_text
-from tests.support.http import request_json, request_text, serve_org
+from tests.support.http import request_json, request_text, serve_org, wait_for_approval
 
 TOKEN = "w18-secret"
 
@@ -139,8 +139,11 @@ def _request_text(url: str, *, token: str | None = TOKEN) -> tuple[int, str, dic
 
 
 def _serve(tmp_path: Path, spec_text: str, script_text: str):
-    spec = write_text(tmp_path / "org.yaml", spec_text)
-    script = write_text(tmp_path / "script.yaml", script_text)
+    spec = tmp_path / "org.yaml"
+    script = tmp_path / "script.yaml"
+    record_dir = tmp_path / "recordings"
+    spec.write_text(spec_text, encoding="utf-8")
+    script.write_text(script_text, encoding="utf-8")
     yield from serve_org(
         cwd=tmp_path,
         spec_path=spec,
@@ -922,3 +925,56 @@ def test_F_MEMBER_001_members_endpoint_requires_token_and_paginates(server: str)
     assert page["total"] == 1
     assert page["next_offset"] is None
     assert [item["name"] for item in page["items"]] == ["human"]
+
+
+@pytest.mark.feature("F-COMM-005")
+def test_F_COMM_005_healthz_version_and_trace_tail_are_standard_interfaces(server: str):
+    status, healthz = _request(f"{server}/healthz", token=None)
+    assert status == 200
+    assert set(healthz) == {"ok", "status", "uptime", "version"}
+    assert healthz["ok"] is True
+    assert healthz["status"] == "ok"
+    assert healthz["uptime"] >= 0
+    assert healthz["version"]
+
+    status, version = _request(f"{server}/version", token=None)
+    assert status == 200
+    assert version == {"version": healthz["version"]}
+
+    status, error, headers = _request(
+        f"{server}/api/trace/tail",
+        token=None,
+        include_headers=True,
+    )
+    assert status == 401
+    assert error["error"] == "unauthorized"
+    assert headers["WWW-Authenticate"] == "Bearer"
+
+    status, text, headers = _request_text(f"{server}/api/trace/tail")
+    assert status == 200
+    assert headers["Content-Type"].startswith("text/plain")
+    assert text == ""  # 未开启 trace 时标准端点仍可访问，只是没有事件
+
+
+@pytest.mark.feature("F-COMM-005")
+def test_F_COMM_005_metrics_expose_http_requests_errors_and_p99(server: str):
+    status, _ = _request(f"{server}/healthz", token=None)
+    assert status == 200
+    status, _ = _request(f"{server}/version", token=None)
+    assert status == 200
+    status, error = _request(f"{server}/missing-route")
+    assert status == 404
+    assert error["error"] == "not_found"
+
+    status, metrics = _request(f"{server}/metrics")
+    assert status == 200
+    assert metrics["requests_total"] >= 4
+    assert metrics["errors_total"] == 1
+    assert metrics["latency_ms_p99"] > 0
+
+    status, text, headers = _request_text(f"{server}/metrics?format=prometheus")
+    assert status == 200
+    assert headers["Content-Type"].startswith("text/plain")
+    assert "platoon_requests_total " in text
+    assert "platoon_errors_total 1" in text
+    assert "platoon_latency_ms_p99 " in text

@@ -9,7 +9,7 @@
 
 ### 当前基线
 
-- 全量测试 `801 passed, 4 skipped`，MVP 功能点覆盖 `51/51`；各迭代的历史计数保留在下方条目中。
+- 全量测试 `811 passed, 4 skipped`，MVP 功能点覆盖 `51/51`；各迭代的历史计数保留在下方条目中。
 
 ### 测试
 
@@ -37,6 +37,14 @@
 
 ### 新增
 
+- I2 标准接口（P82）：新增公开 `GET /healthz`（`{ok,status,uptime,version}`）与
+  `GET /version`；`GET /metrics` 的 JSON / Prometheus 文本新增 HTTP 观测
+  `requests_total`、`errors_total`、`latency_ms_p99`（Prometheus 为 `platoon_*` 前缀）；
+  `GET /api/trace/tail` 返回 tracekit NDJSON 尾部，未开启 trace 时为空文本。新增
+  [`docs/integration-registry.md`](docs/integration-registry.md) 登记组合服务与
+  互不冲突的默认端口；环境变量支持 `PLTN_*` 新前缀并兼容历史 `PLATOON_*`。同时修复
+  `tests/support` 合并回归并补回归用例，验收记录见
+  [`docs/acceptance/p82-i2-standard-interfaces.md`](docs/acceptance/p82-i2-standard-interfaces.md)。
 - 编排自举（W-I1）：组织声明新增可选 `engine`，把非 `scripted` 角色的决策交给
   agent-runtime 执行；启动检查引擎可达性与凭据，运行期引擎失败只影响当前任务，
   每次调用按微美元计入预算并保留引擎 `X-Trace-Id`。导出录制新增 `trace` 索引，

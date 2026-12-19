@@ -26,15 +26,13 @@ from pathlib import Path
 from typing import Any
 
 from . import __version__
+from .env import get_env, has_pltn_env
 
 try:  # 优先使用已安装的官方 SDK
     from tracekit_embed import Bool, Config, Dur, Float, Int, Level, Str, Tracer
 except ImportError:  # pragma: no cover - 仅在未安装 tracekit-embed 时走 vendored 副本
     from ._vendor.tracekit_embed import Bool, Config, Dur, Float, Int, Level, Str, Tracer
 
-_TRACE_DIR_ENV = "PLATOON_TRACE_DIR"
-_TRACE_PATH_ENV = "PLATOON_TRACE_PATH"
-_TRACE_ENV = "PLATOON_TRACE"
 _SERVICE = "platoon"
 
 _lock = threading.Lock()
@@ -64,10 +62,10 @@ def configure(
         if _configured:
             return
 
-        raw_trace = os.environ.get(_TRACE_ENV, "").strip().lower()
+        raw_trace = (get_env("TRACE", "") or "").strip().lower()
         env_off = raw_trace in {"off", "0", "false", "no", "disabled"}
-        env_dir = os.environ.get(_TRACE_DIR_ENV)
-        env_path = os.environ.get(_TRACE_PATH_ENV)
+        env_dir = get_env("TRACE_DIR")
+        env_path = get_env("TRACE_PATH")
         if enabled is None:
             enabled = (
                 directory is not None
@@ -86,8 +84,9 @@ def configure(
             return
 
         try:
-            resolved_service = (service or os.environ.get("PLATOON_TRACE_SERVICE") or _SERVICE).strip()
-            config = Config.from_env("PLATOON", service=resolved_service or _SERVICE)
+            resolved_service = (service or get_env("TRACE_SERVICE") or _SERVICE).strip()
+            prefix = "PLTN" if has_pltn_env() else "PLATOON"
+            config = Config.from_env(prefix, service=resolved_service or _SERVICE)
             if directory is not None:
                 config.dir = str(directory)
             elif env_dir:
@@ -218,6 +217,38 @@ def emit(event: str, *, level: str = "info", **kv: Any) -> None:
         "error": Level.ERROR,
     }.get(str(level).lower(), Level.INFO)
     _emit(parsed, event, **kv)
+
+
+def trace_tail(limit: int = 200) -> str:
+    """返回当前 trace 目录最近 ``limit`` 条 NDJSON 记录，供 I2 trace 端点读取。
+
+    未开启 trace 或目录不存在时返回空串；损坏或不可读的文件跳过，不影响服务。
+    先 flush ring，保证刚产生的事件可立即被看板看到。
+    """
+    flush()
+    directory: Path | None = None
+    tracer = _tracer
+    if tracer is not None:
+        raw = getattr(tracer, "dir", None)
+        if raw:
+            directory = Path(str(raw))
+    if directory is None:
+        raw_dir = get_env("TRACE_DIR") or get_env("TRACE_PATH")
+        if raw_dir:
+            path = Path(str(raw_dir))
+            directory = path if get_env("TRACE_DIR") else path.parent
+    if directory is None or not directory.is_dir():
+        return ""
+    lines: list[str] = []
+    for path in sorted(directory.glob("*.ndjson")):
+        if not path.is_file():
+            continue
+        try:
+            lines.extend(line for line in path.read_text(encoding="utf-8").splitlines() if line.strip())
+        except OSError:
+            continue
+    selected = lines[-max(1, int(limit)) :]
+    return "\n".join(selected) + ("\n" if selected else "")
 
 
 def collect_trace(extra_sources: Mapping[str, Path | None] | None = None) -> dict[str, Any]:

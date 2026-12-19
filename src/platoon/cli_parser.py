@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import argparse
 import math
-import os
 import sys
 import time
 from pathlib import Path
@@ -13,6 +12,7 @@ from urllib.parse import urlsplit
 
 from . import __version__
 from .cli_common import EXIT_CONTRACT_ERROR
+from .env import get_env
 from .errors import ERROR_CATEGORIES, TASK_STATES
 
 
@@ -201,12 +201,12 @@ def _add_remote_args(parser: argparse.ArgumentParser) -> None:
     parser.add_argument(
         "--url",
         type=_server_url,
-        default=os.environ.get("PLATOON_API_URL", "http://127.0.0.1:8080"),
+        default=get_env("API_URL", "http://127.0.0.1:8080"),
         help="运行中 platoon serve 的地址；默认读取 PLATOON_API_URL 或 http://127.0.0.1:8080",
     )
     parser.add_argument(
         "--token",
-        default=os.environ.get("PLATOON_API_TOKEN"),
+        default=get_env("API_TOKEN"),
         help="共享访问令牌；默认读取 PLATOON_API_TOKEN，未设置则不发送鉴权头",
     )
     parser.add_argument(
@@ -345,7 +345,7 @@ def _build_parser() -> tuple[argparse.ArgumentParser, argparse._SubParsersAction
     )
     serve.add_argument(
         "--token",
-        default=os.environ.get("PLATOON_API_TOKEN"),
+        default=get_env("API_TOKEN"),
         help="共享访问令牌；默认读取 PLATOON_API_TOKEN，未设置则不鉴权",
     )
     serve.add_argument("--export", type=Path, help="退出前导出录制")

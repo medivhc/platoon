@@ -21,6 +21,9 @@ def render_prometheus(payload: dict[str, Any]) -> str:
     agents = payload["agents"]
     budget = payload["budget"]
     supervisor = payload["supervisor"]
+    requests_total = payload.get("requests_total", 0)
+    errors_total = payload.get("errors_total", 0)
+    latency_ms_p99 = payload.get("latency_ms_p99", 0.0)
     lines = [
         "# HELP platoon_up HTTP 服务是否可用（固定为 1，仅表示本次抓取成功）。",
         "# TYPE platoon_up gauge",
@@ -34,6 +37,15 @@ def render_prometheus(payload: dict[str, Any]) -> str:
         "# HELP platoon_uptime_seconds HTTP 服务启动后的秒数。",
         "# TYPE platoon_uptime_seconds gauge",
         f"platoon_uptime_seconds {payload['uptime_seconds']}",
+        "# HELP platoon_requests_total HTTP 请求总数（含当前抓取）。",
+        "# TYPE platoon_requests_total counter",
+        f"platoon_requests_total {requests_total}",
+        "# HELP platoon_errors_total 返回 4xx/5xx 的 HTTP 请求总数。",
+        "# TYPE platoon_errors_total counter",
+        f"platoon_errors_total {errors_total}",
+        "# HELP platoon_latency_ms_p99 最近请求延迟的 p99（毫秒）。",
+        "# TYPE platoon_latency_ms_p99 gauge",
+        f"platoon_latency_ms_p99 {latency_ms_p99}",
         "# HELP platoon_tasks_total 按状态统计的任务数。",
         "# TYPE platoon_tasks_total gauge",
     ]

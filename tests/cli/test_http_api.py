@@ -190,7 +190,7 @@ dev:
 """
 
 
-REDISPATCH_SOAK_CYCLES = 80
+REDISPATCH_SOAK_CYCLES = 88
 
 
 def _redispatch_soak_script(cycles: int) -> str:
@@ -292,7 +292,7 @@ def test_F_COMM_004_webhook_submits_task_and_task_can_be_queried(server: str):
     deadline = time.monotonic() + 10
     task = created
     while task["state"] not in {"succeeded", "failed", "cancelled"} and time.monotonic() < deadline:
-        time.sleep(0.05)
+        time.sleep(0.01)
         status, task = _request(f"{server}/tasks/{task_id}")
         assert status == 200
     assert task["state"] == "succeeded"
@@ -922,7 +922,7 @@ def test_F_COMM_004_takeover_cancel_unblocks_the_parent_task(cancel_server: str)
         assert status == 200
         if root["state"] in {"succeeded", "failed", "cancelled"}:
             break
-        time.sleep(0.05)
+        time.sleep(0.01)
     assert root["state"] == "failed"
     assert root["failure_reason"] == "子任务被人工取消"
 
@@ -1087,7 +1087,7 @@ def test_F_COMM_004_redispatch_accepts_peers_and_turns_them_into_tasks(
     assert "health check failed" in task["goal"]
     deadline = time.monotonic() + 10
     while task["state"] not in {"succeeded", "failed", "cancelled"} and time.monotonic() < deadline:
-        time.sleep(0.05)
+        time.sleep(0.01)
         status, task = _request(f"{redispatch_server}/tasks/{created['task']}")
         assert status == 200
     assert task["state"] == "succeeded"
@@ -1113,7 +1113,7 @@ def test_F_COMM_004_redispatch_accepts_peers_and_turns_them_into_tasks(
     assert delegated["reason"] == ""
     deadline = time.monotonic() + 10
     while delegated["state"] not in {"succeeded", "failed", "cancelled"} and time.monotonic() < deadline:
-        time.sleep(0.05)
+        time.sleep(0.01)
         status, delegated = _request(f"{redispatch_server}/tasks/{delegated['task']}")
         assert status == 200
     assert delegated["state"] == "succeeded"
@@ -1124,7 +1124,7 @@ def test_F_COMM_004_redispatch_accepts_peers_and_turns_them_into_tasks(
 def test_F_COMM_004_redispatch_long_run_repeated_cycles_stay_consistent(
     redispatch_soak_server: str,
 ):
-    """长稳回归：连续 80 轮重派（默认根角色与显式 dev 交替）全部生成任务并稳定收口。"""
+    """长稳回归：连续 88 轮重派（默认根角色与显式 dev 交替）全部生成任务并稳定收口。"""
     cycles = REDISPATCH_SOAK_CYCLES
     task_ids: list[str] = []
     for index in range(cycles):
@@ -1173,7 +1173,7 @@ def test_F_COMM_004_redispatch_long_run_repeated_cycles_stay_consistent(
                 finished[task_id] = task
                 pending.remove(task_id)
         if pending:
-            time.sleep(0.05)
+            time.sleep(0.01)
     assert pending == set()
 
     for index, task_id in enumerate(task_ids):
@@ -1231,7 +1231,7 @@ def test_F_COMM_004_gint_rehearsal_long_run_stability_and_trace_recovery(
                 finished[task_id] = task
                 pending.remove(task_id)
         if pending:
-            time.sleep(0.05)
+            time.sleep(0.01)
     assert pending == set()
 
     status, trace_text, _headers = _request_text(f"{redispatch_soak_server}/api/trace/tail")

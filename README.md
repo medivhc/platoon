@@ -532,6 +532,7 @@ python scripts/rolling_upgrade.py status --root /srv/platoon --json  # 升级/�
 - [P90 第五轮长稳回归与基线计数同步](docs/acceptance/p90-par-soak.md)：834 passed 基线核对、长稳回放 80 轮与重派/G-INT 64 轮、成员验收过期邀请等待优化及内存峰值
 - [P91 第六轮长稳回归与慢用例持续优化](docs/acceptance/p91-par-soak.md)：836 passed 基线核对、长稳回放 88 轮与重派/G-INT 72 轮、排练健康轮询与 CLI 示例启动等待优化及内存峰值
 - [P92 第七轮长稳回归与慢用例持续优化](docs/acceptance/p92-par-soak.md)：838 passed 基线核对、长稳回放 96 轮与重派/G-INT 80 轮、探针健康轮询与看板刷新等待优化及内存峰值
+- [P93 第八轮长稳回归与慢用例持续优化](docs/acceptance/p93-par-soak.md)：840 passed 基线核对、长稳回放 104 轮与重派/G-INT 88 轮、审批/任务轮询等待优化及内存峰值
 - [发布后监控指标](docs/OPS.md)：健康、审批积压、预算、任务失败与性能基线的采集方式、告警线与排查入口
 - [性能基准](docs/benchmarks.md)：启动/任务延迟、spec / 决策 / pipeline 分层基准与回归观察
 - [发布工程](docs/RELEASE.md)：版本校验、构建、一键安装、安装后 smoke 与一键验收

@@ -115,7 +115,7 @@ def _submit_and_wait_for_approval(url: str) -> str:
         if page["total"]:
             assert page["approvals"][0]["id"] == "t2"
             return str(page["approvals"][0]["id"])
-        time.sleep(0.05)
+        time.sleep(0.01)
     raise AssertionError("等待审批任务超时")
 
 
@@ -127,7 +127,7 @@ def _wait_for_root_success(url: str) -> dict[str, Any]:
         assert status == 200
         if root["state"] in {"succeeded", "failed", "cancelled"}:
             return root
-        time.sleep(0.05)
+        time.sleep(0.01)
     raise AssertionError(f"根任务未在限定时间内结束：{root}")
 
 

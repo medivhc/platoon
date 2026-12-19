@@ -8,7 +8,7 @@
 > token 邀请与浏览器接受页、成员分页筛选、移除/角色变更与可查询审计日志；
 > HTTP 渠道提供 `/metrics`（JSON/Prometheus）与 `/dashboard` 发布后监控视图。
 
-> 仓库按 spec-driven TDD 推进，当前 `826 passed, 6 skipped`，MVP 功能点覆盖 `51/51`。
+> 仓库按 spec-driven TDD 推进，当前 `828 passed, 6 skipped`，MVP 功能点覆盖 `51/51`。
 
 **第一次使用按这个顺序走：**
 
@@ -474,6 +474,7 @@ python scripts/rolling_upgrade.py status --root /srv/platoon --json  # 升级/�
 - [I3/I4 重派入口（P84）](docs/acceptance/p84-i3-redispatch.md)：`POST /api/redispatch` 鉴权、校验、任务转派与 nexus-ui / watchtower-go 对接证据
 - [安装前置探测与 venv fail-fast（P85）](docs/acceptance/p85-install-venv-fail-fast.md)：缺 `python3-venv` 时立即中止、发行版安装提示与回归证据
 - [G-INT 故障注入闭环排练（P86）](docs/acceptance/p86-gint.md)：探测发现 → trace 定位 → platoon 重派 → 修复 → nexus-ui 全程可见，附真实二进制证据报告与合同替身边界
+- [I5 网络全家桶链路排练（P87）](docs/acceptance/p87-i5-netlink.md)：真实 platoon 重派 + 八跳合同替身，覆盖隧道、策略、整形、转发、证书、审计、分享与 tracekit 串联，附故障注入/修复重放报告与未宣称边界
 - [新手教程](docs/tutorial/README.md)：安装 → 首个任务 → 验收闭环 → 成员与审批 → 回放与对比五篇，附 [FAQ](docs/tutorial/FAQ.md)
 - [5 分钟快速上手](docs/QUICKSTART.md)：安装、单命令 demo、回放、取消与清理
 - [用户指南](docs/USER-GUIDE.md)：组织声明、CLI、任务模型、频道/知识、错误码与排查

@@ -70,6 +70,26 @@
   15 个项目全量真实联调、I5 网络全家桶或真实集群故障注入完成。
 - 验收记录见 [`docs/acceptance/p86-gint.md`](acceptance/p86-gint.md)。
 
+### I5 网络全家桶链路排练状态（`p87-i5-network-family`）
+
+- 新增 [`scripts/i5_netlink_rehearsal.py`](../scripts/i5_netlink_rehearsal.py)：始终启动真实
+  `platoon serve`（开启 tracekit）与八个 I5 合同替身，生成 tun-cake netlink 兼容的 JSON
+  chain registry，按 quicktunnel → cake-control → tun-cake → fwdstack → certwarden →
+  certmesh → logboat → gopaste 执行链路；用同一 trace id / chain id 核对八跳 tracekit 事件。
+- 在指定跳（默认 certmesh，可用 `--fault-hop` 切换）注入 503 故障并写入 `audit.fault`，
+  调用真实 `POST /api/redispatch` 重派工作包 `i5:<fault_hop>`，从 platoon `/api/trace/tail`
+  定位 `platoon.redispatch`、trace id 与任务 ID，logboat 替身记录 `netlink.redispatch`；
+  重派任务交付 `i5-netlink-repair`，清除故障后八跳重放成功且仅收口一次重派。
+- 组件模式显式区分：platoon 为真实子进程 HTTP 服务 + tracekit；八个 I5 网络服务全部为
+  `contract_double`，实现 I2 `/healthz`、`/metrics`、`/version`、`/api/trace/tail` 与链路动作。
+  报告输出 `--json` 摘要与 Markdown（默认
+  [`docs/acceptance/p87-i5-netlink-rehearsal.md`](acceptance/p87-i5-netlink-rehearsal.md)），
+  包含组件模式表、链路参数、检查明细与未宣称边界。
+- 边界：quicktunnel、certmesh、logboat、gopaste 仍处于设计阶段，fwdstack 转发 daemon 与
+  cake-control 上游接线尚未完成；本轮不宣称 I5 网络全家桶已在真实八项目/真实集群完成，也不
+  宣称 15 个项目全量真实联调完成。验收记录见
+  [`docs/acceptance/p87-i5-netlink.md`](acceptance/p87-i5-netlink.md)。
+
 ## 组合接口要求（进各仓 issue 验收）
 1. /healthz 返回 {ok,status,uptime,version}
 2. /metrics 至少含 requests_total、errors_total、latency_ms_p99

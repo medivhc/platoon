@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""P89 I5 网络全家桶链路排练：隧道 → 策略/整形/转发 → 证书 → 审计 → 分享。
+"""P90 I5 网络全家桶链路排练：隧道 → 策略/整形/转发 → 证书 → 审计 → 分享。
 
 排练始终启动真实 ``platoon serve`` HTTP 服务并开启 tracekit；I5 的八个网络服务
 （quicktunnel、cake-control、tun-cake、fwdstack、certwarden、certmesh、logboat、
@@ -9,8 +9,9 @@ gopaste）尚未形成可运行的真实全链，因此统一用明确标注的�
 ``netlink check``，验证生成的 chain registry、八跳 Prometheus 指标与共享 trace
 文件契约；可选传入真实 ``certwarden``（warden-server）与 ``cake-control`` 二进制
 运行独立边界探针，用隔离临时配置验证健康、就绪、认证与 Prometheus 指标的表面契约
-并记录与 I2 统一契约的差异。真实检查器与探针均不替代八个链路跳，也不代表八个网络
-服务真实。
+并记录与 I2 统一契约的差异；可选传入真实 ``fwdstack`` 二进制运行数据面边界探针，
+校验版本、平台信息、配置校验/回显与有界生命周期/tracekit NDJSON，并记录其缺少 HTTP
+标准接口的契约差异。真实检查器与探针均不替代八个链路跳，也不代表八个网络服务真实。
 
 演练链路：
 
@@ -26,7 +27,9 @@ gopaste）尚未形成可运行的真实全链，因此统一用明确标注的�
 8. 清除故障后重放整条链路成功，且 platoon 仅收到一次重派任务；
 9. 八跳恢复全健康，重派事件与 trace 仍可回溯；
 10. 传入 ``--certwarden`` / ``--cake-control`` 时追加对应真实服务边界探针检查，
-    校验健康、就绪、认证、指标表面契约并记录接口差异，八跳仍保持合同替身。
+    校验健康、就绪、认证、指标表面契约并记录接口差异，八跳仍保持合同替身；
+    传入 ``--fwdstack`` 时追加真实 fwdstack 数据面边界探针，校验 CLI 版本/平台/配置/
+    有界生命周期与 tracekit 事件并记录缺少 HTTP 标准接口的差异。
 
 用法::
 
@@ -65,7 +68,7 @@ from urllib.parse import urlsplit
 from urllib.request import Request, urlopen
 
 ROOT = Path(__file__).resolve().parents[1]
-DEFAULT_REPORT = ROOT / "docs" / "acceptance" / "p89-i5-service-probes-report.md"
+DEFAULT_REPORT = ROOT / "docs" / "acceptance" / "p90-i5-fwdstack-probe-report.md"
 CHAIN_ID = "i5-netlink"
 TERMINAL_STATES = {"succeeded", "failed", "cancelled"}
 
@@ -880,6 +883,126 @@ def _run_cake_control_probe(binary: str, *, tmp: Path) -> Check:
         _terminate(proc)
 
 
+def _run_cli(
+    command: list[str], *, cwd: Path, env: dict[str, str], timeout: float = 15.0
+) -> tuple[int, str, str]:
+    try:
+        result = subprocess.run(
+            command,
+            cwd=cwd,
+            env=env,
+            text=True,
+            capture_output=True,
+            timeout=timeout,
+            check=False,
+        )
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        return 127, "", f"{type(exc).__name__}: {exc}"
+    return result.returncode, result.stdout, result.stderr
+
+
+def _run_fwdstack_probe(binary: str, *, tmp: Path) -> Check:
+    section = "真实服务探针"
+    title = "真实 fwdstack 数据面边界探针校验版本、平台、配置、有界生命周期与 tracekit 并记录 HTTP 契约差异"
+    probe_dir = tmp / "fwdstack-probe"
+    trace_dir = probe_dir / "trace"
+    trace_dir.mkdir(parents=True, exist_ok=True)
+    config_path = probe_dir / "fwdstack.yaml"
+    log_path = probe_dir / "fwdstack.log"
+    config_path.write_text(
+        "\n".join(
+            [
+                "log_level: info",
+                "trace: true",
+                f"trace_path: {json.dumps(str(trace_dir / 'trace.ndjson'))}",
+                "ifaces: []",
+                "routes: []",
+            ]
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    env = os.environ.copy()
+    env["FWDSTACK_CONFIG_DIR"] = str(probe_dir / "config")
+    env["FWDSTACK_STATE_DIR"] = str(probe_dir / "state")
+    version_rc, version_out, version_err = _run_cli([binary, "-version"], cwd=probe_dir, env=env)
+    version_line = (version_out.strip().splitlines() or [""])[0]
+    version_parts = version_line.split()
+    version_ok = version_rc == 0 and len(version_parts) >= 2 and version_parts[0] == "fwdstack"
+    platform_rc, platform_out, _ = _run_cli([binary, "-platform-info"], cwd=probe_dir, env=env)
+    platform: dict[str, str] = {}
+    for line in platform_out.splitlines():
+        if "=" in line:
+            key, value = line.split("=", 1)
+            platform[key.strip()] = value.strip()
+    platform_required = ("goos", "goarch", "tun_backend", "config_dir", "state_dir", "shutdown_signals")
+    platform_ok = platform_rc == 0 and all(platform.get(key) for key in platform_required)
+    check_rc, check_out, check_err = _run_cli(
+        [binary, "-config", str(config_path), "-check-config"], cwd=probe_dir, env=env
+    )
+    check_ok = check_rc == 0 and "configuration OK" in check_out
+    print_rc, print_out, _ = _run_cli(
+        [binary, "-config", str(config_path), "-print-config"], cwd=probe_dir, env=env
+    )
+    print_ok = print_rc == 0 and "trace: true" in print_out and "trace_path:" in print_out
+    run_rc, run_out, run_err = _run_cli(
+        [binary, "-config", str(config_path), "-run-for", "150ms"], cwd=probe_dir, env=env
+    )
+    run_ok = (
+        run_rc == 0
+        and "fwdstack: data plane started" in run_out
+        and "forwarding=udp" in run_out
+        and "fwdstack: data plane stopped (run_for_elapsed)" in run_out
+    )
+    listen_rc, _, listen_err = _run_cli([binary, "-listen", "127.0.0.1:0"], cwd=probe_dir, env=env)
+    no_http_flag = listen_rc != 0
+    trace_events: list[dict[str, Any]] = []
+    for segment in sorted(trace_dir.glob("*.ndjson")):
+        try:
+            trace_events.extend(_parse_trace_lines(segment.read_text(encoding="utf-8")))
+        except OSError:
+            continue
+    starts = [event for event in trace_events if event.get("event") == "dataplane.start"]
+    stops = [event for event in trace_events if event.get("event") == "dataplane.stop"]
+    trace_id = str(starts[0].get("trace") or "") if starts else ""
+    trace_ok = (
+        bool(starts)
+        and bool(stops)
+        and bool(trace_id)
+        and trace_id.startswith("0x")
+        and str(stops[-1].get("trace") or "") == trace_id
+        and isinstance(starts[0].get("kv"), dict)
+        and starts[0]["kv"].get("forwarding") == "udp"
+        and (stops[-1].get("kv") or {}).get("reason") == "run_for_elapsed"
+    )
+    gaps = ["no-http-surface"]
+    if no_http_flag:
+        gaps.append("no-prometheus-metrics")
+    if trace_ok:
+        gaps.append("no-trace-tail")
+    log_text = (
+        f"version_rc={version_rc}; platform_rc={platform_rc}; check_rc={check_rc}; "
+        f"print_rc={print_rc}; run_rc={run_rc}; version_err={version_err.strip() or '-'}; "
+        f"check_err={check_err.strip() or '-'}; run_err={run_err.strip() or '-'}; "
+        f"listen_err={listen_err.strip() or '-'}"
+    )
+    log_path.write_text(log_text + "\n", encoding="utf-8")
+    ok = version_ok and platform_ok and check_ok and print_ok and run_ok and no_http_flag and trace_ok
+    detail = (
+        f"version={version_line if version_ok else '-'}; "
+        f"platform={platform.get('goos', '-')}/{platform.get('goarch', '-')}"
+        f"(tun={platform.get('tun_backend', '-') or '-'}); "
+        f"check_config={'ok' if check_ok else 'fail'}; "
+        f"print_config={'ok' if print_ok else 'fail'}; "
+        f"run_for={'0' if run_rc == 0 else str(run_rc)}; "
+        f"trace_events={len(trace_events)}; trace={trace_id or '-'}; "
+        f"http_surface=none; contract_gap={'/'.join(gaps) or '-'}"
+    )
+    if not ok:
+        detail += f"; log={_probe_log_tail(log_path)}"
+    return Check(section, title, ok, detail)
+
+
 def _git(*args: str) -> str:
     try:
         result = subprocess.run(
@@ -901,6 +1024,7 @@ def _collect(
     tun_cake_binary: str | None,
     certwarden_binary: str | None,
     cake_control_binary: str | None,
+    fwdstack_binary: str | None,
 ) -> tuple[list[Check], dict[str, dict[str, str]], dict[str, Any]]:
     checks: list[Check] = []
     trace_id = f"0x{time.time_ns():016x}"
@@ -947,6 +1071,14 @@ def _collect(
             "mode": "real_binary",
             "detail": f"{cake_control_binary} -config <isolated-temp>/config.yaml",
         }
+    if fwdstack_binary:
+        components["fwdstack-probe"] = {
+            "mode": "real_binary",
+            "detail": (
+                f"{fwdstack_binary} "
+                "-version/-platform-info/-check-config/-run-for <isolated-temp>/fwdstack.yaml"
+            ),
+        }
 
     extra: dict[str, Any] = {
         "chain_id": CHAIN_ID,
@@ -955,6 +1087,7 @@ def _collect(
         "tun_cake_check": "real_binary" if tun_cake_binary else "not_run",
         "certwarden_probe": "real_binary" if certwarden_binary else "not_run",
         "cake_control_probe": "real_binary" if cake_control_binary else "not_run",
+        "fwdstack_probe": "real_binary" if fwdstack_binary else "not_run",
     }
 
     platoon = PlatoonServer(
@@ -1255,6 +1388,8 @@ def _collect(
             checks.append(_run_certwarden_probe(certwarden_binary, tmp=tmp))
         if cake_control_binary:
             checks.append(_run_cake_control_probe(cake_control_binary, tmp=tmp))
+        if fwdstack_binary:
+            checks.append(_run_fwdstack_probe(fwdstack_binary, tmp=tmp))
         extra.update(
             {
                 "task_id": task_id,
@@ -1312,6 +1447,7 @@ def _render(
     has_checker = "tun-cake-netlink-check" in components
     has_certwarden_probe = "certwarden-probe" in components
     has_cake_probe = "cake-control-probe" in components
+    has_fwdstack_probe = "fwdstack-probe" in components
     real_components = "`platoon serve`（真实子进程 HTTP + tracekit）"
     if has_checker:
         real_components += (
@@ -1332,8 +1468,15 @@ def _render(
             "未激活策略时 `/v1/readyz` 返回 503 与 Prometheus `/metrics` 表面契约，"
             "并记录 `/v1` 前缀与顶层缺失差异，cake-control 跳本身仍为合同替身）"
         )
+    if has_fwdstack_probe:
+        real_components += (
+            "，以及真实 `fwdstack` 数据面边界探针"
+            "（以隔离临时配置校验 `-version`、`-platform-info`、`-check-config`、"
+            "`-print-config` 与 `-run-for` 有界生命周期及 tracekit NDJSON，"
+            "并记录缺少 HTTP 标准接口的契约差异，fwdstack 跳本身仍为合同替身）"
+        )
     lines = [
-        "# P89 · I5 网络全家桶链路排练报告",
+        "# P90 · I5 网络全家桶链路排练报告",
         "",
         f"> 生成时间：{now}",
         f"> 分支 / 提交：`{branch}` / `{commit}`",
@@ -1363,7 +1506,8 @@ def _render(
             f"- 重派任务：`{extra.get('task_id', '-') or '-'}`",
             f"- tun-cake netlink 检查：`{extra.get('tun_cake_check', 'not_run')}`",
             f"- 真实服务探针：certwarden_probe={extra.get('certwarden_probe', 'not_run')}；"
-            f"cake_control_probe={extra.get('cake_control_probe', 'not_run')}",
+            f"cake_control_probe={extra.get('cake_control_probe', 'not_run')}；"
+            f"fwdstack_probe={extra.get('fwdstack_probe', 'not_run')}",
             "",
             "## 检查明细",
             "",
@@ -1385,7 +1529,7 @@ def _render(
             f"- 本次真实组件：{real_components}；quicktunnel、cake-control、tun-cake、"
             "fwdstack、certwarden、certmesh、logboat、gopaste 八个 I5 链路跳仍全部为明确"
             "标注的进程内合同替身，不是八跳链路使用的真实服务进程；即使运行 certwarden / "
-            "cake-control 边界探针，也不会把真实探针进程接入八跳链路。",
+            "cake-control / fwdstack 边界探针，也不会把真实探针进程接入八跳链路。",
             "- 合同替身实现了 I2 的 `/healthz`、Prometheus 文本 `/metrics`、`/version`、"
             "`/api/trace/tail` 与链路动作，并写入 `netlink.hop.start` / `netlink.hop.end` / "
             "`audit.chain` / `audit.fault` / `netlink.redispatch` 事件；这些结果只证明 platoon "
@@ -1406,9 +1550,17 @@ def _render(
             "`state=pending applied=0`），顶层 `/healthz`、`/version`、`/api/trace/tail` 为 "
             "404，与 I2 统一契约存在差异。探针不创建/激活策略、不运行数据面，也不证明真实"
             "整形或转发能力。",
-            "- quicktunnel、certmesh、logboat、gopaste 当前仍是设计阶段，fwdstack 转发 daemon "
-            "与 cake-control 上游接线仍未完成；本轮不宣称 I5 网络全家桶已在真实集群或真实"
-            "八项目上完成，也不宣称 15 个项目全量真实联调完成。",
+            "- 真实 `fwdstack` 探针（`fwdstack -version/-platform-info/-config/-run-for`）只"
+            "验证隔离临时配置、无接口/无路由模式下单进程 CLI 表面与有界数据面生命周期："
+            "配置校验与回显成功，`-run-for` 启动并输出 `forwarding=udp` 后按 "
+            "`run_for_elapsed` 正常停止，tracekit NDJSON 含同一 trace id 的 "
+            "`dataplane.start` / `dataplane.stop`；但 fwdstack 当前没有 HTTP `/healthz`、"
+            "`/metrics`、`/version`、`/api/trace/tail` 端点或监听参数（`-listen` 被拒绝），"
+            "与 I2 统一 HTTP 接口契约存在差异。探针不打开真实 TUN、不验证转发数据面、"
+            "NAT 或端口映射能力。",
+            "- quicktunnel、certmesh、logboat、gopaste 当前仍是设计阶段，fwdstack 的 "
+            "conntrack/NAT/端口映射与 cake-control 上游接线仍未完成；本轮不宣称 I5 网络"
+            "全家桶已在真实集群或真实八项目上完成，也不宣称 15 个项目全量真实联调完成。",
             "- 故障由排练脚本在指定跳的合同替身上注入（链路动作返回 503），修复动作同样由脚本"
             "清除故障；platoon 重派任务以组织脚本交付 `i5-netlink-repair` 记录修复收口。",
             f"- 汇总：组件模式 {modes}；耗时 {time.monotonic() - started:.1f}s。",
@@ -1419,7 +1571,7 @@ def _render(
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="P89 I5 网络全家桶链路排练")
+    parser = argparse.ArgumentParser(description="P90 I5 网络全家桶链路排练")
     parser.add_argument("--report", type=Path, default=DEFAULT_REPORT, help="Markdown 报告路径")
     parser.add_argument(
         "--fault-hop",
@@ -1447,6 +1599,11 @@ def main(argv: list[str] | None = None) -> int:
         help="真实 cake-control 可执行文件，用于独立边界探针（不替代合同替身跳）",
     )
     parser.add_argument(
+        "--fwdstack",
+        metavar="PATH",
+        help="真实 fwdstack 可执行文件，用于独立数据面边界探针（不替代合同替身跳）",
+    )
+    parser.add_argument(
         "--require-real",
         action="store_true",
         help="要求真实 tun-cake 可执行文件执行 netlink check",
@@ -1465,6 +1622,7 @@ def main(argv: list[str] | None = None) -> int:
         tun_cake_binary = _resolve_tun_cake(args.tun_cake, contract_doubles=args.contract_doubles)
         certwarden_binary = _resolve_service_binary(args.certwarden, name="certwarden")
         cake_control_binary = _resolve_service_binary(args.cake_control, name="cake-control")
+        fwdstack_binary = _resolve_service_binary(args.fwdstack, name="fwdstack")
     except ValueError as exc:
         print(f"错误：{exc}", file=sys.stderr)
         return 1
@@ -1476,13 +1634,14 @@ def main(argv: list[str] | None = None) -> int:
         return 1
 
     started = time.monotonic()
-    with tempfile.TemporaryDirectory(prefix="platoon-p89-i5-") as tmp_name:
+    with tempfile.TemporaryDirectory(prefix="platoon-p90-i5-") as tmp_name:
         checks, components, extra = _collect(
             Path(tmp_name),
             fault_hop=args.fault_hop,
             tun_cake_binary=tun_cake_binary,
             certwarden_binary=certwarden_binary,
             cake_control_binary=cake_control_binary,
+            fwdstack_binary=fwdstack_binary,
         )
         report_text = _render(
             checks,
@@ -1512,6 +1671,7 @@ def main(argv: list[str] | None = None) -> int:
         "tun_cake_check": extra.get("tun_cake_check", "not_run"),
         "certwarden_probe": extra.get("certwarden_probe", "not_run"),
         "cake_control_probe": extra.get("cake_control_probe", "not_run"),
+        "fwdstack_probe": extra.get("fwdstack_probe", "not_run"),
     }
     if args.json:
         print(json.dumps(summary, ensure_ascii=False))

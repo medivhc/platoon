@@ -103,11 +103,18 @@ python scripts/i5_netlink_rehearsal.py --contract-doubles \
 # P89：同一排练追加真实 certwarden / cake-control 独立边界探针（八跳仍为合同替身）
 python scripts/i5_netlink_rehearsal.py --contract-doubles \
   --certwarden /path/to/warden-server --cake-control /path/to/cake-control
+
+# P90：追加真实 fwdstack 数据面边界探针（校验 CLI/生命周期/tracekit，记录 HTTP 契约差异）
+python scripts/i5_netlink_rehearsal.py --contract-doubles \
+  --fwdstack /path/to/fwdstack
 ```
 
 P89 的 certwarden / cake-control 探针使用隔离临时配置，只核对健康、就绪、认证、版本与
 Prometheus 指标表面契约并记录接口差异；真实探针进程不替代八跳合同替身，报告与 JSON 摘要
-会分别标记 `certwarden-probe` / `cake-control-probe` 为 `real_binary`。
+会分别标记 `certwarden-probe` / `cake-control-probe` 为 `real_binary`。P90 的 fwdstack 探针
+以隔离临时配置与无接口/无路由模式校验 `-version`、`-platform-info`、`-check-config`、
+`-print-config`、`-run-for` 与 tracekit NDJSON，并记录其缺少 HTTP `/healthz`、`/metrics`、
+`/version`、`/api/trace/tail` 的 I2 契约差异，标记 `fwdstack-probe` 为 `real_binary`。
 
 注册表只负责发现地址与路径，不包含令牌；需要鉴权的服务在演示/部署侧通过环境变量或
 反向代理注入凭据。I2 验收记录见

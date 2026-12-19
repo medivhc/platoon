@@ -1,11 +1,13 @@
-"""P89 I5 网络全家桶链路排练脚本的验收边界。
+"""P90 I5 网络全家桶链路排练脚本的验收边界。
 
 用例只通过子进程运行 ``scripts/i5_netlink_rehearsal.py``，不 import
 ``platoon`` 内部模块。八个 I5 网络服务跳均为明确标注的合同替身，真实
 ``platoon serve`` 提供重派入口与 tracekit，可选真实 ``tun-cake netlink check``
 校验注册表、Prometheus 指标与共享 trace；可选真实 ``certwarden`` /
 ``cake-control`` 二进制运行独立边界探针，记录健康、就绪、认证、指标表面契约
-与差异，但探针不替代八跳合同替身。报告必须保留未宣称边界。
+与差异；可选真实 ``fwdstack`` 二进制校验版本、平台、配置、有界生命周期与
+tracekit 事件并记录缺少 HTTP 接口的契约差异；探针均不替代八跳合同替身。
+报告必须保留未宣称边界。
 """
 
 from __future__ import annotations
@@ -62,6 +64,7 @@ def test_i5_netlink_rehearsal_contract_doubles_cover_full_chain(tmp_path: Path) 
     assert summary["tun_cake_check"] == "not_run"
     assert summary["certwarden_probe"] == "not_run"
     assert summary["cake_control_probe"] == "not_run"
+    assert summary["fwdstack_probe"] == "not_run"
     assert summary["components"]["platoon"] == {
         "mode": "python_subprocess",
         "detail": "python -m platoon serve (real HTTP + trace)",
@@ -73,13 +76,14 @@ def test_i5_netlink_rehearsal_contract_doubles_cover_full_chain(tmp_path: Path) 
 
     text = report.read_text(encoding="utf-8")
     for needle in (
-        "# P89 · I5 网络全家桶链路排练报告",
+        "# P90 · I5 网络全家桶链路排练报告",
         "结论：**通过**（9/9）",
         "--contract-doubles",
         "Prometheus",
         "tun_cake_check=not_run",
         "certwarden_probe=not_run",
         "cake_control_probe=not_run",
+        "fwdstack_probe=not_run",
         "链路执行",
         "trace 串联",
         "故障注入",
@@ -385,6 +389,7 @@ def test_i5_netlink_rehearsal_rejects_missing_service_probe_binaries(tmp_path: P
     for flag, label in (
         ("--certwarden", "certwarden 可执行文件不存在"),
         ("--cake-control", "cake-control 可执行文件不存在"),
+        ("--fwdstack", "fwdstack 可执行文件不存在"),
     ):
         name = flag.lstrip("-")
         report = tmp_path / f"missing-{name}.md"
@@ -460,7 +465,7 @@ def test_i5_netlink_rehearsal_runs_real_service_boundary_probes(tmp_path: Path) 
 
     text = report.read_text(encoding="utf-8")
     for needle in (
-        "# P89 · I5 网络全家桶链路排练报告",
+        "# P90 · I5 网络全家桶链路排练报告",
         "结论：**通过**（11/11）",
         "certwarden_probe=real_binary",
         "cake_control_probe=real_binary",
@@ -507,3 +512,169 @@ def test_i5_netlink_rehearsal_surfaces_service_probe_failure(tmp_path: Path) -> 
     assert "结论：**失败**（9/10）" in text
     assert "真实 cake-control 边界探针" in text
     assert "noauth_healthz=200" in text
+
+
+def _write_fake_fwdstack(path: Path, *, emit_trace: bool = True) -> Path:
+    script = """#!{python}
+import json
+import sys
+from pathlib import Path
+
+args = sys.argv[1:]
+if args == ["-version"]:
+    print("fwdstack 0.7.0-test (commit test, built test)")
+    sys.exit(0)
+if args == ["-platform-info"]:
+    print("goos=linux")
+    print("goarch=amd64")
+    print("cgo=false")
+    print("tun_backend=Linux TUN (/dev/net/tun)")
+    print("vnet_hdr=false")
+    print("privileges=creating/configuring TUN requires root or CAP_NET_ADMIN")
+    print("config_dir=/tmp/fwdstack-config")
+    print("state_dir=/tmp/fwdstack-state")
+    print("shutdown_signals=interrupt,terminated")
+    sys.exit(0)
+if "-config" not in args:
+    if "-listen" in args:
+        print("flag provided but not defined: -listen", file=sys.stderr)
+        sys.exit(2)
+    print("usage: fwdstack -config <file>", file=sys.stderr)
+    sys.exit(2)
+config_path = Path(args[args.index("-config") + 1])
+config = config_path.read_text(encoding="utf-8")
+if "-check-config" in args:
+    print(f"fwdstack: configuration OK ({config_path})")
+    sys.exit(0)
+if "-print-config" in args:
+    print("log_level: info")
+    print("trace: true")
+    for line in config.splitlines():
+        if line.startswith("trace_path:"):
+            print(line)
+    sys.exit(0)
+if "-run-for" in args:
+    trace_line = [line for line in config.splitlines() if line.startswith("trace_path:")][0]
+    trace_path = Path(json.loads(trace_line.split(":", 1)[1].strip()))
+    if {emit_trace}:
+        trace_path.parent.mkdir(parents=True, exist_ok=True)
+        trace_id = "0x1234567890abcdef"
+        events = [
+            {"v": 1, "ts": "2026-12-19T00:00:00Z", "level": "info", "trace": trace_id,
+              "span": "0x1", "parent": "0", "event": "dataplane.start",
+              "kv": {"pid": 1, "ifaces": 0, "routes": 0, "forwarding": "udp"}},
+            {"v": 1, "ts": "2026-12-19T00:00:00Z", "level": "info", "trace": trace_id,
+              "span": "0x1", "parent": "0", "event": "dataplane.stop",
+              "kv": {"reason": "run_for_elapsed", "uptime_ms": 1, "ifaces": 0, "routes": 0}},
+        ]
+        trace_path.write_text(
+            "\\n".join(json.dumps(item) for item in events) + "\\n",
+            encoding="utf-8",
+        )
+    print("fwdstack: data plane started (pid=1, ifaces=0, routes=0, trace=./trace.ndjson, forwarding=udp)")
+    print("fwdstack: data plane stopped (run_for_elapsed)")
+    sys.exit(0)
+print("flag provided but not defined: -listen", file=sys.stderr)
+sys.exit(2)
+"""
+    script = script.replace("{python}", sys.executable).replace(
+        "{emit_trace}", "True" if emit_trace else "False"
+    )
+    path.write_text(script, encoding="utf-8")
+    path.chmod(0o755)
+    return path
+
+
+def test_i5_netlink_rehearsal_runs_fwdstack_boundary_probe(tmp_path: Path) -> None:
+    report = tmp_path / "p90-i5-fwdstack-probe.md"
+    fwdstack = _write_fake_fwdstack(tmp_path / "fwdstack")
+    result = subprocess.run(
+        [
+            sys.executable,
+            str(SCRIPT),
+            "--contract-doubles",
+            "--fwdstack",
+            str(fwdstack),
+            "--report",
+            str(report),
+            "--json",
+        ],
+        cwd=REPO,
+        text=True,
+        capture_output=True,
+        timeout=120,
+        check=False,
+    )
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    summary = json.loads(result.stdout)
+    assert summary["ok"] is True
+    assert summary["total"] == 10
+    assert summary["passed"] == 10
+    assert summary["failed"] == 0
+    assert summary["fwdstack_probe"] == "real_binary"
+    assert summary["certwarden_probe"] == "not_run"
+    assert summary["cake_control_probe"] == "not_run"
+    assert summary["components"]["fwdstack-probe"] == {
+        "mode": "real_binary",
+        "detail": (
+            f"{fwdstack.resolve()} -version/-platform-info/-check-config/-run-for "
+            "<isolated-temp>/fwdstack.yaml"
+        ),
+    }
+    for hop in HOPS:
+        assert summary["components"][hop]["mode"] == "contract_double"
+    assert summary["components"]["fwdstack"]["mode"] == "contract_double"
+
+    text = report.read_text(encoding="utf-8")
+    for needle in (
+        "# P90 · I5 网络全家桶链路排练报告",
+        "结论：**通过**（10/10）",
+        "fwdstack_probe=real_binary",
+        "真实 fwdstack 数据面边界探针",
+        "version=fwdstack 0.7.0-test (commit test, built test)",
+        "check_config=ok",
+        "print_config=ok",
+        "run_for=0",
+        "trace_events=2",
+        "http_surface=none",
+        "contract_gap=no-http-surface/no-prometheus-metrics/no-trace-tail",
+        "`contract_double`",
+        "不宣称 15 个项目全量真实联调完成",
+    ):
+        assert needle in text
+
+
+def test_i5_netlink_rehearsal_surfaces_fwdstack_probe_failure(tmp_path: Path) -> None:
+    report = tmp_path / "p90-i5-fwdstack-failure.md"
+    fwdstack = _write_fake_fwdstack(tmp_path / "fwdstack-no-trace", emit_trace=False)
+    result = subprocess.run(
+        [
+            sys.executable,
+            str(SCRIPT),
+            "--contract-doubles",
+            "--fwdstack",
+            str(fwdstack),
+            "--report",
+            str(report),
+            "--json",
+        ],
+        cwd=REPO,
+        text=True,
+        capture_output=True,
+        timeout=120,
+        check=False,
+    )
+
+    assert result.returncode == 1, result.stdout + result.stderr
+    summary = json.loads(result.stdout)
+    assert summary["ok"] is False
+    assert summary["total"] == 10
+    assert summary["passed"] == 9
+    assert summary["failed"] == 1
+    assert summary["fwdstack_probe"] == "real_binary"
+    text = report.read_text(encoding="utf-8")
+    assert "结论：**失败**（9/10）" in text
+    assert "真实 fwdstack 数据面边界探针" in text
+    assert "trace_events=0" in text
+    assert "trace=-" in text

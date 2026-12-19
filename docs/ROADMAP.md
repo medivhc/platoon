@@ -16,8 +16,9 @@ P84 补齐 I3/I4 重派入口 `POST /api/redispatch`，
 P85 补齐缺 `python3-venv` 时的安装 fail-fast 与发行版安装指引，
 P86 补齐 G-INT 故障注入闭环排练脚本与真实 platoon / floweye / watchtower-go / nexus-ui 证据，
 P87 扩展长稳/回放与重派循环并完成全量耗时 Top-20 与最慢模块归因，P88 完成第三轮长稳回归、全量基线核对与最慢用例建议，
-P89 为 I5 网络全家桶排练补齐 certwarden / cake-control 真实服务边界探针与契约差异证据，P90 完成第五轮长稳回归、全量基线核对与成员验收过期等待路径优化；
-全量测试 `834 passed, 6 skipped`，MVP 功能点覆盖 `51/51`。
+P89 为 I5 网络全家桶排练补齐 certwarden / cake-control 真实服务边界探针与契约差异证据，
+P90 补齐真实 fwdstack 数据面边界探针与 I2 HTTP 契约差异证据；
+全量测试 `836 passed, 6 skipped`，MVP 功能点覆盖 `51/51`。
 
 ## P46 · GA 打磨（`p46-ga-polish`）
 
@@ -1001,30 +1002,39 @@ nexus-ui（I3）驾驶舱与 watchtower-go（I4）巡检器的重派调用链真
 - 全量测试 `834 passed, 6 skipped`（840 条收集）；验收记录：
   [`docs/acceptance/p89-i5-service-probes.md`](acceptance/p89-i5-service-probes.md)。
 
-## P90 · 第五轮长稳回归与慢用例持续优化（`p90-par-soak`）
+## P90 · I5 真实 fwdstack 数据面边界探针（`p90-next`）
 
-**主题**：在 P89-next 合入后的 `834 passed, 6 skipped` 基线上核对全量 pytest 基线，
-把长稳/回放与重派循环扩到第五轮并记录单用例耗时与内存峰值，继续优化发布演练超时
-观察等待路径；保留真实安装旅程语义，不改产品行为。
+**主题**：P89 合入后八个 I5 链路跳仍全部为 `contract_double`；`fwdstack` 已能以
+`-version` / `-platform-info` / `-check-config` / `-run-for` 提供真实 CLI 与有界数据面
+生命周期，但缺少对真实版本、平台、配置回显、生命周期与 tracekit NDJSON，以及缺少 HTTP
+标准接口的自动取证。P90 在同一排练脚本中追加可选真实 fwdstack 边界探针，同时保持八跳
+仍为明确标注的合同替身。
 
 ### 目标清单
 
-- [x] 基于 `origin/main@1972f6c` 新建 `p90-par-soak`，不修改或推送 `main`。
-- [x] 核对全量基线（840 条收集，`834 passed, 6 skipped`），确认文档当前计数一致。
-- [x] 将长稳/回放闭环由 72 轮扩展到 80 轮（160 个任务），保留断线截断恢复回放。
-- [x] 将 `POST /api/redispatch` 与 G-INT 排练链路长稳循环由 56 轮扩展到 64 轮。
-- [x] 优化发布演练进程组超时用例的固定等待路径，保留完整进程组清理断言。
-- [x] 用 `/usr/bin/time -v` 记录第五轮单用例墙钟耗时与最大常驻内存峰值。
-- [x] 新增验收记录并同步 README 验收索引、ROADMAP/PLATFORMS/跨平台当前计数。
+- [x] 基于 `origin/main@1972f6c` 新建 `p90-next`，不修改或推送 `main`，不修改 sibling 仓库。
+- [x] 先补验收用例：缺失 `--fwdstack` 稳定拒绝、真实/替身探针 10/10 与契约差异报告、
+      tracekit 事件缺失时 9/10 失败面，并保留 P87/P88/P89 9/9 与 11/11 边界。
+- [x] 为 `scripts/i5_netlink_rehearsal.py` 新增 `--fwdstack PATH`：以隔离临时配置、
+      独立 trace 目录与配置/状态目录运行 `-version`、`-platform-info`、`-check-config`、
+      `-print-config`、`-run-for 150ms`，校验 tracekit `dataplane.start` /
+      `dataplane.stop` 共享 trace id，并记录 `-listen` 被拒绝与 HTTP 契约差异。
+- [x] 报告与 JSON 摘要标记 `fwdstack-probe` 为 `real_binary`，八跳继续全部标注
+      `contract_double`，不宣称真实八项目或 15 项目完成。
+- [x] 生成真实二进制证据报告 `12/12`，同步 README、USER-GUIDE、INTEGRATION、
+      集成注册表、CHANGELOG、路线图、跨平台计数与验收索引。
+- [x] 全量测试、ruff、format、mypy、trace、docs、健康度与 CLI 示例检查全绿。
 
 ### 非目标
 
-- 不改变任务状态机、调度、HTTP 路由语义、错误码、录制格式、依赖或版本号。
-- 不跳过真实安装旅程的安装步骤；不把绝对耗时作为 CI 硬门槛；不创建 tag。
+- 不把 fwdstack 探针进程接入八跳链路，不打开真实 TUN、不验证转发数据面、NAT 或端口映射。
+- 不修改 platoon 产品代码、任务状态机、HTTP 契约、录制格式与版本号；不创建 tag。
 
 ### 执行结果（2026-12-19）
 
-- 全量基线 `834 passed, 6 skipped`（840 条收集），文档当前计数与验收索引同步。
-- 长稳 80 轮单用例 0.29s / 46,148 KiB；重派 64 轮单用例 0.41s / 48,360 KiB；
-  G-INT 64 轮 0.27s / 38,588 KiB；两 HTTP 用例同进程 0.33s / 38,604 KiB。
-- 验收记录：[`docs/acceptance/p90-par-soak.md`](acceptance/p90-par-soak.md)。
+- 真实证据：`fwdstack@b381b88` 构建的二进制与 P89 的 certwarden / cake-control /
+  tun-cake 二进制在 `--contract-doubles --require-real` 下 `12/12` 通过，八个 I5 链路跳
+  仍全部为 `contract_double`；报告见
+  [`docs/acceptance/p90-i5-fwdstack-probe-report.md`](acceptance/p90-i5-fwdstack-probe-report.md)。
+- 全量测试 `836 passed, 6 skipped`（842 条收集）；验收记录：
+  [`docs/acceptance/p90-i5-fwdstack-probe.md`](acceptance/p90-i5-fwdstack-probe.md)。

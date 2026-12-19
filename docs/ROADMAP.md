@@ -11,8 +11,8 @@ P64-par-docs 完成新用户上手路径与文档一致性复走，P65-par-ux �
 用户文档检查，P65-par-board 刷新 Windows/Android 平台验收看板并补平台 smoke 契约边界，
 P69 复跑 API 套件关键路径基准并用同负载 A/B 筛查回归，
 P71 新增并发/异常注入边界测试并完成一轮小规模压测，
-P83 补齐 macOS CI 矩阵与跨平台 PowerShell 语法守护；
-全量测试 `811 passed, 5 skipped`，MVP 功能点覆盖 `51/51`。
+P83 补齐 macOS CI 矩阵与跨平台 PowerShell 语法守护，P84 扩展长稳闭环断线恢复回归并清理测试支撑重复定义；
+全量测试 `816 passed, 5 skipped`，MVP 功能点覆盖 `51/51`。
 
 ## P46 · GA 打磨（`p46-ga-polish`）
 
@@ -787,4 +787,35 @@ liveness、统一版本、带 HTTP 请求观测的指标与 tracekit NDJSON 尾�
   解析器直接读取；platoon 的 `trace` 指向新增的 `/api/trace/tail`。
 - 全量测试 `811 passed, 4 skipped`；验收记录：
   [`docs/acceptance/p82-i2-standard-interfaces.md`](acceptance/p82-i2-standard-interfaces.md)。
+
+## P84 · 长稳回归与测试支撑去重（`p84-par-stability`）
+
+**主题**：在 P82 / P82-i2 / P83 三支合并后的最新 `origin/main` 上复查测试支撑是否有重复
+定义或失效导入，并把长稳回放回归扩展到 24 轮任务闭环叠加断线截断恢复；只改测试与文档，
+不改变产品行为。
+
+### 目标清单
+
+- [x] 基于 `origin/main@b8d38b6` 新建 `p84-par-stability`，不直接修改或推送 `main`。
+- [x] 将 `tests/e2e/test_rec_stability.py` 的长稳用例扩展到 24 轮完整闭环，并在导出录制后
+      模拟生产端断连留下半份文件，校验 `invalid_recording` 与重连原子替换后确定性回放。
+- [x] 核查合并后 `tests/support`：清理 `tests/support/cli.py` 重复的 `process_env` /
+      `cli_env` / `run_cli` / `free_port` 定义、修复 `project_version` 未定义 `root` 与参数
+      不一致；清理 `tests/cli/test_http_api.py` 未使用导入与未使用局部变量。
+- [x] 核对 `tests/` 全部 conftest fixture 名称无重复，ruff 无失效导入、重复定义或未定义名字。
+- [x] 同步 README、USER-GUIDE、PLATFORMS、ROADMAP、CHANGELOG 当前基线为
+      `816 passed, 5 skipped`，并记录 [`docs/acceptance/p84-par-stability.md`](acceptance/p84-par-stability.md)。
+
+### 非目标
+
+- 不修改任务状态机、调度、HTTP 路由、错误码、录制格式或版本号。
+- 不改写历史验收记录与历史测试计数。
+- 不创建 tag、不直接修改或推送 `main`。
+
+### 执行结果（2026-12-19）
+
+- 全量测试 `816 passed, 5 skipped`（821 collected）；`ruff check .`、`ruff format --check .`、
+  `mypy`、`python tools/check_trace.py`、`python tools/check_docs.py --verify-count`、
+  `python tools/check_health.py` 全部通过。
+- 验收记录：[`docs/acceptance/p84-par-stability.md`](acceptance/p84-par-stability.md)。
 

@@ -8,7 +8,7 @@
 > token 邀请与浏览器接受页、成员分页筛选、移除/角色变更与可查询审计日志；
 > HTTP 渠道提供 `/metrics`（JSON/Prometheus）与 `/dashboard` 发布后监控视图。
 
-> 仓库按 spec-driven TDD 推进，当前 `811 passed, 5 skipped`，MVP 功能点覆盖 `51/51`。
+> 仓库按 spec-driven TDD 推进，当前 `816 passed, 5 skipped`，MVP 功能点覆盖 `51/51`。
 
 **第一次使用按这个顺序走：**
 
@@ -497,6 +497,7 @@ python scripts/rolling_upgrade.py status --root /srv/platoon --json  # 升级/�
 - [P69 API 套件性能基准复跑](docs/acceptance/p69-perf-bench.md)：3×5 关键 API 路径与同负载 A/B，相对第 12 节未发现可复现回归
 - [P70 API 套件性能基准复跑](docs/acceptance/p70-perf.md)：P69 重构后的 3×5 复跑与双基线同负载 A/B，相对第 13 / 12 节均未超过 10% 回归线
 - [P82 长稳回归与测试支撑修复](docs/acceptance/p82-par-stability.md)：恢复 P70 合并残留的测试支撑与 HTTP 测试导入，新增 20 轮连续任务闭环确定性回放长稳用例并同步文档计数
+- [P84 长稳回归与测试支撑去重](docs/acceptance/p84-par-stability.md)：24 轮任务闭环叠加断线截断恢复回放，清理 `tests/support/cli.py` 重复定义与测试失效导入并同步文档计数
 - [发布后监控指标](docs/OPS.md)：健康、审批积压、预算、任务失败与性能基线的采集方式、告警线与排查入口
 - [性能基准](docs/benchmarks.md)：启动/任务延迟、spec / 决策 / pipeline 分层基准与回归观察
 - [发布工程](docs/RELEASE.md)：版本校验、构建、一键安装、安装后 smoke 与一键验收

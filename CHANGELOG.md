@@ -7,7 +7,15 @@
 
 ### 当前基线
 
-- 全量测试 `811 passed, 5 skipped`，MVP 功能点覆盖 `51/51`。
+- 全量测试 `816 passed, 5 skipped`，MVP 功能点覆盖 `51/51`。
+
+### 测试
+
+- 长稳回归与测试支撑去重（P84）：`tests/e2e/test_rec_stability.py` 的长稳闭环扩展到 24 轮，
+  并在导出录制后模拟生产端断连截断、校验 `invalid_recording` 与重连原子替换后的确定性回放；
+  清理 `tests/support/cli.py` 合并遗留的重复函数定义、未定义名字与参数漂移，清理
+  `tests/cli/test_http_api.py` 失效导入/局部变量；同步文档当前基线到 `816 passed, 5 skipped`。
+  验收记录见 [`docs/acceptance/p84-par-stability.md`](docs/acceptance/p84-par-stability.md)。
 
 ### 跨平台
 

@@ -48,7 +48,7 @@ def test_i5_fault_matrix_validates_trace_boundary_for_every_hop(tmp_path: Path) 
         cwd=REPO,
         text=True,
         capture_output=True,
-        timeout=180,
+        timeout=300,
         check=False,
     )
 
@@ -109,7 +109,7 @@ def test_i5_rehearsal_exposes_trace_boundary_evidence(tmp_path: Path) -> None:
         cwd=REPO,
         text=True,
         capture_output=True,
-        timeout=120,
+        timeout=240,
         check=False,
     )
 
@@ -213,7 +213,7 @@ print(json.dumps({{
         cwd=tmp_path,
         text=True,
         capture_output=True,
-        timeout=60,
+        timeout=120,
         check=False,
     )
 

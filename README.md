@@ -521,6 +521,7 @@ python scripts/rolling_upgrade.py status --root /srv/platoon --json  # 升级/�
 - [P85 长稳/回放扩展与基线耗时分布](docs/acceptance/p85-par-stability.md)：40 轮长稳闭环叠加断线恢复回放、`POST /api/redispatch` 24 轮长稳覆盖与全量 pytest 目录耗时分布
 - [P86 长稳/回放扩展、P85 接口覆盖与基线耗时分布](docs/acceptance/p86-par-stability.md)：48 轮长稳闭环叠加断线恢复回放、重派入口 32 轮长稳、安装器 venv/ensurepip fail-fast 12 轮重复回归与全量 pytest 目录耗时分布
 - [P87 长稳/回放扩展、G-INT 接口覆盖与基线耗时分布](docs/acceptance/p87-par-stability.md)：52 轮长稳闭环叠加断线恢复回放、重派入口 36 轮长稳叠加 trace 定位、G-INT 排练链路真实 HTTP 覆盖与全量 pytest 目录耗时分布
+- [P87 第二轮全量耗时 Top-20 与长稳再扩一轮](docs/acceptance/p87-par-bench.md)：826 passed 基线 Top-20 用例与最慢模块归因、长稳回放 56 轮与重派/G-INT 40 轮及单用例时长/内存峰值
 - [发布后监控指标](docs/OPS.md)：健康、审批积压、预算、任务失败与性能基线的采集方式、告警线与排查入口
 - [性能基准](docs/benchmarks.md)：启动/任务延迟、spec / 决策 / pipeline 分层基准与回归观察
 - [发布工程](docs/RELEASE.md)：版本校验、构建、一键安装、安装后 smoke 与一键验收

@@ -7,10 +7,16 @@
 
 ### 当前基线
 
-- 全量测试 `826 passed, 6 skipped`，MVP 功能点覆盖 `51/51`。
+- 全量测试 `828 passed, 6 skipped`，MVP 功能点覆盖 `51/51`。
 
 ### 新增
 
+- I5 网络全家桶链路排练（P87，issue #53）：新增 `scripts/i5_netlink_rehearsal.py`，启动真实
+  `platoon serve` 与 tracekit，按隧道 → 控制策略 → 整形 → 转发 → 公网证书 → 私网身份 →
+  审计 → 分享八跳执行链路，注入指定跳 503 故障并调用 `POST /api/redispatch` 重派、收口
+  `i5-netlink-repair`、修复重放；八个 I5 网络服务全部显式标注为 `contract_double`，报告
+  逐项保留未宣称边界，不宣称 15 项目全量真实联调或真实八项目完成。验收记录见
+  [`docs/acceptance/p87-i5-netlink.md`](docs/acceptance/p87-i5-netlink.md)。
 - G-INT 故障注入闭环排练（P86，issue #53）：新增 `scripts/gint_rehearsal.py`，启动真实
   `platoon serve` 与 tracekit，覆盖探测发现、trace 定位、`POST /api/redispatch` 重派、
   重派任务交付、目标修复与 nexus-ui 故障/恢复全程可见；优先驱动真实 floweye /

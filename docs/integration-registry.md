@@ -91,6 +91,10 @@ python scripts/gint_rehearsal.py --contract-doubles
 python scripts/gint_rehearsal.py \
   --watchtower /path/to/watchtower --nexus-ui /path/to/nexus-ui \
   --floweye /path/to/floweye --require-real
+
+# I5 网络全家桶链路排练（真实 platoon + 八个合同替身，可切换故障跳）
+python scripts/i5_netlink_rehearsal.py --contract-doubles
+python scripts/i5_netlink_rehearsal.py --contract-doubles --fault-hop gopaste --json
 ```
 
 注册表只负责发现地址与路径，不包含令牌；需要鉴权的服务在演示/部署侧通过环境变量或

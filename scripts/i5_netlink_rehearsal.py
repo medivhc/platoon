@@ -1,0 +1,1095 @@
+#!/usr/bin/env python3
+"""P87 I5 网络全家桶链路排练：隧道 → 策略/整形/转发 → 证书 → 审计 → 分享。
+
+排练始终启动真实 ``platoon serve`` HTTP 服务并开启 tracekit；I5 的八个网络服务
+（quicktunnel、cake-control、tun-cake、fwdstack、certwarden、certmesh、logboat、
+gopaste）当前只有 platoon 与部分单点实现，尚未形成可运行的真实全链，因此统一用
+明确标注的进程内合同替身提供 I2 接口（/healthz、/metrics、/version、
+/api/trace/tail）与链路动作，报告逐项保留 ``contract_double`` 标记。
+
+演练链路：
+
+1. 启动 platoon、八个合同替身并生成 tun-cake netlink 兼容的 chain registry；
+2. 用同一个 trace id / chain id 顺序执行八跳并收集各跳产物；
+3. 验证八跳 tracekit 事件均带相同 trace id 与 chain id；
+4. 在指定跳注入一次 503 故障，确认链路停在故障跳并写入 audit.fault；
+5. 脚本调用真实 platoon ``POST /api/redispatch`` 重派工作包；
+6. 从 platoon trace 尾部定位 ``platoon.redispatch``、trace id 与任务 ID，
+   logboat 替身同时记录 ``netlink.redispatch``；
+7. platoon 重派任务执行并交付 ``i5-netlink-repair``；
+8. 清除故障后重放整条链路成功，且 platoon 仅收到一次重派任务；
+9. 八跳恢复全健康，重派事件与 trace 仍可回溯。
+
+用法::
+
+    python scripts/i5_netlink_rehearsal.py --contract-doubles
+    python scripts/i5_netlink_rehearsal.py --contract-doubles --json
+    python scripts/i5_netlink_rehearsal.py --fault-hop gopaste --report /tmp/i5.md
+"""
+
+from __future__ import annotations
+
+import argparse
+import contextlib
+import json
+import os
+import platform
+import shlex
+import socket
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+from dataclasses import dataclass
+from datetime import UTC, datetime
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from typing import Any
+from urllib.error import HTTPError, URLError
+from urllib.parse import urlsplit
+from urllib.request import Request, urlopen
+
+ROOT = Path(__file__).resolve().parents[1]
+DEFAULT_REPORT = ROOT / "docs" / "acceptance" / "p87-i5-netlink-rehearsal.md"
+CHAIN_ID = "i5-netlink"
+TERMINAL_STATES = {"succeeded", "failed", "cancelled"}
+
+# 顺序严格对应 I5 演示链路：隧道 → 控制策略 → 整形 → 转发 → 公网证书 →
+# 私网身份 → 审计 → 内容分享。
+HOPS: tuple[tuple[str, str], ...] = (
+    ("quicktunnel", "tunnel"),
+    ("cake-control", "control-plane"),
+    ("tun-cake", "shaper"),
+    ("fwdstack", "forwarder"),
+    ("certwarden", "public-ca"),
+    ("certmesh", "private-identity"),
+    ("logboat", "audit"),
+    ("gopaste", "share"),
+)
+HOP_NAMES = tuple(name for name, _ in HOPS)
+HOP_ROLES = dict(HOPS)
+ARTIFACTS = {
+    "quicktunnel": "tunnel://public-edge/quicktunnel",
+    "cake-control": "policy://activated/wan-egress",
+    "tun-cake": "qdisc://cake/wan-egress",
+    "fwdstack": "route://ipv4+ipv6/default",
+    "certwarden": "cert://public/wildcard",
+    "certmesh": "cert://mesh/service-identity",
+    "logboat": "audit://chain/i5-netlink",
+    "gopaste": "share://paste/i5-artifact",
+}
+
+ORG_SPEC = """\
+org: i5-netlink-rehearsal
+roles:
+  pm:
+    reports_to: null
+    budget: 10000
+    model: scripted
+"""
+
+ORG_SCRIPT = """\
+pm:
+  - {action: deliver, status: success, artifact: i5-netlink-repair}
+"""
+
+
+@dataclass
+class Check:
+    section: str
+    title: str
+    ok: bool
+    detail: str
+
+
+def _now() -> str:
+    return datetime.now(UTC).isoformat().replace("+00:00", "Z")
+
+
+def _free_port() -> int:
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
+        sock.bind(("127.0.0.1", 0))
+        return int(sock.getsockname()[1])
+
+
+def _http_request(
+    url: str,
+    *,
+    method: str = "GET",
+    payload: dict[str, Any] | None = None,
+    timeout: float = 3.0,
+) -> tuple[int, str]:
+    data = json.dumps(payload).encode("utf-8") if payload is not None else None
+    headers = {"Accept": "application/json, text/plain;q=0.9, */*;q=0.5"}
+    if data is not None:
+        headers["Content-Type"] = "application/json"
+    request = Request(url, data=data, method=method, headers=headers)
+    try:
+        with urlopen(request, timeout=timeout) as response:
+            return int(response.status), response.read().decode("utf-8", "replace")
+    except HTTPError as exc:
+        return int(exc.code), exc.read().decode("utf-8", "replace")
+    except (URLError, OSError) as exc:
+        return 0, str(exc)
+
+
+def _json(text: str) -> Any:
+    try:
+        return json.loads(text)
+    except (TypeError, ValueError):
+        return None
+
+
+def _parse_trace_lines(text: str) -> list[dict[str, Any]]:
+    events: list[dict[str, Any]] = []
+    for line in text.splitlines():
+        item = _json(line)
+        if isinstance(item, dict):
+            events.append(item)
+    return events
+
+
+def _wait_until(predicate: Any, *, timeout: float, interval: float, description: str) -> Any:
+    deadline = time.monotonic() + timeout
+    last: Any = None
+    while time.monotonic() < deadline:
+        try:
+            value = predicate()
+        except Exception as exc:  # pragma: no cover - 仅失败时用于诊断
+            last = f"{type(exc).__name__}: {exc}"
+        else:
+            if value:
+                return value
+            last = value
+        time.sleep(interval)
+    raise RuntimeError(f"等待超时：{description}（最后状态：{last!r}）")
+
+
+def _terminate(proc: subprocess.Popen[str] | None) -> None:
+    if proc is None or proc.poll() is not None:
+        return
+    with contextlib.suppress(OSError):
+        proc.terminate()
+    try:
+        proc.wait(timeout=5)
+    except subprocess.TimeoutExpired:
+        with contextlib.suppress(OSError):
+            proc.kill()
+        with contextlib.suppress(subprocess.TimeoutExpired):
+            proc.wait(timeout=5)
+
+
+class _Server(ThreadingHTTPServer):
+    daemon_threads = True
+    allow_reuse_address = True
+
+
+class HopState:
+    """单个 I5 跳的合同替身状态与 tracekit NDJSON 记录。"""
+
+    def __init__(self, *, name: str, role: str, trace_id: str, trace_path: Path) -> None:
+        self.name = name
+        self.role = role
+        self.trace_id = trace_id
+        self.trace_path = trace_path
+        self.started = time.monotonic()
+        self.lock = threading.Lock()
+        self.fault = False
+        self.requests = 0
+        self.errors = 0
+        self.steps = 0
+
+    def set_fault(self, active: bool) -> None:
+        with self.lock:
+            self.fault = active
+        self.emit(
+            "fault.injected" if active else "fault.repaired",
+            {"service": self.name, "fault": "step_503" if active else "none", "mode": "contract_double"},
+            level="warn" if active else "info",
+        )
+
+    def emit(self, event: str, kv: dict[str, Any], *, level: str = "info") -> None:
+        record = {
+            "v": 1,
+            "ts": _now(),
+            "level": level,
+            "trace": self.trace_id,
+            "event": event,
+            "kv": {"service": self.name, **kv},
+        }
+        line = json.dumps(record, ensure_ascii=False)
+        with self.lock, self.trace_path.open("a", encoding="utf-8") as handle:
+            handle.write(line + "\n")
+
+    def trace_text(self) -> str:
+        try:
+            return self.trace_path.read_text(encoding="utf-8")
+        except OSError:
+            return ""
+
+    def snapshot(self) -> tuple[bool, int, int, float, int]:
+        with self.lock:
+            return (
+                self.fault,
+                self.requests,
+                self.errors,
+                max(time.monotonic() - self.started, 0.0),
+                self.steps,
+            )
+
+
+class HopDouble:
+    """I5 服务合同替身：I2 标准接口 + /i5/step + logboat 审计/重派事件。"""
+
+    def __init__(self, *, name: str, role: str, port: int, trace_id: str, tmp: Path) -> None:
+        self.name = name
+        self.role = role
+        self.port = port
+        self.base_url = f"http://127.0.0.1:{port}"
+        self.trace_path = "/api/trace/tail"
+        self.trace_dir = tmp / "traces" / name
+        self.trace_dir.mkdir(parents=True, exist_ok=True)
+        self.trace_file = self.trace_dir / f"{name}.ndjson"
+        self.trace_file.write_text("", encoding="utf-8")
+        self.state = HopState(name=name, role=role, trace_id=trace_id, trace_path=self.trace_file)
+        self.mode = "contract_double"
+        self.detail = f"in-process {role} health/metrics/trace contract double"
+        self._server: _Server | None = None
+        self._thread: threading.Thread | None = None
+
+    def start(self) -> None:
+        state = self.state
+
+        class Handler(BaseHTTPRequestHandler):
+            def log_message(self, format: str, *args: Any) -> None:
+                return
+
+            def do_GET(self) -> None:
+                path = urlsplit(self.path).path
+                fault, requests, errors, uptime, steps = state.snapshot()
+                if path == "/healthz":
+                    with state.lock:
+                        state.requests += 1
+                        if fault:
+                            state.errors += 1
+                    status = 503 if fault else 200
+                    body = {
+                        "ok": not fault,
+                        "status": "fault_injected" if fault else "ok",
+                        "uptime": round(uptime, 3),
+                        "version": "0.1.0-i5-double",
+                    }
+                    self._send(status, "application/json; charset=utf-8", json.dumps(body))
+                    return
+                if path == "/metrics":
+                    with state.lock:
+                        state.requests += 1
+                    body = {
+                        "requests_total": requests,
+                        "errors_total": errors,
+                        "latency_ms_p99": 1.0,
+                        "hops_total": steps,
+                    }
+                    self._send(200, "application/json; charset=utf-8", json.dumps(body))
+                    return
+                if path == "/version":
+                    with state.lock:
+                        state.requests += 1
+                    self._send(
+                        200,
+                        "application/json; charset=utf-8",
+                        json.dumps({"version": "0.1.0-i5-double", "service": state.name}),
+                    )
+                    return
+                if path == "/api/trace/tail":
+                    with state.lock:
+                        state.requests += 1
+                    self._send(200, "text/plain; charset=utf-8", state.trace_text())
+                    return
+                self._send(404, "application/json; charset=utf-8", '{"error":"not_found"}')
+
+            def do_POST(self) -> None:
+                path = urlsplit(self.path).path
+                length = int(self.headers.get("Content-Length", "0"))
+                raw = self.rfile.read(length).decode("utf-8", "replace")
+                payload = _json(raw)
+                if not isinstance(payload, dict):
+                    self._send(400, "application/json; charset=utf-8", '{"error":"bad_request"}')
+                    return
+                if path == "/i5/step":
+                    self._step(payload)
+                    return
+                if path == "/i5/audit-fault":
+                    state.emit(
+                        "audit.fault",
+                        {
+                            "chain_id": str(payload.get("chain_id", "")),
+                            "fault_hop": str(payload.get("fault_hop", "")),
+                            "fault": str(payload.get("fault", "step_503")),
+                            "mode": "contract_double",
+                        },
+                        level="warn",
+                    )
+                    self._send(200, "application/json; charset=utf-8", '{"ok":true}')
+                    return
+                if path == "/i5/redispatch":
+                    state.emit(
+                        "netlink.redispatch",
+                        {
+                            "chain_id": str(payload.get("chain_id", "")),
+                            "fault_hop": str(payload.get("fault_hop", "")),
+                            "action": "redispatch",
+                            "result": str(payload.get("result", "accepted")),
+                            "task": str(payload.get("task", "")),
+                            "mode": "contract_double",
+                        },
+                    )
+                    self._send(200, "application/json; charset=utf-8", '{"ok":true}')
+                    return
+                self._send(404, "application/json; charset=utf-8", '{"error":"not_found"}')
+
+            def _step(self, payload: dict[str, Any]) -> None:
+                chain_id = str(payload.get("chain_id", ""))
+                hop = str(payload.get("hop", state.name))
+                with state.lock:
+                    state.requests += 1
+                    state.steps += 1
+                    fault = state.fault
+                if fault:
+                    with state.lock:
+                        state.errors += 1
+                    state.emit(
+                        "netlink.hop.failed",
+                        {
+                            "chain_id": chain_id,
+                            "hop": hop,
+                            "role": state.role,
+                            "error": "fault_injected",
+                            "status": 503,
+                            "mode": "contract_double",
+                        },
+                        level="warn",
+                    )
+                    self._send(
+                        503,
+                        "application/json; charset=utf-8",
+                        json.dumps({"ok": False, "hop": hop, "error": "fault_injected"}),
+                    )
+                    return
+                state.emit(
+                    "netlink.hop.start",
+                    {
+                        "chain_id": chain_id,
+                        "hop": hop,
+                        "role": state.role,
+                        "mode": "contract_double",
+                    },
+                )
+                artifact = ARTIFACTS[state.name]
+                state.emit(
+                    "netlink.hop.end",
+                    {
+                        "chain_id": chain_id,
+                        "hop": hop,
+                        "role": state.role,
+                        "result": "ok",
+                        "artifact": artifact,
+                        "mode": "contract_double",
+                    },
+                )
+                if state.name == "logboat":
+                    state.emit(
+                        "audit.chain",
+                        {
+                            "chain_id": chain_id,
+                            "hop": hop,
+                            "result": "ok",
+                            "mode": "contract_double",
+                        },
+                    )
+                self._send(
+                    200,
+                    "application/json; charset=utf-8",
+                    json.dumps({"ok": True, "hop": hop, "artifact": artifact}),
+                )
+
+            def _send(self, status: int, content_type: str, body: str) -> None:
+                data = body.encode("utf-8")
+                self.send_response(status)
+                self.send_header("Content-Type", content_type)
+                self.send_header("Content-Length", str(len(data)))
+                self.end_headers()
+                self.wfile.write(data)
+
+        self._server = _Server(("127.0.0.1", self.port), Handler)
+        self._thread = threading.Thread(target=self._server.serve_forever, daemon=True)
+        self._thread.start()
+
+    def stop(self) -> None:
+        if self._server is not None:
+            self._server.shutdown()
+            self._server.server_close()
+            if self._thread is not None:
+                self._thread.join(timeout=3)
+            self._server = None
+
+
+class PlatoonServer:
+    def __init__(
+        self,
+        *,
+        port: int,
+        tmp: Path,
+        spec_path: Path,
+        script_path: Path,
+        log_path: Path,
+    ) -> None:
+        self.port = port
+        self.tmp = tmp
+        self.spec_path = spec_path
+        self.script_path = script_path
+        self.log_path = log_path
+        self.base_url = f"http://127.0.0.1:{port}"
+        self._proc: subprocess.Popen[str] | None = None
+        self._log: Any = None
+
+    def start(self) -> None:
+        self._log = self.log_path.open("w", encoding="utf-8")
+        env = os.environ.copy()
+        pythonpath = [str(ROOT / "src")]
+        if env.get("PYTHONPATH"):
+            pythonpath.append(env["PYTHONPATH"])
+        env["PYTHONPATH"] = os.pathsep.join(pythonpath)
+        for key in (
+            "PLATOON_TRACE",
+            "PLATOON_TRACE_DIR",
+            "PLATOON_TRACE_PATH",
+            "PLTN_TRACE",
+            "PLTN_TRACE_DIR",
+            "PLTN_TRACE_PATH",
+            "PLATOON_TOKEN",
+            "PLTN_TOKEN",
+        ):
+            env.pop(key, None)
+        env["PLTN_TRACE_DIR"] = str(self.tmp / "platoon-trace")
+        env["PLTN_TRACE_LEVEL"] = "info"
+        command = [
+            sys.executable,
+            "-m",
+            "platoon",
+            "serve",
+            str(self.spec_path),
+            "--script",
+            str(self.script_path),
+            "--record-dir",
+            str(self.tmp / "recordings"),
+            "--host",
+            "127.0.0.1",
+            "--port",
+            str(self.port),
+            "--json",
+        ]
+        self._proc = subprocess.Popen(
+            command,
+            cwd=self.tmp,
+            env=env,
+            text=True,
+            stdout=self._log,
+            stderr=self._log,
+        )
+        _wait_until(
+            lambda: _http_request(f"{self.base_url}/healthz", timeout=1.0)[0] == 200,
+            timeout=15.0,
+            interval=0.05,
+            description="platoon serve 启动健康检查",
+        )
+
+    def stop(self) -> None:
+        _terminate(self._proc)
+        self._proc = None
+        if self._log is not None:
+            self._log.close()
+            self._log = None
+
+
+def _run_chain(
+    chain_id: str,
+    trace_id: str,
+    doubles: dict[str, HopDouble],
+) -> tuple[bool, list[str], str, dict[str, str], str]:
+    artifacts: dict[str, str] = {}
+    completed: list[str] = []
+    for name, role in HOPS:
+        double = doubles[name]
+        status, body = _http_request(
+            f"{double.base_url}/i5/step",
+            method="POST",
+            payload={
+                "chain_id": chain_id,
+                "trace_id": trace_id,
+                "hop": name,
+                "role": role,
+            },
+            timeout=3.0,
+        )
+        payload = _json(body)
+        if status != 200 or not isinstance(payload, dict) or payload.get("ok") is not True:
+            return False, completed, name, artifacts, f"HTTP {status}: {body.strip()}"
+        completed.append(name)
+        artifacts[name] = str(payload.get("artifact", ""))
+    return True, completed, "", artifacts, ""
+
+
+def _tail_events(double: HopDouble) -> list[dict[str, Any]]:
+    status, text = _http_request(f"{double.base_url}/api/trace/tail", timeout=2.0)
+    if status != 200:
+        return []
+    return _parse_trace_lines(text)
+
+
+def _write_registry(path: Path, *, trace_id: str, doubles: dict[str, HopDouble]) -> None:
+    registry = {
+        "chain": CHAIN_ID,
+        "trace_id": trace_id,
+        "allow_partial": True,
+        "hops": [
+            {
+                "name": name,
+                "role": role,
+                "url": doubles[name].base_url,
+                "health_path": "/healthz",
+                "metrics_path": "/metrics",
+                "trace_dir": str(doubles[name].trace_dir),
+                "required": True,
+            }
+            for name, role in HOPS
+        ],
+    }
+    path.write_text(json.dumps(registry, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+
+
+def _git(*args: str) -> str:
+    try:
+        result = subprocess.run(
+            ["git", *args],
+            cwd=ROOT,
+            text=True,
+            capture_output=True,
+            check=False,
+        )
+    except OSError:
+        return "unknown"
+    return result.stdout.strip() if result.returncode == 0 else "unknown"
+
+
+def _collect(
+    tmp: Path,
+    *,
+    fault_hop: str,
+) -> tuple[list[Check], dict[str, dict[str, str]], dict[str, Any]]:
+    checks: list[Check] = []
+    trace_id = f"0x{time.time_ns():016x}"
+    platoon_port = _free_port()
+    platoon_url = f"http://127.0.0.1:{platoon_port}"
+
+    spec_path = tmp / "org.yaml"
+    script_path = tmp / "turns.yaml"
+    spec_path.write_text(ORG_SPEC, encoding="utf-8")
+    script_path.write_text(ORG_SCRIPT, encoding="utf-8")
+
+    doubles: dict[str, HopDouble] = {}
+    for name, role in HOPS:
+        doubles[name] = HopDouble(
+            name=name,
+            role=role,
+            port=_free_port(),
+            trace_id=trace_id,
+            tmp=tmp,
+        )
+    registry_path = tmp / "i5-registry.json"
+    _write_registry(registry_path, trace_id=trace_id, doubles=doubles)
+
+    components: dict[str, dict[str, str]] = {
+        "platoon": {
+            "mode": "python_subprocess",
+            "detail": "python -m platoon serve (real HTTP + trace)",
+        }
+    }
+    for name, _ in HOPS:
+        components[name] = {"mode": doubles[name].mode, "detail": doubles[name].detail}
+
+    extra: dict[str, Any] = {
+        "chain_id": CHAIN_ID,
+        "fault_hop": fault_hop,
+        "trace_id": trace_id,
+    }
+
+    platoon = PlatoonServer(
+        port=platoon_port,
+        tmp=tmp,
+        spec_path=spec_path,
+        script_path=script_path,
+        log_path=tmp / "platoon.log",
+    )
+
+    try:
+        platoon.start()
+        for double in doubles.values():
+            double.start()
+        _wait_until(
+            lambda: all(
+                _http_request(f"{double.base_url}/healthz", timeout=1.0)[0] == 200
+                for double in doubles.values()
+            ),
+            timeout=10.0,
+            interval=0.05,
+            description="八跳合同替身健康检查",
+        )
+        checks.append(
+            Check(
+                "准备",
+                "真实 platoon 与八个 I5 合同替身启动并完成健康基线",
+                True,
+                f"registry={registry_path.name}; hops=8/8; platoon=python_subprocess; "
+                "eight_services=contract_double",
+            )
+        )
+
+        ok, completed, failed_hop, artifacts, error = _run_chain(CHAIN_ID, trace_id, doubles)
+        chain_ok = ok and len(completed) == len(HOPS) and all(artifacts.get(name) for name, _ in HOPS)
+        checks.append(
+            Check(
+                "链路执行",
+                "八跳按顺序完成隧道、策略、整形、转发、证书、审计与分享",
+                chain_ok,
+                f"hops={len(completed)}/{len(HOPS)}; chain={CHAIN_ID}; "
+                f"failed_hop={failed_hop or '-'}; tunnel={artifacts.get('quicktunnel', '-')}; "
+                f"share={artifacts.get('gopaste', '-')}; error={error or '-'}",
+            )
+        )
+
+        traced_hops: list[str] = []
+        trace_events = 0
+        for name, _ in HOPS:
+            events = _tail_events(doubles[name])
+            trace_events += len(events)
+            matched = [
+                event
+                for event in events
+                if event.get("trace") == trace_id
+                and isinstance(event.get("kv"), dict)
+                and event["kv"].get("chain_id") == CHAIN_ID
+                and event["kv"].get("hop") == name
+                and event.get("event") in {"netlink.hop.start", "netlink.hop.end"}
+            ]
+            if matched:
+                traced_hops.append(name)
+        checks.append(
+            Check(
+                "trace 串联",
+                "八跳 tracekit 事件共享同一 trace id 与 chain id",
+                len(traced_hops) == len(HOPS) and trace_events >= len(HOPS) * 2,
+                f"hops_with_trace={len(traced_hops)}/{len(HOPS)}; events={trace_events}; "
+                f"trace={trace_id}; chain={CHAIN_ID}",
+            )
+        )
+
+        doubles[fault_hop].state.set_fault(True)
+        health_status, _ = _http_request(f"{doubles[fault_hop].base_url}/healthz", timeout=1.0)
+        fault_ok, fault_completed, fault_failed, _, _ = _run_chain(CHAIN_ID, trace_id, doubles)
+        expected_index = HOP_NAMES.index(fault_hop)
+        audit_status, _ = _http_request(
+            f"{doubles['logboat'].base_url}/i5/audit-fault",
+            method="POST",
+            payload={
+                "chain_id": CHAIN_ID,
+                "fault_hop": fault_hop,
+                "fault": "step_503",
+            },
+            timeout=2.0,
+        )
+        logboat_events = _tail_events(doubles["logboat"])
+        audit_fault = [
+            event
+            for event in logboat_events
+            if event.get("event") == "audit.fault"
+            and isinstance(event.get("kv"), dict)
+            and event["kv"].get("chain_id") == CHAIN_ID
+            and event["kv"].get("fault_hop") == fault_hop
+        ]
+        checks.append(
+            Check(
+                "故障注入",
+                "指定跳返回 503，链路停在故障跳并写入 audit.fault",
+                health_status == 503
+                and not fault_ok
+                and fault_failed == fault_hop
+                and fault_completed == list(HOP_NAMES[:expected_index])
+                and audit_status == 200
+                and bool(audit_fault),
+                f"fault_hop={fault_hop}; health={health_status}; completed={len(fault_completed)}; "
+                f"failed_hop={fault_failed or '-'}; audit_fault_events={len(audit_fault)}",
+            )
+        )
+
+        payload = {
+            "work_package": f"i5:{fault_hop}",
+            "reason": f"I5 chain fault at {fault_hop}",
+            "service": fault_hop,
+            "detail": f"chain={CHAIN_ID} trace={trace_id} hop={fault_hop}",
+        }
+        redispatch_status, redispatch_body = _http_request(
+            f"{platoon_url}/api/redispatch",
+            method="POST",
+            payload=payload,
+            timeout=5.0,
+        )
+        redispatch_payload = _json(redispatch_body)
+        task_value = redispatch_payload.get("task") if isinstance(redispatch_payload, dict) else None
+        if isinstance(task_value, dict):
+            task_id = str(task_value.get("id") or task_value.get("task_id") or "")
+        elif isinstance(task_value, str):
+            task_id = task_value
+        else:
+            task_id = ""
+        if not task_id and isinstance(redispatch_payload, dict):
+            task_id = str(redispatch_payload.get("task_id") or "")
+        checks.append(
+            Check(
+                "platoon 重派",
+                "脚本调用真实 POST /api/redispatch 并收到 202",
+                redispatch_status == 202
+                and isinstance(redispatch_payload, dict)
+                and redispatch_payload.get("ok") is True
+                and bool(task_id),
+                f"work_package={payload['work_package']}; status={redispatch_status}; task={task_id or '-'}",
+            )
+        )
+
+        trace_status, trace_text = _http_request(f"{platoon_url}/api/trace/tail?lines=500", timeout=2.0)
+        platoon_events = _parse_trace_lines(trace_text)
+        redispatch_trace = [
+            event
+            for event in platoon_events
+            if event.get("event") == "platoon.redispatch"
+            and isinstance(event.get("kv"), dict)
+            and event["kv"].get("work_package") == payload["work_package"]
+        ]
+        trace_event = redispatch_trace[-1] if redispatch_trace else {}
+        platoon_trace_id = str(trace_event.get("trace") or "")
+        traced_task_id = str((trace_event.get("kv") or {}).get("task") or "")
+        note_status, _ = _http_request(
+            f"{doubles['logboat'].base_url}/i5/redispatch",
+            method="POST",
+            payload={
+                "chain_id": CHAIN_ID,
+                "fault_hop": fault_hop,
+                "result": "accepted",
+                "task": task_id,
+            },
+            timeout=2.0,
+        )
+        logboat_after = _tail_events(doubles["logboat"])
+        netlink_redispatch = [
+            event
+            for event in logboat_after
+            if event.get("event") == "netlink.redispatch"
+            and isinstance(event.get("kv"), dict)
+            and event["kv"].get("chain_id") == CHAIN_ID
+            and event["kv"].get("fault_hop") == fault_hop
+        ]
+        checks.append(
+            Check(
+                "trace 定位",
+                "platoon trace 与 logboat netlink.redispatch 可按 chain id 串联",
+                trace_status == 200
+                and bool(platoon_trace_id)
+                and bool(traced_task_id)
+                and note_status == 200
+                and bool(netlink_redispatch),
+                f"platoon_http={trace_status}; event=platoon.redispatch; "
+                f"trace={platoon_trace_id or '-'}; task={traced_task_id or '-'}; "
+                f"netlink_redispatch={len(netlink_redispatch)}",
+            )
+        )
+
+        def _terminal_task() -> dict[str, Any] | None:
+            if not task_id:
+                return None
+            status, body = _http_request(f"{platoon_url}/tasks/{task_id}", timeout=2.0)
+            if status != 200:
+                return None
+            snapshot = _json(body)
+            if not isinstance(snapshot, dict):
+                return None
+            return snapshot if snapshot.get("state") in TERMINAL_STATES else None
+
+        snapshot = _wait_until(
+            _terminal_task,
+            timeout=10.0,
+            interval=0.05,
+            description="I5 重派任务进入终态",
+        )
+        result = snapshot.get("result") if isinstance(snapshot.get("result"), dict) else {}
+        checks.append(
+            Check(
+                "重派收口",
+                "platoon 重派任务执行并交付 i5-netlink-repair",
+                snapshot.get("state") == "succeeded" and result.get("artifact") == "i5-netlink-repair",
+                f"task={task_id}; state={snapshot.get('state')}; artifact={result.get('artifact')}",
+            )
+        )
+
+        doubles[fault_hop].state.set_fault(False)
+        _wait_until(
+            lambda: _http_request(f"{doubles[fault_hop].base_url}/healthz", timeout=1.0)[0] == 200,
+            timeout=5.0,
+            interval=0.05,
+            description="故障跳恢复健康",
+        )
+        repaired_trace_id = f"0x{time.time_ns():016x}"
+        repaired_ok, repaired_completed, repaired_failed, repaired_artifacts, repaired_error = _run_chain(
+            CHAIN_ID, repaired_trace_id, doubles
+        )
+        metrics_status, metrics_body = _http_request(f"{platoon_url}/metrics", timeout=2.0)
+        metrics_payload = _json(metrics_body)
+        tasks_metrics: dict[str, Any] = {}
+        metrics_ok = False
+        if metrics_status == 200 and isinstance(metrics_payload, dict):
+            tasks_metrics = metrics_payload.get("tasks", {})
+            metrics_ok = (
+                tasks_metrics.get("total") == 1
+                and tasks_metrics.get("non_terminal") == 0
+                and tasks_metrics.get("terminal", {}).get("succeeded") == 1
+            )
+        logboat_final = _tail_events(doubles["logboat"])
+        redispatch_notes = [event for event in logboat_final if event.get("event") == "netlink.redispatch"]
+        checks.append(
+            Check(
+                "修复重放",
+                "故障解除后八跳重放成功且 platoon 只收口一次重派",
+                repaired_ok
+                and len(repaired_completed) == len(HOPS)
+                and all(repaired_artifacts.get(name) for name, _ in HOPS)
+                and metrics_ok
+                and len(redispatch_notes) == 1,
+                f"hops={len(repaired_completed)}/{len(HOPS)}; failed_hop={repaired_failed or '-'}; "
+                f"tasks_total={tasks_metrics.get('total')}; "
+                f"non_terminal={tasks_metrics.get('non_terminal')}; "
+                f"succeeded={tasks_metrics.get('terminal', {}).get('succeeded')}; "
+                f"redispatch_events={len(redispatch_notes)}; error={repaired_error or '-'}",
+            )
+        )
+
+        healthy = sum(
+            1
+            for double in doubles.values()
+            if _http_request(f"{double.base_url}/healthz", timeout=1.0)[0] == 200
+        )
+        platoon_final_status, platoon_final_trace = _http_request(
+            f"{platoon_url}/api/trace/tail?lines=500", timeout=2.0
+        )
+        platoon_final_events = _parse_trace_lines(platoon_final_trace)
+        total_platoon_redispatches = sum(
+            1
+            for event in platoon_final_events
+            if event.get("event") == "platoon.redispatch"
+            and isinstance(event.get("kv"), dict)
+            and event["kv"].get("work_package") == payload["work_package"]
+        )
+        checks.append(
+            Check(
+                "全链收口",
+                "八跳恢复全健康且重派 trace 仍可回溯",
+                healthy == len(HOPS) and platoon_final_status == 200 and total_platoon_redispatches == 1,
+                f"healthy={healthy}/{len(HOPS)}; platoon_http={platoon_final_status}; "
+                f"redispatch_trace_events={total_platoon_redispatches}; "
+                f"logboat_events={len(logboat_final)}",
+            )
+        )
+        extra.update(
+            {
+                "task_id": task_id,
+                "repaired_trace_id": repaired_trace_id,
+                "artifacts": repaired_artifacts,
+            }
+        )
+    except Exception as exc:
+        checks.append(
+            Check(
+                "排练失败",
+                "I5 网络全家桶链路排练未完成",
+                False,
+                f"{type(exc).__name__}: {exc}",
+            )
+        )
+    finally:
+        for double in doubles.values():
+            double.stop()
+        platoon.stop()
+
+    return checks, components, extra
+
+
+def _sanitize(text: str, *, tmp_name: str) -> str:
+    return text.replace(tmp_name, "<tmp>").replace(str(ROOT), ".")
+
+
+def _escape(text: str) -> str:
+    return text.replace("|", "\\|").replace("\n", " ")
+
+
+def _command_line() -> str:
+    script = Path(sys.argv[0])
+    shown = "scripts/i5_netlink_rehearsal.py" if script.resolve() == Path(__file__).resolve() else str(script)
+    return shlex.join([Path(sys.executable).name, shown, *sys.argv[1:]])
+
+
+def _render(
+    checks: list[Check],
+    components: dict[str, dict[str, str]],
+    extra: dict[str, Any],
+    *,
+    started: float,
+    tmp_name: str,
+    command: str,
+) -> str:
+    passed = sum(1 for check in checks if check.ok)
+    failed = len(checks) - passed
+    status = "通过" if failed == 0 else "失败"
+    branch = _git("rev-parse", "--abbrev-ref", "HEAD")
+    commit = _git("rev-parse", "--short", "HEAD")
+    now = datetime.now(UTC).astimezone().strftime("%Y-%m-%d %H:%M:%S %Z")
+    modes = "；".join(f"{name}={item['mode']}" for name, item in components.items())
+    lines = [
+        "# P87 · I5 网络全家桶链路排练报告",
+        "",
+        f"> 生成时间：{now}",
+        f"> 分支 / 提交：`{branch}` / `{commit}`",
+        f"> 环境：Python {platform.python_version()}，{platform.system()} {platform.release()}",
+        f"> 命令：`{_sanitize(command, tmp_name=tmp_name).replace('`', '')}`",
+        f"> 结论：**{status}**（{passed}/{len(checks)}）",
+        "",
+        "## 组件模式",
+        "",
+        "| 组件 | 模式 | 说明 |",
+        "| --- | --- | --- |",
+    ]
+    for name, item in components.items():
+        lines.append(
+            f"| {_escape(name)} | `{_escape(item['mode'])}` | "
+            f"{_escape(_sanitize(item['detail'], tmp_name=tmp_name))} |"
+        )
+    lines.extend(
+        [
+            "",
+            "## 链路参数",
+            "",
+            f"- chain id：`{extra.get('chain_id', CHAIN_ID)}`",
+            f"- 主 trace id：`{extra.get('trace_id', '-')}`",
+            f"- 修复重放 trace id：`{extra.get('repaired_trace_id', '-')}`",
+            f"- 注入故障跳：`{extra.get('fault_hop', '-')}`",
+            f"- 重派任务：`{extra.get('task_id', '-') or '-'}`",
+            "",
+            "## 检查明细",
+            "",
+            "| # | 阶段 | 检查 | 实际 | 结果 |",
+            "| --- | --- | --- | --- | --- |",
+        ]
+    )
+    for index, check in enumerate(checks, 1):
+        outcome = "通过" if check.ok else "失败"
+        lines.append(
+            f"| {index} | {_escape(check.section)} | {_escape(check.title)} | "
+            f"{_escape(_sanitize(check.detail, tmp_name=tmp_name))} | {outcome} |"
+        )
+    lines.extend(
+        [
+            "",
+            "## 边界与未宣称项",
+            "",
+            "- 本次真实组件只有 `platoon serve`（真实子进程 HTTP + tracekit）；"
+            "quicktunnel、cake-control、tun-cake、fwdstack、certwarden、certmesh、logboat、"
+            "gopaste 八个 I5 网络服务全部为明确标注的进程内合同替身，不是真实服务进程。",
+            "- 合同替身实现了 I2 的 `/healthz`、`/metrics`、`/version`、`/api/trace/tail` 与"
+            "链路动作，并写入 `netlink.hop.start` / `netlink.hop.end` / `audit.chain` / "
+            "`audit.fault` / `netlink.redispatch` 事件；这些结果只证明 platoon 侧重派与 "
+            "tracekit 链路的编排契约，不证明各真实网络服务的转发、证书签发、审计或分享能力。",
+            "- quicktunnel、certmesh、logboat、gopaste 当前仍是设计阶段，fwdstack 转发 daemon "
+            "与 cake-control 上游接线仍未完成；本轮不宣称 I5 网络全家桶已在真实集群或真实"
+            "八项目上完成，也不宣称 15 个项目全量真实联调完成。",
+            "- 故障由排练脚本在指定跳的合同替身上注入（链路动作返回 503），修复动作同样由脚本"
+            "清除故障；platoon 重派任务以组织脚本交付 `i5-netlink-repair` 记录修复收口。",
+            f"- 汇总：组件模式 {modes}；耗时 {time.monotonic() - started:.1f}s。",
+            "",
+        ]
+    )
+    return "\n".join(lines)
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description="P87 I5 网络全家桶链路排练")
+    parser.add_argument("--report", type=Path, default=DEFAULT_REPORT, help="Markdown 报告路径")
+    parser.add_argument(
+        "--fault-hop",
+        default="certmesh",
+        help=f"注入故障的跳（可选：{', '.join(HOP_NAMES)}；默认 certmesh）",
+    )
+    parser.add_argument(
+        "--contract-doubles",
+        action="store_true",
+        help="显式声明八个 I5 网络服务使用合同替身（当前唯一模式）",
+    )
+    parser.add_argument("--json", action="store_true", help="向 stdout 输出 JSON 摘要")
+    args = parser.parse_args(argv)
+
+    if args.fault_hop not in HOP_NAMES:
+        print(
+            f"错误：未知故障跳 {args.fault_hop!r}；可选：{', '.join(HOP_NAMES)}",
+            file=sys.stderr,
+        )
+        return 1
+
+    started = time.monotonic()
+    with tempfile.TemporaryDirectory(prefix="platoon-p87-i5-") as tmp_name:
+        checks, components, extra = _collect(Path(tmp_name), fault_hop=args.fault_hop)
+        report_text = _render(
+            checks,
+            components,
+            extra,
+            started=started,
+            tmp_name=tmp_name,
+            command=_command_line(),
+        )
+
+    report = args.report
+    report.parent.mkdir(parents=True, exist_ok=True)
+    report.write_text(report_text, encoding="utf-8")
+
+    passed = sum(1 for check in checks if check.ok)
+    summary = {
+        "ok": passed == len(checks),
+        "total": len(checks),
+        "passed": passed,
+        "failed": len(checks) - passed,
+        "report": str(report),
+        "components": components,
+        "chain_id": extra.get("chain_id", CHAIN_ID),
+        "trace_id": extra.get("trace_id", ""),
+        "fault_hop": extra.get("fault_hop", args.fault_hop),
+        "task_id": extra.get("task_id", ""),
+    }
+    if args.json:
+        print(json.dumps(summary, ensure_ascii=False))
+    else:
+        print(f"验收报告：{report}")
+        print(f"结果：{passed}/{len(checks)} 通过")
+        for check in checks:
+            if not check.ok:
+                print(f"FAIL {check.section} / {check.title}: {check.detail}", file=sys.stderr)
+    return 0 if summary["ok"] else 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

@@ -15,7 +15,8 @@ P83 补齐 macOS CI 矩阵与跨平台 PowerShell 语法守护，
 P84 补齐 I3/I4 重派入口 `POST /api/redispatch`，
 P85 补齐缺 `python3-venv` 时的安装 fail-fast 与发行版安装指引，
 P86 补齐 G-INT 故障注入闭环排练脚本与真实 platoon / floweye / watchtower-go / nexus-ui 证据；
-全量测试 `826 passed, 6 skipped`，MVP 功能点覆盖 `51/51`。
+P87 补齐 I5 网络全家桶链路排练脚本、真实 platoon 重派/故障注入闭环与八跳合同替身边界；
+全量测试 `828 passed, 6 skipped`，MVP 功能点覆盖 `51/51`。
 
 ## P46 · GA 打磨（`p46-ga-polish`）
 
@@ -901,3 +902,38 @@ nexus-ui（I3）驾驶舱与 watchtower-go（I4）巡检器的重派调用链真
   `--require-real` 缺少二进制时稳定返回 `1` 且不落报告。
 - 全量测试 `826 passed, 6 skipped`（830 条收集）；验收记录：
   [`docs/acceptance/p86-gint.md`](acceptance/p86-gint.md)。
+
+## P87 · I5 网络全家桶链路排练（`p87-i5-network-family`）
+
+**主题**：推进 issue #53（Integration Epic W-I1~I5），把 I5 网络全家桶链路
+“隧道建立 → 控制策略/整形/转发 → 证书签发与 mesh 分发 → 审计 → 内容分享”固化为可重复执行的
+排练脚本与报告；始终使用真实 platoon HTTP 服务验证重派与 tracekit 串联，并为尚无可运行
+实现的八个网络服务提供明确标注的合同替身。
+
+### 目标清单
+
+- [x] 基于 `origin/main@6a79b6f` 新建 `p87-i5-network-family`，不修改或推送 `main`，不触碰其它节点分支。
+- [x] 先补验收用例：合同替身八跳闭环 9/9 与未知故障跳的稳定错误边界。
+- [x] 新增 `scripts/i5_netlink_rehearsal.py`：启动真实 `platoon serve` 与八个 I5 合同替身，
+      生成 tun-cake netlink 兼容的 JSON chain registry，逐跳标注 `contract_double`。
+- [x] 用同一 trace id / chain id 执行八跳，核对每跳 tracekit 事件与链路产物。
+- [x] 在指定跳（默认 certmesh，可切换）注入 503 故障，记录 `audit.fault`，调用真实
+      `POST /api/redispatch` 重派并交付 `i5-netlink-repair`，platoon trace 与 logboat
+      `netlink.redispatch` 可串联定位。
+- [x] 清除故障后重放八跳成功，platoon 仅收口一次重派任务且 trace 留存。
+- [x] 生成 JSON 摘要与 Markdown 报告，报告包含组件模式、链路参数、检查明细与未宣称边界。
+- [x] 同步 README、USER-GUIDE 计数、INTEGRATION、集成注册表、CHANGELOG、路线图与验收记录。
+- [x] 全量测试、ruff、format、mypy、trace、docs、健康度与 CLI 示例检查全绿。
+
+### 非目标
+
+- 不修改 quicktunnel / certmesh / logboat / gopaste / fwdstack / cake-control / tun-cake /
+  certwarden 仓库；八个网络服务全部使用合同替身，不宣称真实八项目或 15 项目全量联调完成。
+- 不修改 platoon 任务状态机、HTTP 契约、录制格式与版本号；不创建 tag。
+
+### 执行结果（2026-12-19）
+
+- 合同替身排练 `--contract-doubles`：`9/9` 通过，报告见
+  [`docs/acceptance/p87-i5-netlink-rehearsal.md`](acceptance/p87-i5-netlink-rehearsal.md)。
+- 全量测试 `828 passed, 6 skipped`（834 条收集）；验收记录：
+  [`docs/acceptance/p87-i5-netlink.md`](acceptance/p87-i5-netlink.md)。

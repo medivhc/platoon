@@ -20,13 +20,6 @@ REPO = Path(__file__).resolve().parents[2]
 SRC = REPO / "src"
 
 
-def free_port() -> int:
-    """返回一个当前空闲的本机 TCP 端口，用于端口被占用/连不上的用例。"""
-    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
-        sock.bind(("127.0.0.1", 0))
-        return int(sock.getsockname()[1])
-
-
 def env_with_pythonpath(
     *paths: Path,
     extra: Mapping[str, str] | None = None,
@@ -61,38 +54,6 @@ def cli_env(*, extra: Mapping[str, str] | None = None) -> dict[str, str]:
 def repo_env(*, extra: Mapping[str, str] | None = None) -> dict[str, str]:
     """把 ``src`` 和仓库根目录都放进 ``PYTHONPATH``，用于运行仓库脚本。"""
     return env_with_pythonpath(SRC, REPO, extra=extra)
-
-
-# 旧调用点使用 ``process_env`` / ``cli_env`` 这两个名字；语义与 ``src_env`` 相同。
-def process_env(*, extra: Mapping[str, str] | None = None) -> dict[str, str]:
-    """返回让 ``python -m platoon`` 命中仓库 ``src`` 的环境。"""
-    return src_env(extra=extra)
-
-
-def cli_env(extra: Mapping[str, str] | None = None) -> dict[str, str]:
-    """返回让 ``python -m platoon`` 命中仓库 ``src`` 的环境。"""
-    return src_env(extra=extra)
-
-
-def run_cli(
-    args: Sequence[str],
-    *,
-    cwd: Path | None = None,
-    input_text: str | None = None,
-    timeout: float = 120,
-    env_extra: Mapping[str, str] | None = None,
-) -> subprocess.CompletedProcess[str]:
-    """以 ``python -m platoon`` 运行 CLI，返回完整子进程结果。"""
-    return subprocess.run(
-        [sys.executable, "-m", "platoon", *args],
-        cwd=cwd or REPO,
-        env=src_env(extra=env_extra),
-        input=input_text,
-        text=True,
-        capture_output=True,
-        timeout=timeout,
-        check=False,
-    )
 
 
 def run_command(
@@ -203,7 +164,7 @@ def free_port() -> int:
         return int(sock.getsockname()[1])
 
 
-def project_version() -> str:
+def project_version(root: Path = REPO) -> str:
     """读取 ``pyproject.toml`` 中声明的项目版本。"""
     data = tomllib.loads((root / "pyproject.toml").read_text(encoding="utf-8"))
     return str(data["project"]["version"])

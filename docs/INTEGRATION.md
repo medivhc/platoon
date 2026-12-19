@@ -37,6 +37,21 @@
 - 验收记录见
   [`docs/acceptance/p82-i2-standard-interfaces.md`](acceptance/p82-i2-standard-interfaces.md)。
 
+### I3/I4 重派入口实施状态（`p84-i3-redispatch`）
+
+- platoon 新增 `POST /api/redispatch`：接收 nexus-ui / watchtower-go 发送的
+  `work_package`（必填）与可选 `reason`、`service`、`detail`、`to`，校验后创建组织任务，
+  返回 `202` JSON（`ok`、`redispatched`、`task` 与任务快照）；省略 `to` 时交给组织根角色。
+- 端点沿用任务接口的共享令牌鉴权（`Authorization: Bearer` 或 `X-Platoon-Token`），非法请求
+  返回 `400 invalid_request`，未知承接角色返回 `400 unknown_agent`，非 POST 方法返回
+  `405 method_not_allowed` 与 `Allow: POST`；成功重派记录 `platoon.redispatch` trace 事件。
+- nexus-ui（I3）转发 `{"work_package","reason"}` 并把上游状态码与响应体原样返回；
+  watchtower-go（I4）发送 `{"work_package","reason","service","detail"}` 且把任何 2xx 视为
+  成功、对网络错误 / 429 / 5xx 重试，两端点调用链已可由 platoon 处理。
+- 验收记录见
+  [`docs/acceptance/p84-i3-redispatch.md`](acceptance/p84-i3-redispatch.md)。G-INT 要求的真实
+  集群故障注入与全链路 15 项目演示仍按 I5 独立推进，不在本工作包内宣称完成。
+
 ## 组合接口要求（进各仓 issue 验收）
 1. /healthz 返回 {ok,status,uptime,version}
 2. /metrics 至少含 requests_total、errors_total、latency_ms_p99

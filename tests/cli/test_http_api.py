@@ -15,7 +15,6 @@ from typing import Any
 
 import pytest
 
-from tests.support import write_text
 from tests.support.http import request_json, request_text, serve_org, wait_for_approval
 
 TOKEN = "w18-secret"
@@ -149,7 +148,7 @@ def _serve(tmp_path: Path, spec_text: str, script_text: str):
         cwd=tmp_path,
         spec_path=spec,
         script_path=script,
-        record_dir=tmp_path / "recordings",
+        record_dir=record_dir,
         token=TOKEN,
     )
 
@@ -167,6 +166,33 @@ def approval_server(tmp_path: Path):
 @pytest.fixture
 def cancel_server(tmp_path: Path):
     yield from _serve(tmp_path, APPROVAL_SPEC, CANCEL_UNBLOCK_SCRIPT)
+
+
+REDISPATCH_SPEC = """\
+org: redispatch-demo
+roles:
+  pm:
+    reports_to: null
+    budget: 10000
+    model: scripted
+  dev:
+    reports_to: pm
+    budget: 10000
+    model: scripted
+"""
+
+REDISPATCH_SCRIPT = """\
+pm:
+  - {action: deliver, status: success, artifact: redispatched-1}
+  - {action: deliver, status: success, artifact: redispatched-2}
+dev:
+  - {action: deliver, status: success, artifact: dev-fix}
+"""
+
+
+@pytest.fixture
+def redispatch_server(tmp_path: Path):
+    yield from _serve(tmp_path, REDISPATCH_SPEC, REDISPATCH_SCRIPT)
 
 
 @pytest.fixture
@@ -979,3 +1005,139 @@ def test_F_COMM_005_metrics_expose_http_requests_errors_and_p99(server: str):
     assert "platoon_requests_total " in text
     assert "platoon_errors_total 1" in text
     assert "platoon_latency_ms_p99 " in text
+
+
+@pytest.mark.feature("F-COMM-004")
+def test_F_COMM_004_redispatch_accepts_peers_and_turns_them_into_tasks(
+    redispatch_server: str,
+):
+    status, error, headers = _request(
+        f"{redispatch_server}/api/redispatch",
+        method="POST",
+        payload={"work_package": "watchtower:platoon", "reason": "health check failed"},
+        token=None,
+        include_headers=True,
+    )
+    assert status == 401
+    assert error["error"] == "unauthorized"
+    assert headers["WWW-Authenticate"] == "Bearer"
+
+    status, error, headers = _request(
+        f"{redispatch_server}/api/redispatch",
+        include_headers=True,
+    )
+    assert status == 405
+    assert error["error"] == "method_not_allowed"
+    assert headers["Allow"] == "POST"
+
+    status, created = _request(
+        f"{redispatch_server}/api/redispatch",
+        method="POST",
+        payload={
+            "work_package": "watchtower:platoon",
+            "reason": "health check failed",
+            "service": "platoon",
+            "detail": "GET http://127.0.0.1:8080/healthz: 503",
+        },
+    )
+    assert status == 202
+    assert created["ok"] is True
+    assert created["redispatched"] is True
+    assert created["work_package"] == "watchtower:platoon"
+    assert created["reason"] == "health check failed"
+    assert created["service"] == "platoon"
+    assert created["detail"] == "GET http://127.0.0.1:8080/healthz: 503"
+    assert created["to"] == "pm"
+    assert created["task"] == created["id"]
+
+    status, task = _request(f"{redispatch_server}/tasks/{created['task']}")
+    assert status == 200
+    assert "watchtower:platoon" in task["goal"]
+    assert "health check failed" in task["goal"]
+    deadline = time.monotonic() + 10
+    while task["state"] not in {"succeeded", "failed", "cancelled"} and time.monotonic() < deadline:
+        time.sleep(0.05)
+        status, task = _request(f"{redispatch_server}/tasks/{created['task']}")
+        assert status == 200
+    assert task["state"] == "succeeded"
+    assert task["result"] == {"artifact": "redispatched-1"}
+
+    status, manual = _request(
+        f"{redispatch_server}/api/redispatch",
+        method="POST",
+        payload={"work_package": "pkg-42", "reason": "manual retry"},
+    )
+    assert status == 202
+    assert manual["task"] == "t2"
+    assert manual["to"] == "pm"
+
+    status, delegated = _request(
+        f"{redispatch_server}/api/redispatch",
+        method="POST",
+        payload={"work_package": "pkg-43", "to": "dev"},
+    )
+    assert status == 202
+    assert delegated["task"] == "t3"
+    assert delegated["to"] == "dev"
+    assert delegated["reason"] == ""
+    deadline = time.monotonic() + 10
+    while delegated["state"] not in {"succeeded", "failed", "cancelled"} and time.monotonic() < deadline:
+        time.sleep(0.05)
+        status, delegated = _request(f"{redispatch_server}/tasks/{delegated['task']}")
+        assert status == 200
+    assert delegated["state"] == "succeeded"
+    assert delegated["result"] == {"artifact": "dev-fix"}
+
+
+@pytest.mark.feature("F-COMM-004")
+def test_F_COMM_004_redispatch_rejects_malformed_requests_without_creating_tasks(
+    redispatch_server: str,
+):
+    invalid_bodies = (
+        (b"", "请求体不能为空"),
+        (b"{", "不是合法 JSON"),
+        (b"[]", "必须是 JSON 对象"),
+        (b"{}", "work_package"),
+        (b'{"work_package": ""}', "work_package"),
+        (b'{"work_package": "   "}', "work_package"),
+        (b'{"work_package": 123}', "work_package"),
+        (b'{"work_package": "pkg", "reason": 123}', "reason"),
+        (b'{"work_package": "pkg", "service": []}', "service"),
+        (b'{"work_package": "pkg", "detail": {}}', "detail"),
+        (b'{"work_package": "pkg", "to": ""}', "to"),
+        (b'{"work_package": "pkg", "to": 42}', "to"),
+    )
+    for raw, needle in invalid_bodies:
+        status, error = _request(
+            f"{redispatch_server}/api/redispatch",
+            method="POST",
+            raw=raw,
+        )
+        assert status == 400, raw
+        assert error["error"] == "invalid_request"
+        assert needle in error["reason"]
+
+    status, error = _request(
+        f"{redispatch_server}/api/redispatch",
+        method="POST",
+        payload={"work_package": "pkg", "to": "nobody"},
+    )
+    assert status == 400
+    assert error["error"] == "unknown_agent"
+
+    status, error, headers = _request(
+        f"{redispatch_server}/api/redispatch",
+        method="PUT",
+        payload={},
+        include_headers=True,
+    )
+    assert status == 405
+    assert error["error"] == "method_not_allowed"
+    assert headers["Allow"] == "POST"
+
+    status, metrics = _request(f"{redispatch_server}/metrics")
+    assert status == 200
+    assert metrics["tasks"]["total"] == 0
+    status, error = _request(f"{redispatch_server}/tasks/t1")
+    assert status == 404
+    assert error["error"] == "unknown_task"

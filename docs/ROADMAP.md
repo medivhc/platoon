@@ -11,8 +11,9 @@ P64-par-docs 完成新用户上手路径与文档一致性复走，P65-par-ux �
 用户文档检查，P65-par-board 刷新 Windows/Android 平台验收看板并补平台 smoke 契约边界，
 P69 复跑 API 套件关键路径基准并用同负载 A/B 筛查回归，
 P71 新增并发/异常注入边界测试并完成一轮小规模压测，
-P83 补齐 macOS CI 矩阵与跨平台 PowerShell 语法守护；
-全量测试 `811 passed, 5 skipped`，MVP 功能点覆盖 `51/51`。
+P83 补齐 macOS CI 矩阵与跨平台 PowerShell 语法守护，
+P84 补齐 I3/I4 重派入口 `POST /api/redispatch`；
+全量测试 `818 passed, 5 skipped`，MVP 功能点覆盖 `51/51`。
 
 ## P46 · GA 打磨（`p46-ga-polish`）
 
@@ -787,4 +788,42 @@ liveness、统一版本、带 HTTP 请求观测的指标与 tracekit NDJSON 尾�
   解析器直接读取；platoon 的 `trace` 指向新增的 `/api/trace/tail`。
 - 全量测试 `811 passed, 4 skipped`；验收记录：
   [`docs/acceptance/p82-i2-standard-interfaces.md`](acceptance/p82-i2-standard-interfaces.md)。
+
+## P84 · I3/I4 重派入口（`p84-i3-redispatch`）
+
+**主题**：在最新 `origin/main@b8d38b6` 上补齐 platoon 的 `POST /api/redispatch`，让
+nexus-ui（I3）驾驶舱与 watchtower-go（I4）巡检器的重派调用链真正落到组织任务；
+同时修复 P83 合并遗留的测试支撑重复定义，恢复全量测试与文档计数一致。
+
+### 目标清单
+
+- [x] 基于 `origin/main@b8d38b6` 新建 `p84-i3-redispatch`，不直接修改或推送 `main`。
+- [x] 先补回归用例：鉴权失败、非法 JSON / 字段、合法重派返回 `202` 与任务快照、
+      非法方法与未知角色不创建任务。
+- [x] 新增 `POST /api/redispatch`：请求体 `work_package` 必填且非空，可选 `reason`、
+      `service`、`detail` 与 `to`；省略 `to` 时交给组织根角色。
+- [x] 成功时生成正常组织任务（可查询、可录制回放），返回 `ok` / `redispatched` /
+      规范化字段 / `task` 与任务快照；并记录 `platoon.redispatch` trace 事件。
+- [x] 沿用共享令牌鉴权、`invalid_request` / `unknown_agent` / `method_not_allowed`
+      错误语义与 1 MiB 请求体上限；`GET` / `PUT` 等返回 `405` + `Allow: POST`。
+- [x] 修复 `tests/support/cli.py` 中 P83 合并遗留的 `process_env` / `cli_env` /
+      `free_port` 重复定义与 `project_version(root)` 参数缺失。
+- [x] 同步 README、用户指南、INTEGRATION、集成注册表、OPS、TRACING、CHANGELOG、
+      路线图与验收记录，并更新当前测试计数。
+- [x] 全量测试、ruff、format、mypy、trace、docs、健康度与 CLI 示例检查全绿。
+
+### 非目标
+
+- 不改变任务状态机、任务路由、错误码语义、录制格式与成员权限矩阵。
+- 不引入新构建链或外部运行时依赖；不接入真实集群故障注入（I5 / G-INT 真实闭环另行列账）。
+- 不创建 tag、不调整版本号、不直接修改或推送 `main`。
+
+### 执行结果（2026-12-19）
+
+- 新增 2 条 HTTP 契约用例，覆盖 nexus-ui / watchtower-go 请求形状（含 `service` / `detail` /
+  `to`）、鉴权、合法重派创建可执行任务、12 类非法请求与未知角色、方法不允许与无副作用。
+- `POST /api/redispatch` 返回 `202` JSON，附带 `ok: true`、`redispatched: true`、`task` 与
+  完整任务快照；GET / PUT 返回 `405` 且 `Allow: POST`。
+- 全量测试 `818 passed, 5 skipped`；验收记录：
+  [`docs/acceptance/p84-i3-redispatch.md`](acceptance/p84-i3-redispatch.md)。
 

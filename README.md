@@ -8,7 +8,7 @@
 > token 邀请与浏览器接受页、成员分页筛选、移除/角色变更与可查询审计日志；
 > HTTP 渠道提供 `/metrics`（JSON/Prometheus）与 `/dashboard` 发布后监控视图。
 
-> 仓库按 spec-driven TDD 推进，当前 `811 passed, 5 skipped`，MVP 功能点覆盖 `51/51`。
+> 仓库按 spec-driven TDD 推进，当前 `818 passed, 5 skipped`，MVP 功能点覆盖 `51/51`。
 
 **第一次使用按这个顺序走：**
 
@@ -247,6 +247,9 @@ curl -s -H "Authorization: Bearer secret" "localhost:8080/metrics?format=prometh
 （同样需要令牌；本地未设置令牌时直接可访问）。
 
 - `POST /tasks` 与 `POST /webhook` 等价：提交 `goal`、`acceptance`、`to`，返回 `202` 与任务快照。
+- `POST /api/redispatch` 供驾驶舱与巡检器重派：提交 `work_package`（可选 `reason`、`service`、
+  `detail` 与承接角色 `to`），生成组织任务并返回 `202` 与任务快照；非法请求返回
+  `400 invalid_request`，未知角色返回 `400 unknown_agent`。
 - `GET /tasks/<id>` 查询任务；`GET /usage[?agent=pm]` 返回预算与用量明细；`GET /health`、`/healthz` 与 `/version` 无需鉴权。
 - `GET /metrics` 返回版本、运行时长、任务状态计数、审批积压、角色状态、预算、监督状态与
   HTTP 请求观测（`requests_total`、`errors_total`、`latency_ms_p99`）；加 `?format=prometheus`
@@ -455,6 +458,7 @@ python scripts/rolling_upgrade.py status --root /srv/platoon --json  # 升级/�
 - [跨平台支持](docs/PLATFORMS.md)：Windows/PowerShell、Android/Termux、路径/shell/信号差异与 CI 矩阵
 - [跨平台冒烟（2026-12）](docs/cross-platform.md)：Linux / Termux arm64 实测，Windows/macOS 覆盖边界与复现命令
 - [W-40 跨平台矩阵补齐（P83）](docs/acceptance/p83-xplat-macos.md)：macOS CI 矩阵、跨平台 PowerShell 语法守护与回归证据
+- [I3/I4 重派入口（P84）](docs/acceptance/p84-i3-redispatch.md)：`POST /api/redispatch` 鉴权、校验、任务转派与 nexus-ui / watchtower-go 对接证据
 - [新手教程](docs/tutorial/README.md)：安装 → 首个任务 → 验收闭环 → 成员与审批 → 回放与对比五篇，附 [FAQ](docs/tutorial/FAQ.md)
 - [5 分钟快速上手](docs/QUICKSTART.md)：安装、单命令 demo、回放、取消与清理
 - [用户指南](docs/USER-GUIDE.md)：组织声明、CLI、任务模型、频道/知识、错误码与排查

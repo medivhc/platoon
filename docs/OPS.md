@@ -20,11 +20,12 @@
 | 监控面板 | `GET /dashboard` | 人工查看 | 浏览器中的任务、审批、预算、告警与角色概览；30s 自动刷新 |
 | 待审批任务 | `GET /approvals` | 30s | 审批积压明细、打回次数与原因 |
 | 预算用量 | `GET /usage`、`GET /budget` | 60s | 预算消耗、模型调用、成本、利用率 |
+| 任务提交 / 重派 | `POST /tasks`、`/webhook`、`POST /api/redispatch` | 按需 | 下发任务或把驾驶舱/巡检异常重派为组织任务；返回 `202` 与任务快照 |
 | 单任务快照 | `GET /tasks/<id>` | 提交后按需 | 终态、结果、失败原因、`awaiting_human` 时的 `approval` |
 | 成员名册 | `GET /members` | 5m | 成员数、角色分布、邀请状态 |
 | 审计日志 | `<record-dir>/members.audit.jsonl` | 持续 tail | 接管、邀请、角色变更、拒绝与时间线 |
 | 录制文件 | `--export` / `--record-dir` 下的 JSON | 按运行 | 任务事件、模型调用、人类操作；离线统计回放成功率 |
-| tracekit 事件 | `PLATOON_TRACE_DIR` 下的 NDJSON | 持续 | 阶段耗时、派工/交付/验收、生命周期 |
+| tracekit 事件 | `PLATOON_TRACE_DIR` 下的 NDJSON | 持续 | 阶段耗时、派工/交付/验收、`platoon.redispatch` 重派、生命周期 |
 | 性能基准 | `python -m tests.bench --json`、`tools/bench.py --json` | 每周 / 每次发布 | 中位数与 p95 趋势、回归门禁 |
 | trace 尾部 | `GET /api/trace/tail?lines=200` | 看板按需 | I2/I3 标准 NDJSON 尾部；未开启 trace 时为空文本，配置令牌后需 Bearer |
 
@@ -44,7 +45,7 @@
 | `platoon_latency_ms_p99` | 最近 10000 次已完成请求的 p99 延迟（毫秒） | `/metrics` 的 `latency_ms_p99` | 同机基线突变时查慢请求 |
 | `platoon_http_errors_total{code}` | 按错误码累计 400/401/404/405/429/500 | 服务响应或访问日志 | 5xx > 0 持续 5m（P1） |
 | `platoon_http_error_ratio` | 非 2xx 请求 / 总请求 | 访问日志 | > 5% 持续 10m（P2） |
-| `platoon_rate_limited_total` | 429 次数 | `/tasks`、`/webhook` 响应 | 占提交量 > 10% 持续 10m（P2） |
+| `platoon_rate_limited_total` | 429 次数 | `/tasks`、`/webhook`、`/api/redispatch` 响应 | 占提交量 > 10% 持续 10m（P2） |
 
 `/health` 返回示例：
 
@@ -312,7 +313,8 @@ tracekit tail --dir "$PLATOON_TRACE_DIR" --level warn --json
 - `/metrics` 提供任务状态计数与审批积压，但 HTTP 仍没有任务列表接口；逐任务详情请用
   `GET /tasks/<id>` 与 `GET /approvals`，离线统计可继续使用录制、审计或 tracekit。
 - 任务快照没有创建时间，审批等待时长是监控侧首次观察到的时间下界。
-- `/healthz`、`/health` 与 `/version` 无需令牌；`/metrics`、`/api/trace/tail` 与 `/dashboard` 和其它业务接口一样受 Bearer 令牌保护；浏览器不会自动带令牌，
+- `/healthz`、`/health` 与 `/version` 无需令牌；`/metrics`、`/api/trace/tail`、`/api/redispatch`
+  与 `/dashboard` 和其它业务接口一样受 Bearer 令牌保护；浏览器不会自动带令牌，
   生产环境请通过反向代理注入 `Authorization`，不要把令牌放进 URL 或页面参数。
 - 服务默认只监听 `127.0.0.1`，不内置 TLS；对外暴露时请放在反向代理后并启用令牌。
 - 组织状态与任务表在进程内，崩溃后从 `record-dir` 恢复；重启窗口内的指标需要按不可用处理。

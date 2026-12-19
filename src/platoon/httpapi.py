@@ -38,12 +38,13 @@ from .errors import (
 )
 from .metrics_render import render_dashboard_page, render_prometheus
 from .org import Org
-from .tracing import trace_tail
+from .redispatch import DEFAULT_ACCEPTANCE, parse_redispatch, task_goal
+from .tracing import emit, trace_tail
 
 LOGGER = logging.getLogger("platoon.httpapi")
 
 _MAX_BODY_BYTES = 1 << 20  # 1 MiB
-_POST_ROUTES = {"/tasks", "/webhook"}
+_POST_ROUTES = {"/tasks", "/webhook", "/api/redispatch"}
 _GET_ROUTES = {
     "/health",
     "/healthz",
@@ -326,7 +327,51 @@ class _ApiHandler(BaseHTTPRequestHandler):
         payload = self._read_json()
         if payload is None:
             return
+        if path == "/api/redispatch":
+            self._redispatch(payload)
+            return
         self._submit(payload)
+
+    def _redispatch(self, payload: dict[str, Any]) -> None:
+        """I3/I4：接收看板/巡检的重派请求，转成组织任务并返回任务快照。"""
+        try:
+            request = parse_redispatch(payload)
+        except ValueError as exc:
+            self._error(HTTPStatus.BAD_REQUEST, ERR_INVALID_REQUEST, str(exc))
+            return
+        target = request.to or next(iter(self.org.spec.top_level_roles()), None)
+        if target is None:
+            self._error(HTTPStatus.BAD_REQUEST, ERR_INVALID_REQUEST, "组织没有可承接重派的根角色")
+            return
+        try:
+            task_id = self.org.submit(task_goal(request), DEFAULT_ACCEPTANCE, target)
+            snapshot = self.org.task(task_id)
+        except PlatoonError as exc:
+            self._platoon_error(exc)
+            return
+        emit(
+            "platoon.redispatch",
+            work_package=request.work_package,
+            reason=request.reason or None,
+            service=request.service or None,
+            detail=request.detail or None,
+            task=task_id,
+            result="queued",
+        )
+        self._send_json(
+            HTTPStatus.ACCEPTED,
+            {
+                "ok": True,
+                "redispatched": True,
+                "work_package": request.work_package,
+                "reason": request.reason,
+                "service": request.service,
+                "detail": request.detail,
+                "to": target,
+                "task": task_id,
+                **snapshot,
+            },
+        )
 
     def _unsupported_method(self) -> None:
         """未实现的方法也返回稳定 JSON 错误，而不是 BaseHTTPRequestHandler 的 501 HTML。"""

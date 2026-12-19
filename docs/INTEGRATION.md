@@ -149,6 +149,28 @@
 - 验收记录见 [`docs/acceptance/p90-i5-fwdstack-probe.md`](acceptance/p90-i5-fwdstack-probe.md)
   与 [`docs/acceptance/p90-i5-fwdstack-probe-report.md`](acceptance/p90-i5-fwdstack-probe-report.md)。
 
+### I5 真实 tun-cake / agent-runtime / agent-fleet 边界探针状态（`p91-next`）
+
+- P90 之后八个 I5 链路跳仍全部为 `contract_double`；`tun-cake` 仅通过 `--tun-cake` 执行
+  `netlink check`，daemon HTTP 表面与 `agent-runtime` / `agent-fleet` 尚未纳入真实进程
+  取证。P91 为 [`scripts/i5_netlink_rehearsal.py`](../scripts/i5_netlink_rehearsal.py)
+  新增可选 `--tun-cake-probe PATH`、`--agent-runtime PATH` 与 `--agent-fleet PATH`，
+  在隔离临时配置下分别探测真实进程并登记独立组件
+  `tun-cake-probe` / `agent-runtime-probe` / `agent-fleet-probe`（模式 `real_binary`）。
+- 探针记录的真实契约差异：tun-cake daemon 的 `/healthz` 为 JSON、`/metrics` 含
+  `tun_cake_build_info` / `tun_cake_up`、`/status` 与 `/version` 可用并写出共享 trace id 的
+  tracekit NDJSON，但 `/api/trace/tail` 为 404；agent-runtime 的公开 `/healthz`、`/version`、
+  `/metrics`（Prometheus 文本与 `?format=json`）、`/api/trace/tail` 与 Bearer `/v1/*`
+  均符合预期，tracekit `process.start` / `process.stop` / `api.request` 共享 trace id；
+  agent-fleet 的公开 `/v1/healthz` / `/v1/version` 可用、`/v1/nodes` 与 `/v1/metrics`
+  需要 Bearer 认证，但顶层 `/healthz`、`/version`、`/metrics`、`/api/trace/tail` 为 404，
+  且未接入 tracekit。
+- 八个 I5 链路跳仍全部标注 `contract_double`，真实探针不接入八跳链路，也不调用模型、
+  不运行会话/工具/沙箱任务、不注册 fleet 节点或创建任务；不宣称 I5 网络全家桶已在真实
+  八项目/真实集群完成，也不宣称 15 个项目全量真实联调完成。
+- 验收记录见 [`docs/acceptance/p91-i5-boundary-probes.md`](acceptance/p91-i5-boundary-probes.md)
+  与 [`docs/acceptance/p91-i5-boundary-probes-report.md`](acceptance/p91-i5-boundary-probes-report.md)。
+
 ## 组合接口要求（进各仓 issue 验收）
 1. /healthz 返回 {ok,status,uptime,version}
 2. /metrics 至少含 requests_total、errors_total、latency_ms_p99

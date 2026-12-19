@@ -1059,7 +1059,7 @@ def _run_tun_cake_probe(binary: str, *, tmp: Path) -> Check:
             _wait_until(
                 lambda: _http_request(f"{base}/healthz", timeout=1.0)[0] == 200,
                 timeout=20.0,
-                interval=0.05,
+                interval=0.01,
                 description="tun-cake -run 启动健康检查",
             )
         health_status, health_body = _http_request(f"{base}/healthz", timeout=2.0)
@@ -1215,7 +1215,7 @@ def _run_agent_runtime_probe(binary: str, *, tmp: Path) -> Check:
             _wait_until(
                 lambda: _http_request(f"{base}/healthz", timeout=1.0)[0] == 200,
                 timeout=20.0,
-                interval=0.05,
+                interval=0.01,
                 description="agent-runtime serve 启动健康检查",
             )
         token_path = data_dir / "api-token"
@@ -1409,7 +1409,7 @@ def _run_agent_fleet_probe(binary: str, *, tmp: Path) -> Check:
             _wait_until(
                 lambda: _http_request(f"{base}/v1/healthz", timeout=1.0)[0] == 200,
                 timeout=20.0,
-                interval=0.05,
+                interval=0.01,
                 description="agent-fleet coord 启动健康检查",
             )
         token = token_path.read_text(encoding="utf-8").strip() if token_path.is_file() else ""

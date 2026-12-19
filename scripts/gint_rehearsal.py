@@ -1246,7 +1246,7 @@ def _collect(
         fault_report = _wait_until(
             _fault_dashboard,
             timeout=10.0,
-            interval=0.1,
+            interval=0.02,
             description="nexus-ui 展示故障与重派 trace",
         )
         row = _find_dashboard_service(fault_report, TARGET_SERVICE) or {}
@@ -1400,7 +1400,7 @@ def _collect(
         healthy_report = _wait_until(
             _healthy_dashboard,
             timeout=10.0,
-            interval=0.1,
+            interval=0.02,
             description="nexus-ui 展示修复后全健康与 trace 留存",
         )
         row = _find_dashboard_service(healthy_report, TARGET_SERVICE) or {}

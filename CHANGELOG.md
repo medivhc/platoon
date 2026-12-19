@@ -3,6 +3,23 @@
 本文件记录 Platoon 对外可见的变更。格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，
 版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [Unreleased]
+
+### 当前基线
+
+- 全量测试 `811 passed, 5 skipped`，MVP 功能点覆盖 `51/51`。
+
+### 跨平台
+
+- W-40 / P83 补齐跨平台矩阵：CI `test` 任务加入 `macos-latest`（Python 3.11/3.12/3.13）；
+  `tests/platform` 新增 macOS `platform_name()` 与 POSIX `bash` shell 分支单测；新增
+  `tests/platform/test_powershell_syntax.py`，在任意装有 `pwsh` / `powershell` 的环境解析
+  6 个 Windows 入口脚本，无 PowerShell 时明确跳过；平台验收看板新增 PS-11 行并更新
+  Linux / Android 证据，详见 [`docs/acceptance/p83-xplat-macos.md`](docs/acceptance/p83-xplat-macos.md)。
+- 修复 P70 测试工具重构遗留：`tests/support/http.py` 复用 `cli.free_port`、
+  `tests/support/cli.py` 的 `run_cli` 参数与调用点对齐、`tests/cli/test_http_api.py`
+  恢复 `threading` / `wait_for_approval` 导入与 `record_dir`，使全量测试恢复绿色。
+
 ## [1.2.1] - 2026-12-14
 
 本版本对外说明见 [v1.2.1 发布说明](docs/release-notes/v1.2.1.md)。

@@ -11,7 +11,8 @@ P64-par-docs 完成新用户上手路径与文档一致性复走，P65-par-ux �
 用户文档检查，P65-par-board 刷新 Windows/Android 平台验收看板并补平台 smoke 契约边界，
 P69 复跑 API 套件关键路径基准并用同负载 A/B 筛查回归，
 P71 新增并发/异常注入边界测试并完成一轮小规模压测，
-全量测试 `811 passed, 4 skipped`，MVP 功能点覆盖 `51/51`。
+P83 补齐 macOS CI 矩阵与跨平台 PowerShell 语法守护；
+全量测试 `811 passed, 5 skipped`，MVP 功能点覆盖 `51/51`。
 
 ## P46 · GA 打磨（`p46-ga-polish`）
 

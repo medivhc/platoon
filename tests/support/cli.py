@@ -63,6 +63,38 @@ def repo_env(*, extra: Mapping[str, str] | None = None) -> dict[str, str]:
     return env_with_pythonpath(SRC, REPO, extra=extra)
 
 
+# 旧调用点使用 ``process_env`` / ``cli_env`` 这两个名字；语义与 ``src_env`` 相同。
+def process_env(*, extra: Mapping[str, str] | None = None) -> dict[str, str]:
+    """返回让 ``python -m platoon`` 命中仓库 ``src`` 的环境。"""
+    return src_env(extra=extra)
+
+
+def cli_env(extra: Mapping[str, str] | None = None) -> dict[str, str]:
+    """返回让 ``python -m platoon`` 命中仓库 ``src`` 的环境。"""
+    return src_env(extra=extra)
+
+
+def run_cli(
+    args: Sequence[str],
+    *,
+    cwd: Path | None = None,
+    input_text: str | None = None,
+    timeout: float = 120,
+    env_extra: Mapping[str, str] | None = None,
+) -> subprocess.CompletedProcess[str]:
+    """以 ``python -m platoon`` 运行 CLI，返回完整子进程结果。"""
+    return subprocess.run(
+        [sys.executable, "-m", "platoon", *args],
+        cwd=cwd or REPO,
+        env=src_env(extra=env_extra),
+        input=input_text,
+        text=True,
+        capture_output=True,
+        timeout=timeout,
+        check=False,
+    )
+
+
 def run_command(
     args: Sequence[str],
     *,
@@ -171,7 +203,7 @@ def free_port() -> int:
         return int(sock.getsockname()[1])
 
 
-def project_version(root: Path = REPO) -> str:
+def project_version() -> str:
     """读取 ``pyproject.toml`` 中声明的项目版本。"""
     data = tomllib.loads((root / "pyproject.toml").read_text(encoding="utf-8"))
     return str(data["project"]["version"])

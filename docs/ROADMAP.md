@@ -14,7 +14,8 @@ P71 新增并发/异常注入边界测试并完成一轮小规模压测，
 P83 补齐 macOS CI 矩阵与跨平台 PowerShell 语法守护，
 P84 补齐 I3/I4 重派入口 `POST /api/redispatch`，
 P85 补齐缺 `python3-venv` 时的安装 fail-fast 与发行版安装指引；
-全量测试 `820 passed, 5 skipped`，MVP 功能点覆盖 `51/51`。
+P86 扩展长稳/回放至 48 轮并覆盖安装器 fail-fast 接口与重派 32 轮长稳，记录全量基线耗时分布；
+全量测试 `822 passed, 5 skipped`，MVP 功能点覆盖 `51/51`。
 
 ## P46 · GA 打磨（`p46-ga-polish`）
 
@@ -859,4 +860,38 @@ nexus-ui（I3）驾驶舱与 watchtower-go（I4）巡检器的重派调用链真
   “请检查网络”或 `Traceback`；`python -m venv` 失败路径同样立即中止。
 - 全量测试 `820 passed, 5 skipped`；验收记录：
   [`docs/acceptance/p85-install-venv-fail-fast.md`](acceptance/p85-install-venv-fail-fast.md)。
+
+## P86 · 长稳/回放扩展与 P85 新接口覆盖（`p86-par-stability`）
+
+**主题**：在 P85 两线合入后的最新 `origin/main` 上整理测试支撑合并遗留，继续扩展长稳/
+回放与重派循环轮次，覆盖 P85 安装器 venv/ensurepip 前置探测与 fail-fast 接口，并记录
+真实全量 pytest 基线耗时分布；不改变产品代码。
+
+### 目标清单
+
+- [x] 基于 `origin/main@b4ca640` 新建 `p86-par-stability`，不直接修改或推送 `main`。
+- [x] 收敛 P85 两条分支合并遗留的 `tests/support/cli.py` 重复定义并验证全量收集。
+- [x] 将 `tests/e2e/test_rec_stability.py` 长稳闭环从 40 轮扩展到 48 轮（96 个任务），
+      继续覆盖断线截断 `invalid_recording` 与重连原子替换后确定性回放。
+- [x] 将 `POST /api/redispatch` 长稳循环从 24 轮扩展到 32 轮并校验任务收口与指标。
+- [x] 新增安装器 12 轮重复回归，覆盖缺 `venv`、`python -m venv` 失败、缺 `ensurepip`
+      提示等 P85 新接口路径，校验无半成品目录与稳定错误提示。
+- [x] 记录修复支撑后真实基线 `821 passed, 5 skipped`（166.21s，826 collected）的目录与
+      最慢用例耗时分布。
+- [x] 新增 [`docs/acceptance/p86-par-stability.md`](acceptance/p86-par-stability.md)，同步
+      README、USER-GUIDE、PLATFORMS、CHANGELOG、跨平台看板当前计数为
+      `822 passed, 5 skipped`。
+
+### 非目标
+
+- 不修改任务状态机、调度、HTTP 路由与错误码、安装策略、录制格式、依赖或版本号。
+- 不改写历史验收记录与历史计数。
+- 不创建 tag、不直接修改或推送 `main`。
+
+### 执行结果（2026-12-19）
+
+- 全量测试 `822 passed, 5 skipped`（827 collected）；基线耗时分布见验收记录第 4 节。
+- `ruff check .`、`ruff format --check .`、`mypy`、`python tools/check_trace.py`、
+  `python tools/check_docs.py --verify-count`、`python tools/check_health.py` 全部通过。
+- 验收记录：[`docs/acceptance/p86-par-stability.md`](acceptance/p86-par-stability.md)。
 

@@ -11,7 +11,8 @@ P64-par-docs 完成新用户上手路径与文档一致性复走，P65-par-ux �
 用户文档检查，P65-par-board 刷新 Windows/Android 平台验收看板并补平台 smoke 契约边界，
 P69 复跑 API 套件关键路径基准并用同负载 A/B 筛查回归，
 P71 新增并发/异常注入边界测试并完成一轮小规模压测，
-全量测试 `801 passed, 4 skipped`，MVP 功能点覆盖 `51/51`。
+P82 修复测试支撑合并回归并补 20 轮连续任务闭环长稳回归，
+全量测试 `810 passed, 4 skipped`，MVP 功能点覆盖 `51/51`。
 
 ## P46 · GA 打磨（`p46-ga-polish`）
 
@@ -747,3 +748,35 @@ README、QUICKSTART 与五篇新手教程，修正合并后重新出现的帮助
 - 全量测试：`745 passed, 4 skipped`（749 collected，按目录分块执行）；`tests/bench`
   40 passed，`tests/acceptance` 39 passed / 3 skipped。
 - 验收记录：[`docs/acceptance/p70-perf.md`](acceptance/p70-perf.md)。
+
+## P82 · 长稳回归与测试支撑修复（`p82-par-stability`）
+
+**主题**：舰队停摆恢复后先在最新 `origin/main` 上复跑巡检，修复 P70 squash merge 在
+`tests/support` 与 HTTP API 测试中遗留的冲突残留，恢复全量测试可收集、可全绿；随后补一条
+连续 20 轮任务闭环的确定性回放长稳用例，并同步文档计数与验收记录。
+
+### 目标清单
+
+- [x] 基于 `origin/main@b396c6a` 新建 `p82-par-stability`，不直接修改或推送 `main`。
+- [x] 恢复 `tests/support/cli.py` 的唯一 `free_port()` 与 `run_cli(env_extra=...)`，
+      `tests/support/http.py` 复用同一实现，并新增自检守卫。
+- [x] 修复 `tests/cli/test_http_api.py` 缺失的 `threading` / `wait_for_approval` 导入与
+      `_serve` 的 `record_dir`，消除 main 上的 20 个 collection error。
+- [x] 在 `tests/e2e/test_rec_stability.py` 新增 20 轮连续任务闭环长稳用例，结束后导出
+      录制并用禁止调用模型的方式确定性回放。
+- [x] 修复 I2 跨仓用例的 lint / format 问题，tracekit 二进制改为环境变量 / `PATH` /
+      默认路径探测，缺失时跳过。
+- [x] 同步 README、USER-GUIDE、ROADMAP、CHANGELOG 当前测试计数并补验收记录。
+
+### 非目标
+
+- 不改变任务状态机、调度、HTTP 路由、错误码、录制格式或产品行为。
+- 不升级版本号、不创建 tag、不直接修改或推送 `main`。
+
+### 执行结果（2026-12-19）
+
+- 全量测试 `810 passed, 4 skipped`；修复前 main 存在 20 个 collection error 与 21 个
+  fixture 错误，修复后全部恢复，并新增 2 条测试（1 条长稳 e2e + 1 条支撑自检）。
+- `ruff check .`、`ruff format --check .`、`mypy`、`python tools/check_trace.py`、
+  `python tools/check_docs.py --verify-count`、`python tools/check_health.py` 全部通过。
+- 验收记录：[`docs/acceptance/p82-par-stability.md`](acceptance/p82-par-stability.md)。

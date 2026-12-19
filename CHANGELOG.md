@@ -9,9 +9,15 @@
 
 ### 当前基线
 
-- 全量测试 `801 passed, 4 skipped`，MVP 功能点覆盖 `51/51`；各迭代的历史计数保留在下方条目中。
+- 全量测试 `810 passed, 4 skipped`，MVP 功能点覆盖 `51/51`；各迭代的历史计数保留在下方条目中。
 
 ### 测试
+
+- 长稳回归与测试支撑修复（P82）：恢复 P70 合并残留的 `tests/support` 单一 `free_port`
+  与 `run_cli(env_extra=...)`，补齐 HTTP API 测试导入与 `record_dir`；新增 20 轮连续任务
+  闭环后确定性回放的长稳用例，并修正 I2 跨仓用例的 lint 与 tracekit 二进制探测。全量测试
+  `810 passed, 4 skipped`。验收记录见
+  [`docs/acceptance/p82-par-stability.md`](docs/acceptance/p82-par-stability.md)。
 
 - 损坏录制元数据的拒绝边界（P77）：新增 15 条异常注入用例，覆盖任务快照状态/打回次数/
   失败原因损坏、预算 `agents` / `total` 形状与 `used` / `limit` 类型损坏，以及模型回合

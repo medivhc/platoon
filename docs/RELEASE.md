@@ -49,6 +49,10 @@ venv 使用 `python -m venv --without-pip` 创建，不依赖 `ensurepip`；pip 
 退出码 1 导致的安装中断。两条路径都失败时脚本会提示检查网络、安装 uv 或手动安装 pip。
 已有可用 `.venv` 时可用 `--reuse` 跳过 pip 引导与安装，适合离线验收。
 
+Debian/Ubuntu 最小系统可能没有安装 `python3-venv`。`install.sh` 在创建 venv 前探测
+`venv` / `ensurepip`；缺少时立即退出并提示 `sudo apt install python3.12-venv`（或
+`python3-venv`），不会把缺失系统包误报成网络问题。
+
 安装脚本会验证：
 
 1. 解释器版本 >= 3.11；

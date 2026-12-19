@@ -26,6 +26,15 @@ command -v python3.13 || command -v python3.12 || command -v python3.11
 安装失败信息通常只会提示找不到 `setuptools` 或 pip 无法进行 editable 安装，不容易看出
 根因是解释器太旧。
 
+如果系统 Python 缺少 `venv` / `ensurepip`（常见于未安装 `python3-venv` 的 Debian/Ubuntu
+最小系统），`./install.sh` 会在创建目录前直接退出，并提示对应的安装命令，例如：
+
+```bash
+sudo apt update && sudo apt install python3.12-venv   # 或 python3-venv
+```
+
+按提示装好系统包后重试即可；不要根据“检查网络”类提示排查，venv 缺失与网络无关。
+
 ---
 
 ## 1. 安装（约 1 分钟）

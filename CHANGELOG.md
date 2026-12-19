@@ -7,7 +7,7 @@
 
 ### 当前基线
 
-- 全量测试 `818 passed, 5 skipped`，MVP 功能点覆盖 `51/51`。
+- 全量测试 `820 passed, 5 skipped`，MVP 功能点覆盖 `51/51`。
 
 ### 新增
 
@@ -21,6 +21,13 @@
 
 ### 修复
 
+- 安装前置探测（P85，issue #52）：`install.sh` 在创建 venv 前检查 `venv` / `ensurepip`；
+  缺少 `python3-venv` 或 `python -m venv` 失败时立即中止，并按 Debian/Ubuntu、
+  Fedora/RHEL/CentOS、Alpine、Arch、openSUSE 与 macOS 给出对应安装命令，不再落入
+  “请检查网络 / pip”的通用误导提示。新增 2 条回归用例，验收记录见
+  [`docs/acceptance/p85-install-venv-fail-fast.md`](docs/acceptance/p85-install-venv-fail-fast.md)。
+- 修复主线合并遗留的 `tests/support/cli.py` 导出缺失（`process_env` / `cli_env` / `run_cli`），
+  恢复测试夹具收集与 CLI 子进程辅助；对外产品行为不变。
 - 修复 P83 合并遗留的 `tests/support/cli.py` 重复定义（`process_env` / `cli_env` /
   `free_port`）与 `project_version(root)` 默认参数缺失，避免测试夹具递归与版本读取失败；
   对外产品行为不变。

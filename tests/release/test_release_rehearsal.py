@@ -119,7 +119,7 @@ def test_timeout_kills_the_whole_process_group(tmp_path: Path) -> None:
     late = tmp_path / "late.txt"
     child = (
         "import pathlib, time; "
-        f"time.sleep(0.4); pathlib.Path({str(late)!r}).write_text('late', encoding='utf-8')"
+        f"time.sleep(0.3); pathlib.Path({str(late)!r}).write_text('late', encoding='utf-8')"
     )
     parent = (
         f"import subprocess, sys, time; subprocess.Popen([sys.executable, '-c', {child!r}]); time.sleep(5)"
@@ -136,7 +136,7 @@ def test_timeout_kills_the_whole_process_group(tmp_path: Path) -> None:
     result = rehearse._run_step(step, ctx)
 
     assert result.status == "timeout"
-    time.sleep(0.6)
+    time.sleep(0.4)
     assert not late.exists(), "超时后孙进程仍在运行并写入了文件"
 
 

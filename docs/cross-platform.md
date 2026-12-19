@@ -7,7 +7,7 @@
 > Termux aarch64 镜像（QEMU binfmt，Termux CPython 3.14.10）；
 > PowerShell 7.4（Linux 容器）。
 > 范围：本机能执行的非 Linux 冒烟 + 跨平台兼容层与交付物检查；不修改业务代码。
-> 后续基线：P84 新增 HTTP 重派用例后当前全量计数为 `818 passed, 5 skipped`（见
+> 后续基线：P85 扩展长稳与重派用例后当前全量计数为 `819 passed, 5 skipped`（见
 > [README](../README.md)）；本页保留 P83 复跑证据原样。
 
 ## 1. 结论

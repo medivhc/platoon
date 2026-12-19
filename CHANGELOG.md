@@ -7,7 +7,16 @@
 
 ### 当前基线
 
-- 全量测试 `818 passed, 5 skipped`，MVP 功能点覆盖 `51/51`。
+- 全量测试 `819 passed, 5 skipped`，MVP 功能点覆盖 `51/51`。
+
+### 测试
+
+- 长稳/回放扩展与基线耗时采样（P85）：`tests/e2e/test_rec_stability.py` 的长稳闭环从
+  24 轮扩展到 40 轮（80 个任务）并继续覆盖断线截断 `invalid_recording` 与重连原子替换后
+  的确定性回放；新增 `POST /api/redispatch` 24 轮真实 HTTP 长稳用例（默认根角色与显式
+  `dev` 交替），校验任务生成、终态与指标；恢复 P84 合并丢失的 `tests/support/cli.py`
+  `process_env` / `cli_env` / `run_cli` 辅助函数；记录 818 passed 基线 171.76s 的目录耗时
+  分布。验收记录见 [`docs/acceptance/p85-par-stability.md`](docs/acceptance/p85-par-stability.md)。
 
 ### 新增
 

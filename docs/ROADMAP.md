@@ -12,8 +12,9 @@ P64-par-docs 完成新用户上手路径与文档一致性复走，P65-par-ux �
 P69 复跑 API 套件关键路径基准并用同负载 A/B 筛查回归，
 P71 新增并发/异常注入边界测试并完成一轮小规模压测，
 P83 补齐 macOS CI 矩阵与跨平台 PowerShell 语法守护，
-P84 补齐 I3/I4 重派入口 `POST /api/redispatch`；
-全量测试 `818 passed, 5 skipped`，MVP 功能点覆盖 `51/51`。
+P84 补齐 I3/I4 重派入口 `POST /api/redispatch`，
+P85 扩展长稳回放至 40 轮并覆盖重派入口 24 轮长稳与全量耗时分布；
+全量测试 `819 passed, 5 skipped`，MVP 功能点覆盖 `51/51`。
 
 ## P46 · GA 打磨（`p46-ga-polish`）
 
@@ -826,4 +827,37 @@ nexus-ui（I3）驾驶舱与 watchtower-go（I4）巡检器的重派调用链真
   完整任务快照；GET / PUT 返回 `405` 且 `Allow: POST`。
 - 全量测试 `818 passed, 5 skipped`；验收记录：
   [`docs/acceptance/p84-i3-redispatch.md`](acceptance/p84-i3-redispatch.md)。
+
+## P85 · 长稳/回放扩展与全量基线耗时采样（`p85-par-stability`）
+
+**主题**：在 P84 重派入口合入后的最新 `origin/main` 上恢复测试支撑合并回归，扩展长稳/
+回放回归轮次，覆盖 P84 新接口 `POST /api/redispatch` 的重复长稳循环，并记录基线全量
+pytest 耗时分布；不改变产品代码。
+
+### 目标清单
+
+- [x] 基于 `origin/main@aebb40d` 新建 `p85-par-stability`，不直接修改或推送 `main`。
+- [x] 恢复 P84 合并丢失的 `tests/support/cli.py` 中 `process_env` / `cli_env` / `run_cli`，
+      并修复 `project_version(root=...)` 读取传入根目录。
+- [x] 将 `tests/e2e/test_rec_stability.py` 长稳闭环从 24 轮扩展到 40 轮（80 个任务），
+      继续覆盖断线截断 `invalid_recording` 与重连原子替换后确定性回放。
+- [x] 新增 `POST /api/redispatch` 24 轮长稳 HTTP 用例，交替覆盖默认根角色与显式 `dev`
+      重派，校验任务目标、状态、交付与 `/metrics`。
+- [x] 在支撑恢复后的 `818 passed, 5 skipped` 基线记录全量运行 `171.76s` 及按测试目录、
+      最慢用例的耗时分布。
+- [x] 新增 [`docs/acceptance/p85-par-stability.md`](acceptance/p85-par-stability.md)，同步
+      README、USER-GUIDE、PLATFORMS、CHANGELOG 当前计数为 `819 passed, 5 skipped`。
+
+### 非目标
+
+- 不修改任务状态机、调度、HTTP 路由与错误码、录制格式、依赖或版本号。
+- 不改写历史验收记录与历史计数。
+- 不创建 tag、不直接修改或推送 `main`。
+
+### 执行结果（2026-12-19）
+
+- 全量测试 `819 passed, 5 skipped`（824 collected）；基线耗时分布见验收记录第 4 节。
+- `ruff check .`、`ruff format --check .`、`mypy`、`python tools/check_trace.py`、
+  `python tools/check_docs.py --verify-count`、`python tools/check_health.py` 全部通过。
+- 验收记录：[`docs/acceptance/p85-par-stability.md`](acceptance/p85-par-stability.md)。
 

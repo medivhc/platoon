@@ -412,6 +412,86 @@ exec {shlex.quote(sys.executable)} "$@"
     os.name == "nt",
     reason="检查 POSIX install.sh 的错误提示；Windows 使用 install.ps1",
 )
+def test_install_script_venv_preflight_long_run_fail_fast_is_consistent(tmp_path: Path) -> None:
+    """P85 新接口长稳回归：多轮 venv/ensurepip 探测失败路径均稳定 fail-fast 且无残留。"""
+    repo_python = shlex.quote(sys.executable)
+    missing_venv = tmp_path / "python-missing-venv"
+    missing_venv.write_text(
+        f"""#!/usr/bin/env bash
+set -e
+if [ "${{1:-}}" = "-c" ] && [[ "${{2:-}}" == *"import venv"* ]]; then
+  echo "ModuleNotFoundError: No module named 'venv'" >&2
+  exit 1
+fi
+if [ "${{1:-}}" = "-m" ] && [ "${{2:-}}" = "venv" ]; then
+  echo "venv command must not run when the venv probe fails" >&2
+  exit 99
+fi
+exec {repo_python} "$@"
+""",
+        encoding="utf-8",
+    )
+    missing_venv.chmod(0o755)
+
+    broken_venv_cmd = tmp_path / "python-venv-command-fails"
+    broken_venv_cmd.write_text(
+        f"""#!/usr/bin/env bash
+set -e
+if [ "${{1:-}}" = "-c" ] && [[ "${{2:-}}" == *"import ensurepip"* ]]; then
+  exit 0
+fi
+if [ "${{1:-}}" = "-m" ] && [ "${{2:-}}" = "venv" ]; then
+  echo "ensurepip missing while creating venv" >&2
+  exit 1
+fi
+exec {repo_python} "$@"
+""",
+        encoding="utf-8",
+    )
+    broken_venv_cmd.chmod(0o755)
+
+    missing_ensurepip = tmp_path / "python-missing-ensurepip"
+    missing_ensurepip.write_text(
+        f"""#!/usr/bin/env bash
+set -e
+if [ "${{1:-}}" = "-c" ] && [[ "${{2:-}}" == *"import ensurepip"* ]]; then
+  exit 1
+fi
+if [ "${{1:-}}" = "-m" ] && [ "${{2:-}}" = "venv" ]; then
+  echo "no pip in venv" >&2
+  exit 1
+fi
+exec {repo_python} "$@"
+""",
+        encoding="utf-8",
+    )
+    missing_ensurepip.chmod(0o755)
+
+    fake_pythons = (missing_venv, broken_venv_cmd, missing_ensurepip)
+    cycles = 12
+    for index in range(cycles):
+        fake = fake_pythons[index % len(fake_pythons)]
+        venv = tmp_path / f"venv-{index}"
+        result = _run(
+            [str(INSTALL), "--venv", str(venv), "--python", str(fake), "--no-smoke"],
+            timeout=60,
+        )
+
+        assert result.returncode != 0, index
+        assert not venv.exists(), f"失败轮次 {index} 不应留下半成品目录"
+        assert "无法创建 Python 虚拟环境" in result.stderr
+        assert "修复后重试 ./install.sh" in result.stderr
+        assert "Traceback" not in result.stderr
+        assert "请检查网络" not in result.stderr
+        if fake is missing_ensurepip:
+            assert "没有 ensurepip" in result.stdout
+            assert "bootstrap_pip.sh" in result.stdout
+
+
+@pytest.mark.skipif(
+    os.name == "nt",
+    reason="检查 POSIX install.sh 的错误提示；Windows 使用 install.ps1",
+)
 @pytest.mark.parametrize("option", ["--venv", "--python", "--wheel", "--report"])
 def test_install_script_requires_a_value_for_path_options(tmp_path: Path, option: str) -> None:
     """安装器选项缺少值时必须在创建 venv 前失败，而不是把它当成下一个参数。"""

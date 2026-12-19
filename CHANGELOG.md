@@ -7,10 +7,18 @@
 
 ### 当前基线
 
-- 全量测试 `831 passed, 6 skipped`，MVP 功能点覆盖 `51/51`。
+- 全量测试 `834 passed, 6 skipped`，MVP 功能点覆盖 `51/51`。
 
 ### 新增
 
+- I5 真实服务边界探针（P89，issue #53）：`scripts/i5_netlink_rehearsal.py` 新增
+  `--certwarden PATH` 与 `--cake-control PATH`，以隔离临时配置启动真实二进制，探测
+  healthz / readyz / version / Prometheus 指标与 Bearer 认证表面契约，并在报告与 JSON
+  摘要中分别标记 `certwarden-probe` / `cake-control-probe` 为 `real_binary`；报告逐项记录
+  与 I2 统一契约的差异（certwarden 缺 `/version` 与 `/api/trace/tail`；cake-control 使用
+  `/v1` 前缀、要求 Bearer 认证且未激活策略时 `/v1/readyz` 返回 503），八个 I5 链路跳仍
+  全部标注 `contract_double`，不宣称真实八项目或 15 项目全量联调完成。验收记录见
+  [`docs/acceptance/p89-i5-service-probes.md`](docs/acceptance/p89-i5-service-probes.md)。
 - I5 真实 `tun-cake netlink check` 接入（P88，issue #53）：`scripts/i5_netlink_rehearsal.py`
   的八个合同替身 `/metrics` 改为标准 Prometheus 文本，新增 `--tun-cake PATH` 在排练中调用
   真实二进制校验生成的 chain registry、健康、车队指标与共享 trace 文件，`--require-real`

@@ -15,8 +15,9 @@ P83 补齐 macOS CI 矩阵与跨平台 PowerShell 语法守护，
 P84 补齐 I3/I4 重派入口 `POST /api/redispatch`，
 P85 补齐缺 `python3-venv` 时的安装 fail-fast 与发行版安装指引，
 P86 补齐 G-INT 故障注入闭环排练脚本与真实 platoon / floweye / watchtower-go / nexus-ui 证据，
-P87 扩展长稳/回放与重派循环并完成全量耗时 Top-20 与最慢模块归因，P88 完成第三轮长稳回归、全量基线核对与最慢用例建议，P89 完成第四轮长稳回归并继续优化最慢用例等待路径；
-全量测试 `831 passed, 6 skipped`，MVP 功能点覆盖 `51/51`。
+P87 扩展长稳/回放与重派循环并完成全量耗时 Top-20 与最慢模块归因，P88 完成第三轮长稳回归、全量基线核对与最慢用例建议，
+P89 为 I5 网络全家桶排练补齐 certwarden / cake-control 真实服务边界探针与契约差异证据；
+全量测试 `834 passed, 6 skipped`，MVP 功能点覆盖 `51/51`。
 
 ## P46 · GA 打磨（`p46-ga-polish`）
 
@@ -960,31 +961,42 @@ nexus-ui（I3）驾驶舱与 watchtower-go（I4）巡检器的重派调用链真
   G-INT 48 轮 0.34s / 39,124 KiB。
 - 验收记录：[`docs/acceptance/p88-par-soak.md`](acceptance/p88-par-soak.md)。
 
+## P89 · I5 真实服务边界探针：certwarden 与 cake-control（`p89-next`）
 
-## P89 · 第四轮长稳回归与最慢用例持续加速（`p89-par-soak`）
-
-**主题**：在 P88-next 合入后的 `831 passed, 6 skipped` 基线上核对全量 pytest 基线，
-把长稳/回放与重派循环扩到第四轮并记录单用例耗时与内存峰值，同时把 P88 识别出的
-短等待类最慢用例从固定 sleep 改为按需轮询/缩放参数；保留真实安装旅程语义，不改产品行为。
+**主题**：P88 合入后八个 I5 链路跳仍全部为 `contract_double`；`certwarden` 与
+`cake-control` 已能以独立临时配置启动真实进程，但缺少对真实健康、就绪、认证、版本与
+指标表面契约的自动取证。P89 在同一排练脚本中追加可选真实边界探针，记录实际契约差异，
+同时保持八跳仍为明确标注的合同替身。
 
 ### 目标清单
 
-- [x] 基于 `origin/main@f26fee4` 新建 `p89-par-soak`，不修改或推送 `main`。
-- [x] 核对全量基线（837 条收集，`831 passed, 6 skipped`），修复 ROADMAP 等文档计数漂移。
-- [x] 将长稳/回放闭环由 64 轮扩展到 72 轮（144 个任务），保留断线截断恢复回放。
-- [x] 将 `POST /api/redispatch` 与 G-INT 排练链路长稳循环由 48 轮扩展到 56 轮。
-- [x] 优化过期邀请、审批等待、发布演练超时与监督 idle 用例的固定等待路径。
-- [x] 用 `/usr/bin/time -v` 记录第四轮单用例墙钟耗时与最大常驻内存峰值。
-- [x] 新增验收记录并同步 README 验收索引、ROADMAP/PLATFORMS/跨平台当前计数。
+- [x] 基于 `origin/main@f26fee4` 新建 `p89-next`，不修改或推送 `main`，不修改 sibling 仓库。
+- [x] 先补验收用例：缺失 `--certwarden` / `--cake-control` 二进制稳定拒绝、双探针
+      11/11 与契约差异报告、认证契约破坏时 9/10 失败面，并保留 P88 9/9 与
+      `--require-real` 边界。
+- [x] 为 `scripts/i5_netlink_rehearsal.py` 新增 `--certwarden PATH`：以隔离临时
+      `server.yaml` / 数据目录 / 备份目录启动 `warden-server serve`，校验 `/healthz`、
+      `/readyz`、Prometheus `/metrics`，记录 `/version` 与 `/api/trace/tail` 404 差异。
+- [x] 新增 `--cake-control PATH`：以隔离临时 SQLite / Unix socket / loopback 监听启动
+      `cake-control -config`，校验 Bearer 认证、`/v1/healthz`、`/v1/version`、未激活策略
+      时 `/v1/readyz` 503 与 Prometheus `/metrics`，记录 `/v1` 前缀与顶层 404 差异。
+- [x] 报告与 JSON 摘要分别标记 `certwarden-probe` / `cake-control-probe` 为
+      `real_binary`，八跳继续全部标注 `contract_double`，不宣称真实八项目或 15 项目完成。
+- [x] 生成真实二进制证据报告 `11/11`，同步 README、USER-GUIDE、INTEGRATION、
+      集成注册表、CHANGELOG、路线图、跨平台计数与验收索引。
+- [x] 全量测试、ruff、format、mypy、trace、docs、健康度与 CLI 示例检查全绿。
 
 ### 非目标
 
-- 不改变任务状态机、调度、HTTP 路由语义、错误码、录制格式、依赖或版本号。
-- 不跳过真实安装旅程的安装步骤；不把绝对耗时作为 CI 硬门槛；不创建 tag。
+- 不把 certwarden / cake-control 探针进程接入八跳链路，不执行策略激活、证书签发、
+  TUN 数据面或真实 tracekit 串联。
+- 不修改 platoon 产品代码、任务状态机、HTTP 契约、录制格式与版本号；不创建 tag。
 
 ### 执行结果（2026-12-19）
 
-- 全量基线 `831 passed, 6 skipped`（837 条收集）；首轮发现 ROADMAP 计数漂移并已修复。
-- 长稳 72 轮单用例 0.28s / 44,960 KiB；重派 56 轮单用例 0.30s / 38,720 KiB；
-  G-INT 56 轮 0.38s / 38,628 KiB；两 HTTP 用例同进程 0.49s / 38,704 KiB。
-- 验收记录：[`docs/acceptance/p89-par-soak.md`](acceptance/p89-par-soak.md)。
+- 真实证据：`certwarden@9835463`、`cake-control@8f764c3`、`tun-cake@a10c467` 构建的
+  二进制在 `--contract-doubles --require-real` 下 `11/11` 通过，八个 I5 链路跳仍全部为
+  `contract_double`；报告见
+  [`docs/acceptance/p89-i5-service-probes-report.md`](acceptance/p89-i5-service-probes-report.md)。
+- 全量测试 `834 passed, 6 skipped`（840 条收集）；验收记录：
+  [`docs/acceptance/p89-i5-service-probes.md`](acceptance/p89-i5-service-probes.md)。

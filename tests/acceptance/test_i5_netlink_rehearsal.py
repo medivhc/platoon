@@ -1,9 +1,11 @@
-"""P88 I5 网络全家桶链路排练脚本的验收边界。
+"""P89 I5 网络全家桶链路排练脚本的验收边界。
 
 用例只通过子进程运行 ``scripts/i5_netlink_rehearsal.py``，不 import
-``platoon`` 内部模块。八个 I5 网络服务均为明确标注的合同替身，真实
+``platoon`` 内部模块。八个 I5 网络服务跳均为明确标注的合同替身，真实
 ``platoon serve`` 提供重派入口与 tracekit，可选真实 ``tun-cake netlink check``
-校验注册表、Prometheus 指标与共享 trace；报告必须保留未宣称边界。
+校验注册表、Prometheus 指标与共享 trace；可选真实 ``certwarden`` /
+``cake-control`` 二进制运行独立边界探针，记录健康、就绪、认证、指标表面契约
+与差异，但探针不替代八跳合同替身。报告必须保留未宣称边界。
 """
 
 from __future__ import annotations
@@ -58,6 +60,8 @@ def test_i5_netlink_rehearsal_contract_doubles_cover_full_chain(tmp_path: Path) 
     assert summary["trace_id"].startswith("0x")
     assert summary["task_id"]
     assert summary["tun_cake_check"] == "not_run"
+    assert summary["certwarden_probe"] == "not_run"
+    assert summary["cake_control_probe"] == "not_run"
     assert summary["components"]["platoon"] == {
         "mode": "python_subprocess",
         "detail": "python -m platoon serve (real HTTP + trace)",
@@ -69,11 +73,13 @@ def test_i5_netlink_rehearsal_contract_doubles_cover_full_chain(tmp_path: Path) 
 
     text = report.read_text(encoding="utf-8")
     for needle in (
-        "# P88 · I5 网络全家桶链路排练报告",
+        "# P89 · I5 网络全家桶链路排练报告",
         "结论：**通过**（9/9）",
         "--contract-doubles",
         "Prometheus",
         "tun_cake_check=not_run",
+        "certwarden_probe=not_run",
+        "cake_control_probe=not_run",
         "链路执行",
         "trace 串联",
         "故障注入",
@@ -228,3 +234,276 @@ print(json.dumps({{
     assert "tun_cake_check=PASS" in text
     assert "`real_binary`" in text
     assert "真实 `tun-cake` 二进制执行的 `netlink check`" in text
+
+
+def _write_fake_certwarden(path: Path) -> Path:
+    script = """#!{python}
+import re
+import sys
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+args = sys.argv[1:]
+if len(args) != 3 or args[0] != "serve" or args[1] != "--config":
+    sys.exit(2)
+config = open(args[2], encoding="utf-8").read()
+match = re.search(r'listen:\\s*"127\\.0\\.0\\.1:(\\d+)"', config)
+if not match:
+    sys.exit(3)
+port = int(match.group(1))
+
+
+class Handler(BaseHTTPRequestHandler):
+    def log_message(self, format, *args):
+        return
+
+    def do_GET(self):
+        path = self.path.split("?", 1)[0]
+        if path == "/healthz":
+            self._send(200, "text/plain; charset=utf-8", "ok\\n")
+        elif path == "/readyz":
+            body = (
+                '{"status":"ready","checks":[{"name":"database","status":"ok"},'
+                '{"name":"master_key","status":"ok"},'
+                '{"name":"token_signing_key","status":"ok"}]}'
+            )
+            self._send(200, "application/json; charset=utf-8", body)
+        elif path == "/metrics":
+            body = (
+                "# HELP certwarden_http_requests_total HTTP requests.\\n"
+                "# TYPE certwarden_http_requests_total counter\\n"
+                'certwarden_http_requests_total{code="200",method="GET"} 3\\n'
+            )
+            self._send(200, "text/plain; charset=utf-8", body)
+        else:
+            self._send(404, "application/json; charset=utf-8", '{"error":"not_found"}')
+
+    def _send(self, status, content_type, body):
+        data = body.encode("utf-8")
+        self.send_response(status)
+        self.send_header("Content-Type", content_type)
+        self.send_header("Content-Length", str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+
+
+class Server(ThreadingHTTPServer):
+    allow_reuse_address = True
+
+
+Server(("127.0.0.1", port), Handler).serve_forever()
+"""
+    path.write_text(script.replace("{python}", sys.executable), encoding="utf-8")
+    path.chmod(0o755)
+    return path
+
+
+def _write_fake_cake_control(path: Path, *, require_bearer: bool = True) -> Path:
+    script = """#!{python}
+import json
+import re
+import sys
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+args = sys.argv[1:]
+if len(args) != 2 or args[0] != "-config":
+    sys.exit(2)
+config = open(args[1], encoding="utf-8").read()
+port = int(re.search(r'listen:\\s*"127\\.0\\.0\\.1:(\\d+)"', config).group(1))
+token = re.search(r'auth_token:\\s*"([^"]+)"', config).group(1)
+REQUIRE_BEARER = True
+
+
+def send(handler, status, content_type, body):
+    data = body.encode("utf-8")
+    handler.send_response(status)
+    handler.send_header("Content-Type", content_type)
+    handler.send_header("Content-Length", str(len(data)))
+    handler.end_headers()
+    handler.wfile.write(data)
+
+
+class Handler(BaseHTTPRequestHandler):
+    def log_message(self, format, *args):
+        return
+
+    def do_GET(self):
+        if REQUIRE_BEARER and self.headers.get("Authorization") != "Bearer " + token:
+            send(self, 401, "application/problem+json", json.dumps({
+                "type": "https://cake-control.local/errors/unauthorized",
+                "title": "unauthorized",
+                "status": 401,
+                "code": "server.unauthorized",
+                "detail": "missing or invalid bearer token",
+            }))
+            return
+        path = self.path.split("?", 1)[0]
+        if path == "/v1/healthz":
+            send(self, 200, "application/json", '{"status":"ok"}')
+        elif path == "/v1/version":
+            send(
+                self,
+                200,
+                "application/json",
+                '{"apiVersion":"cake-control/v1","version":"0.1.0-test","commit":"test","proto":1}',
+            )
+        elif path == "/v1/readyz":
+            send(self, 503, "application/problem+json", json.dumps({
+                "type": "https://cake-control.local/errors/not-ready",
+                "title": "not ready",
+                "status": 503,
+                "code": "server.not_ready",
+                "detail": "state=pending applied=0",
+                "instance": "/v1/readyz",
+            }))
+        elif path == "/metrics":
+            send(
+                self,
+                200,
+                "text/plain; version=0.0.4; charset=utf-8",
+                "# HELP cake_control_build_info Build info.\\n"
+                "# TYPE cake_control_build_info gauge\\n"
+                'cake_control_build_info{version="test",commit="test"} 1\\n',
+            )
+        else:
+            send(self, 404, "application/json", '{"error":"not_found"}')
+
+
+class Server(ThreadingHTTPServer):
+    allow_reuse_address = True
+
+
+Server(("127.0.0.1", port), Handler).serve_forever()
+"""
+    if not require_bearer:
+        script = script.replace("REQUIRE_BEARER = True", "REQUIRE_BEARER = False")
+    path.write_text(script.replace("{python}", sys.executable), encoding="utf-8")
+    path.chmod(0o755)
+    return path
+
+
+def test_i5_netlink_rehearsal_rejects_missing_service_probe_binaries(tmp_path: Path) -> None:
+    for flag, label in (
+        ("--certwarden", "certwarden 可执行文件不存在"),
+        ("--cake-control", "cake-control 可执行文件不存在"),
+    ):
+        name = flag.lstrip("-")
+        report = tmp_path / f"missing-{name}.md"
+        missing = tmp_path / f"missing-{name}"
+        result = subprocess.run(
+            [
+                sys.executable,
+                str(SCRIPT),
+                "--contract-doubles",
+                flag,
+                str(missing),
+                "--report",
+                str(report),
+            ],
+            cwd=REPO,
+            text=True,
+            capture_output=True,
+            timeout=60,
+            check=False,
+        )
+
+        assert result.returncode == 1
+        assert "Traceback" not in result.stderr
+        assert label in result.stderr
+        assert not report.exists()
+
+
+def test_i5_netlink_rehearsal_runs_real_service_boundary_probes(tmp_path: Path) -> None:
+    report = tmp_path / "p89-i5-service-probes.md"
+    certwarden = _write_fake_certwarden(tmp_path / "warden-server")
+    cake_control = _write_fake_cake_control(tmp_path / "cake-control")
+    result = subprocess.run(
+        [
+            sys.executable,
+            str(SCRIPT),
+            "--contract-doubles",
+            "--certwarden",
+            str(certwarden),
+            "--cake-control",
+            str(cake_control),
+            "--report",
+            str(report),
+            "--json",
+        ],
+        cwd=REPO,
+        text=True,
+        capture_output=True,
+        timeout=120,
+        check=False,
+    )
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    summary = json.loads(result.stdout)
+    assert summary["ok"] is True
+    assert summary["total"] == 11
+    assert summary["passed"] == 11
+    assert summary["failed"] == 0
+    assert summary["tun_cake_check"] == "not_run"
+    assert summary["certwarden_probe"] == "real_binary"
+    assert summary["cake_control_probe"] == "real_binary"
+    assert summary["components"]["certwarden-probe"] == {
+        "mode": "real_binary",
+        "detail": f"{certwarden.resolve()} serve --config <isolated-temp>/server.yaml",
+    }
+    assert summary["components"]["cake-control-probe"] == {
+        "mode": "real_binary",
+        "detail": f"{cake_control.resolve()} -config <isolated-temp>/config.yaml",
+    }
+    for hop in HOPS:
+        assert summary["components"][hop]["mode"] == "contract_double"
+    assert summary["components"]["certwarden"]["mode"] == "contract_double"
+    assert summary["components"]["cake-control"]["mode"] == "contract_double"
+
+    text = report.read_text(encoding="utf-8")
+    for needle in (
+        "# P89 · I5 网络全家桶链路排练报告",
+        "结论：**通过**（11/11）",
+        "certwarden_probe=real_binary",
+        "cake_control_probe=real_binary",
+        "真实 certwarden warden-server 边界探针",
+        "真实 cake-control 边界探针",
+        "contract_gap=healthz-text/no-version/no-trace-tail",
+        "contract_gap=v1-prefix/bearer-auth/readyz-503-before-policy/no-trace-tail",
+        "`contract_double`",
+        "不宣称 15 个项目全量真实联调完成",
+    ):
+        assert needle in text
+
+
+def test_i5_netlink_rehearsal_surfaces_service_probe_failure(tmp_path: Path) -> None:
+    report = tmp_path / "p89-i5-probe-failure.md"
+    cake_control = _write_fake_cake_control(tmp_path / "cake-control-no-auth", require_bearer=False)
+    result = subprocess.run(
+        [
+            sys.executable,
+            str(SCRIPT),
+            "--contract-doubles",
+            "--cake-control",
+            str(cake_control),
+            "--report",
+            str(report),
+            "--json",
+        ],
+        cwd=REPO,
+        text=True,
+        capture_output=True,
+        timeout=120,
+        check=False,
+    )
+
+    assert result.returncode == 1, result.stdout + result.stderr
+    summary = json.loads(result.stdout)
+    assert summary["ok"] is False
+    assert summary["total"] == 10
+    assert summary["passed"] == 9
+    assert summary["failed"] == 1
+    assert summary["cake_control_probe"] == "real_binary"
+    assert summary["certwarden_probe"] == "not_run"
+    text = report.read_text(encoding="utf-8")
+    assert "结论：**失败**（9/10）" in text
+    assert "真实 cake-control 边界探针" in text
+    assert "noauth_healthz=200" in text

@@ -13,8 +13,8 @@ P69 复跑 API 套件关键路径基准并用同负载 A/B 筛查回归，
 P71 新增并发/异常注入边界测试并完成一轮小规模压测，
 P83 补齐 macOS CI 矩阵与跨平台 PowerShell 语法守护，
 P84 补齐 I3/I4 重派入口 `POST /api/redispatch`，
-P85 扩展长稳回放至 40 轮并覆盖重派入口 24 轮长稳与全量耗时分布；
-全量测试 `819 passed, 5 skipped`，MVP 功能点覆盖 `51/51`。
+P85 补齐缺 `python3-venv` 时的安装 fail-fast 与发行版安装指引；
+全量测试 `820 passed, 5 skipped`，MVP 功能点覆盖 `51/51`。
 
 ## P46 · GA 打磨（`p46-ga-polish`）
 
@@ -828,36 +828,35 @@ nexus-ui（I3）驾驶舱与 watchtower-go（I4）巡检器的重派调用链真
 - 全量测试 `818 passed, 5 skipped`；验收记录：
   [`docs/acceptance/p84-i3-redispatch.md`](acceptance/p84-i3-redispatch.md)。
 
-## P85 · 长稳/回放扩展与全量基线耗时采样（`p85-par-stability`）
+## P85 · 安装 venv 前置探测与 fail-fast（`p85-install-venv`）
 
-**主题**：在 P84 重派入口合入后的最新 `origin/main` 上恢复测试支撑合并回归，扩展长稳/
-回放回归轮次，覆盖 P84 新接口 `POST /api/redispatch` 的重复长稳循环，并记录基线全量
-pytest 耗时分布；不改变产品代码。
+**主题**：处理 issue #52。Debian/Ubuntu 最小系统缺少 `python3-venv` 时，原 `install.sh`
+会继续创建失败的 venv 并落入“请检查网络 / pip”的通用提示，误导排查方向；本轮在最新
+`origin/main@aebb40d` 上把 venv 可用性检查前移，并给出按发行版可直接执行的修复命令。
 
 ### 目标清单
 
-- [x] 基于 `origin/main@aebb40d` 新建 `p85-par-stability`，不直接修改或推送 `main`。
-- [x] 恢复 P84 合并丢失的 `tests/support/cli.py` 中 `process_env` / `cli_env` / `run_cli`，
-      并修复 `project_version(root=...)` 读取传入根目录。
-- [x] 将 `tests/e2e/test_rec_stability.py` 长稳闭环从 24 轮扩展到 40 轮（80 个任务），
-      继续覆盖断线截断 `invalid_recording` 与重连原子替换后确定性回放。
-- [x] 新增 `POST /api/redispatch` 24 轮长稳 HTTP 用例，交替覆盖默认根角色与显式 `dev`
-      重派，校验任务目标、状态、交付与 `/metrics`。
-- [x] 在支撑恢复后的 `818 passed, 5 skipped` 基线记录全量运行 `171.76s` 及按测试目录、
-      最慢用例的耗时分布。
-- [x] 新增 [`docs/acceptance/p85-par-stability.md`](acceptance/p85-par-stability.md)，同步
-      README、USER-GUIDE、PLATFORMS、CHANGELOG 当前计数为 `819 passed, 5 skipped`。
+- [x] 基于 `origin/main@aebb40d` 新建 `p85-install-venv`，不直接修改或推送 `main`。
+- [x] 先补回归用例：模拟缺少 `venv` 模块与 `python -m venv` 执行失败两条路径。
+- [x] 创建 venv 前探测 `venv` / `ensurepip`；缺 `venv` 时在创建目录前退出，不留下半成品。
+- [x] `python -m venv --without-pip` 失败或未生成 venv 入口时立即中止，不再触发网络导向提示。
+- [x] 按 Debian/Ubuntu、Fedora/RHEL/CentOS、Alpine、Arch、openSUSE 与 macOS 给出安装命令；
+      Debian/Ubuntu 同时给出版本化 `python3.X-venv` 与 `python3-venv` 元包。
+- [x] 修复主线合并后 `tests/support/cli.py` 缺失的 `process_env` / `cli_env` / `run_cli` 导出。
+- [x] 同步 README、QUICKSTART、RELEASE、USER-GUIDE、PLATFORMS、CHANGELOG、路线图与验收记录。
+- [x] 全量测试、ruff、format、mypy、trace、docs、健康度与 CLI 示例检查全绿。
 
 ### 非目标
 
-- 不修改任务状态机、调度、HTTP 路由与错误码、录制格式、依赖或版本号。
-- 不改写历史验收记录与历史计数。
-- 不创建 tag、不直接修改或推送 `main`。
+- 不改变 `--without-pip` 与 `scripts/bootstrap_pip.sh` 的 pip 引导策略；缺 `ensurepip` 仍可继续安装。
+- 不自动调用 `sudo` 或修改系统包管理器；脚本只输出命令并退出。
+- 不改变任务状态机、HTTP 路由、录制格式与错误码语义；不创建 tag、不调整版本号。
 
 ### 执行结果（2026-12-19）
 
-- 全量测试 `819 passed, 5 skipped`（824 collected）；基线耗时分布见验收记录第 4 节。
-- `ruff check .`、`ruff format --check .`、`mypy`、`python tools/check_trace.py`、
-  `python tools/check_docs.py --verify-count`、`python tools/check_health.py` 全部通过。
-- 验收记录：[`docs/acceptance/p85-par-stability.md`](acceptance/p85-par-stability.md)。
+- 安装器回归 `tests/release/test_install_release.py`：`21 passed`（含新增 2 条 issue #52 用例）。
+- 缺 `venv` 时退出码非 0、不创建半成品 venv 目录，stderr 给出发行版安装命令且不出现
+  “请检查网络”或 `Traceback`；`python -m venv` 失败路径同样立即中止。
+- 全量测试 `820 passed, 5 skipped`；验收记录：
+  [`docs/acceptance/p85-install-venv-fail-fast.md`](acceptance/p85-install-venv-fail-fast.md)。
 

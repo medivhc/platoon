@@ -8,7 +8,7 @@
 > token 邀请与浏览器接受页、成员分页筛选、移除/角色变更与可查询审计日志；
 > HTTP 渠道提供 `/metrics`（JSON/Prometheus）与 `/dashboard` 发布后监控视图。
 
-> 仓库按 spec-driven TDD 推进，当前 `819 passed, 5 skipped`，MVP 功能点覆盖 `51/51`。
+> 仓库按 spec-driven TDD 推进，当前 `820 passed, 5 skipped`，MVP 功能点覆盖 `51/51`。
 
 **第一次使用按这个顺序走：**
 
@@ -52,6 +52,15 @@ PLATOON_PYTHON=python3.12 ./install.sh
 
 `install.sh` 创建 venv 时跳过 `ensurepip`，优先用 `uv pip`、回退 `get-pip.py` 引导 pip；全新安装
 需要网络或 uv 缓存，完全离线时用 `--reuse` 复用已安装环境。
+
+Debian/Ubuntu 的最小系统常把 venv 拆成独立包。`install.sh` 会在创建目录前探测 `venv` /
+`ensurepip`；缺少时立即中止并给出当前发行版可执行的安装命令，而不是让用户误以为网络故障：
+
+```bash
+sudo apt update && sudo apt install python3.12-venv   # 或 python3-venv
+```
+
+修复后重新执行 `./install.sh` 即可；系统上已有完整 `.venv` 时也可以用 `--reuse` 跳过创建。
 
 Windows 10/11 使用 PowerShell 等价入口：
 
@@ -394,6 +403,7 @@ CLI 错误固定为两行：`<错误码>: <原因>` 和 `提示：<下一步动�
 | 现象 | 处理 |
 | --- | --- |
 | `platoon: command not found` | 先 `source .venv/bin/activate`，或确认 `install.sh` 已完成 |
+| venv 创建失败（缺 `python3-venv`） | 按 `install.sh` 提示安装对应系统包（Ubuntu：`sudo apt install python3.12-venv`）后重试 |
 | `invalid_org_spec` | 运行 `platoon validate <spec>`，检查路径、YAML 缩进与必填字段 |
 | `model_unavailable` | 把角色 `model` 改为 `scripted`，或通过 Python API 提供模型 provider |
 | `invalid_recording` / `replay_diverged` | 用导出时的同版本与配置回放；改过声明/脚本就重新 `--export` |
@@ -459,6 +469,7 @@ python scripts/rolling_upgrade.py status --root /srv/platoon --json  # 升级/�
 - [跨平台冒烟（2026-12）](docs/cross-platform.md)：Linux / Termux arm64 实测，Windows/macOS 覆盖边界与复现命令
 - [W-40 跨平台矩阵补齐（P83）](docs/acceptance/p83-xplat-macos.md)：macOS CI 矩阵、跨平台 PowerShell 语法守护与回归证据
 - [I3/I4 重派入口（P84）](docs/acceptance/p84-i3-redispatch.md)：`POST /api/redispatch` 鉴权、校验、任务转派与 nexus-ui / watchtower-go 对接证据
+- [安装前置探测与 venv fail-fast（P85）](docs/acceptance/p85-install-venv-fail-fast.md)：缺 `python3-venv` 时立即中止、发行版安装提示与回归证据
 - [新手教程](docs/tutorial/README.md)：安装 → 首个任务 → 验收闭环 → 成员与审批 → 回放与对比五篇，附 [FAQ](docs/tutorial/FAQ.md)
 - [5 分钟快速上手](docs/QUICKSTART.md)：安装、单命令 demo、回放、取消与清理
 - [用户指南](docs/USER-GUIDE.md)：组织声明、CLI、任务模型、频道/知识、错误码与排查

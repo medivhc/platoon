@@ -339,6 +339,79 @@ def test_install_script_reuse_rejects_a_venv_without_the_platoon_entry(tmp_path:
     os.name == "nt",
     reason="检查 POSIX install.sh 的错误提示；Windows 使用 install.ps1",
 )
+def test_install_script_fails_fast_when_venv_module_is_missing(tmp_path: Path) -> None:
+    """issue #52：缺 python3-venv 时在创建目录前失败，并给出对应系统的安装命令。"""
+    fake = tmp_path / "python-missing-venv"
+    fake.write_text(
+        f"""#!/usr/bin/env bash
+set -e
+if [ "${{1:-}}" = "-c" ] && [[ "${{2:-}}" == *"import venv"* ]]; then
+  echo "ModuleNotFoundError: No module named 'venv'" >&2
+  exit 1
+fi
+if [ "${{1:-}}" = "-m" ] && [ "${{2:-}}" = "venv" ]; then
+  echo "No module named venv" >&2
+  exit 1
+fi
+exec {shlex.quote(sys.executable)} "$@"
+""",
+        encoding="utf-8",
+    )
+    fake.chmod(0o755)
+    venv = tmp_path / "venv"
+
+    result = _run(
+        [str(INSTALL), "--venv", str(venv), "--python", str(fake), "--no-smoke"],
+        timeout=60,
+    )
+
+    assert result.returncode != 0
+    assert not venv.exists(), "缺 venv 时不应留下半成品目录"
+    assert "无法创建 Python 虚拟环境" in result.stderr
+    assert "python3-venv" in result.stderr
+    assert "apt install" in result.stderr or "dnf install" in result.stderr
+    assert "请检查网络" not in result.stderr
+    assert "Traceback" not in result.stderr
+
+
+@pytest.mark.skipif(
+    os.name == "nt",
+    reason="检查 POSIX install.sh 的错误提示；Windows 使用 install.ps1",
+)
+def test_install_script_reports_venv_command_failure_without_network_hint(tmp_path: Path) -> None:
+    """前置探测通过但 ``python -m venv`` 仍失败时，也要立即中止并保留 OS 提示。"""
+    fake = tmp_path / "python-venv-command-fails"
+    fake.write_text(
+        f"""#!/usr/bin/env bash
+set -e
+if [ "${{1:-}}" = "-m" ] && [ "${{2:-}}" = "venv" ]; then
+  echo "The virtual environment was not created successfully because ensurepip is not available." >&2
+  echo "apt install python3.12-venv" >&2
+  exit 1
+fi
+exec {shlex.quote(sys.executable)} "$@"
+""",
+        encoding="utf-8",
+    )
+    fake.chmod(0o755)
+    venv = tmp_path / "venv"
+
+    result = _run(
+        [str(INSTALL), "--venv", str(venv), "--python", str(fake), "--no-smoke"],
+        timeout=60,
+    )
+
+    assert result.returncode != 0
+    assert "无法创建 Python 虚拟环境" in result.stderr
+    assert "python3-venv" in result.stderr
+    assert "请检查网络" not in result.stderr
+    assert "Traceback" not in result.stderr
+
+
+@pytest.mark.skipif(
+    os.name == "nt",
+    reason="检查 POSIX install.sh 的错误提示；Windows 使用 install.ps1",
+)
 @pytest.mark.parametrize("option", ["--venv", "--python", "--wheel", "--report"])
 def test_install_script_requires_a_value_for_path_options(tmp_path: Path, option: str) -> None:
     """安装器选项缺少值时必须在创建 venv 前失败，而不是把它当成下一个参数。"""

@@ -36,9 +36,19 @@ def env_with_pythonpath(
     return env
 
 
-def src_env(*, extra: Mapping[str, str] | None = None) -> dict[str, str]:
-    """复制当前环境，只把 ``src`` 前置到 ``PYTHONPATH``。"""
+def process_env(*, extra: Mapping[str, str] | None = None) -> dict[str, str]:
+    """在继承环境上把仓库 ``src`` 放到 ``PYTHONPATH`` 最前面。"""
     return env_with_pythonpath(SRC, extra=extra)
+
+
+def src_env(*, extra: Mapping[str, str] | None = None) -> dict[str, str]:
+    """只把 ``src`` 放进 ``PYTHONPATH``，用于 ``python -m platoon``。"""
+    return process_env(extra=extra)
+
+
+def cli_env(*, extra: Mapping[str, str] | None = None) -> dict[str, str]:
+    """``process_env`` 的兼容别名；CLI 子进程只需要 ``src``。"""
+    return process_env(extra=extra)
 
 
 def repo_env(*, extra: Mapping[str, str] | None = None) -> dict[str, str]:
@@ -99,6 +109,27 @@ def run_command(
     )
 
 
+def run_cli(
+    args: Sequence[str],
+    *,
+    cwd: Path = REPO,
+    input_text: str | None = None,
+    timeout: float = 120,
+    env_extra: Mapping[str, str] | None = None,
+) -> subprocess.CompletedProcess[str]:
+    """以子进程运行 ``python -m platoon``；``cwd`` 默认为仓库根目录。"""
+    return subprocess.run(
+        [sys.executable, "-m", "platoon", *args],
+        cwd=cwd,
+        env=process_env(extra=env_extra),
+        input=input_text,
+        text=True,
+        capture_output=True,
+        timeout=timeout,
+        check=False,
+    )
+
+
 def run_python(
     script: Path,
     args: Sequence[str] = (),
@@ -115,9 +146,9 @@ def run_python(
     )
 
 
-def write_spec(tmp_path: Path, text: str, *, name: str = "org.yaml") -> Path:
-    """把内联 YAML spec 写入临时目录并返回路径。"""
-    return write_text(tmp_path / name, text)
+def write_spec(directory: Path, text: str, *, name: str = "org.yaml") -> Path:
+    """把内联 YAML spec 写入目录并返回路径。"""
+    return write_text(directory / name, text)
 
 
 def json_stdout(result: subprocess.CompletedProcess[str]) -> Any:
@@ -166,6 +197,6 @@ def free_port() -> int:
 
 
 def project_version(root: Path = REPO) -> str:
-    """读取 ``root`` 下 ``pyproject.toml`` 中声明的项目版本。"""
+    """读取 ``pyproject.toml`` 中声明的项目版本。"""
     data = tomllib.loads((root / "pyproject.toml").read_text(encoding="utf-8"))
     return str(data["project"]["version"])

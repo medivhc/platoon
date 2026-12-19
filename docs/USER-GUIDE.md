@@ -57,6 +57,10 @@ pre-commit install        # 可选：提交前自动跑 lint、类型检查、�
 `--dev` 对仓库做可编辑安装，让 `src/platoon` 的改动立即生效，并安装测试与 lint 工具。也可以手动
 执行 `pip install -e ".[dev]"`。
 
+如果系统缺少 `python3-venv`（Debian/Ubuntu 最小系统常见），`./install.sh` 会在创建目录前直接退出，
+并给出当前发行版可执行的安装命令（例如 `sudo apt update && sudo apt install python3.12-venv`），
+不会继续落入误导性的网络 / pip 报错；装好系统包后重试即可。
+
 验证安装：
 
 ```bash
@@ -79,8 +83,8 @@ python tools/check_trace.py              # 可追溯性：每个 [MVP] 功能点
 在当前分支上的预期结果（与本指南编写时一致）：
 
 ```text
-819 passed, 5 skipped                   # 不设置 PLATOON_PENDING
-819 passed, 5 skipped                   # PLATOON_PENDING=xfail
+820 passed, 5 skipped                   # 不设置 PLATOON_PENDING
+820 passed, 5 skipped                   # PLATOON_PENDING=xfail
 功能点 87 个，其中 MVP 51 个；已有测试覆盖的 MVP：51/51
 ```
 
@@ -1102,7 +1106,7 @@ python tools/check_trace.py      # 确认你引用的功能点 ID 真实存在
 ## 10. 当前能力边界
 
 下表是当前代码的真实状态（1.2.0 正式发布）。完整测试全绿：
-**819 passed / 5 skipped**（不设置 `PLATOON_PENDING` 也全绿，没有 xfailed；跳过项为 Windows 专用脚本用例、无 PowerShell 时的语法解析用例与 API 已存在的自检）。
+**820 passed / 5 skipped**（不设置 `PLATOON_PENDING` 也全绿，没有 xfailed；跳过项为 Windows 专用脚本用例、无 PowerShell 时的语法解析用例与 API 已存在的自检）。
 
 ### 已实现
 

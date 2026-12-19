@@ -8,7 +8,7 @@
 > token 邀请与浏览器接受页、成员分页筛选、移除/角色变更与可查询审计日志；
 > HTTP 渠道提供 `/metrics`（JSON/Prometheus）与 `/dashboard` 发布后监控视图。
 
-> 仓库按 spec-driven TDD 推进，当前 `843 passed, 6 skipped`，MVP 功能点覆盖 `51/51`。
+> 仓库按 spec-driven TDD 推进，当前 `846 passed, 6 skipped`，MVP 功能点覆盖 `51/51`。
 
 **第一次使用按这个顺序走：**
 
@@ -481,6 +481,7 @@ python scripts/rolling_upgrade.py status --root /srv/platoon --json  # 升级/�
 - [I5 真实 tun-cake / agent-runtime / agent-fleet 边界探针（P91）](docs/acceptance/p91-i5-boundary-probes.md)：可选真实二进制分别校验 tun-cake daemon 的 CLI/HTTP/指标/状态/tracekit、agent-runtime 的 I2 端点/Bearer 认证/tracekit 生命周期与 agent-fleet 的 `/v1` 健康/版本/节点/指标及鉴权契约差异，附 15/15 证据与八跳合同替身边界
 - [I5 真实 tracekit CLI 闭环探针（P92）](docs/acceptance/p92-i5-tracekit-probe.md)：可选真实 tracekit 二进制对隔离聚合的 platoon/八跳合同替身 NDJSON 运行 `version`/`stats`/`query`/`tail`，校验修复重放八跳共享 trace id、故障注入与重派事件并分离修复重放 trace id，附 16/16 证据与八跳合同替身边界
 - [I5 八跳故障注入矩阵（P93）](docs/acceptance/p93-i5-fault-matrix.md)：对八个 I5 链路跳逐一在独立临时环境注入 503 故障，校验故障前完成跳数、真实 platoon 重派、trace 定位、修复收口与修复重放 trace 分离，附真实探针 128/128 证据与八跳合同替身边界
+- [I5 故障 trace 边界与三类 trace 隔离（P94）](docs/acceptance/p94-i5-trace-boundary.md)：逐跳核验主 trace 在故障前跳双份 start/end、故障跳唯一 503 `netlink.hop.failed` 与后续跳不执行，`audit.fault`/`netlink.redispatch` 归属主 trace、修复重放 trace 16 条 hop 事件且 0 failed、`platoon.redispatch` 归属第 3 个独立重派 trace，附真实探针 128/128 与 trace 边界 8/8 证据
 - [新手教程](docs/tutorial/README.md)：安装 → 首个任务 → 验收闭环 → 成员与审批 → 回放与对比五篇，附 [FAQ](docs/tutorial/FAQ.md)
 - [5 分钟快速上手](docs/QUICKSTART.md)：安装、单命令 demo、回放、取消与清理
 - [用户指南](docs/USER-GUIDE.md)：组织声明、CLI、任务模型、频道/知识、错误码与排查

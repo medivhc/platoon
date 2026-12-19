@@ -7,10 +7,24 @@
 
 ### 当前基线
 
-- 全量测试 `843 passed, 6 skipped`，MVP 功能点覆盖 `51/51`。
+- 全量测试 `846 passed, 6 skipped`，MVP 功能点覆盖 `51/51`。
 
 ### 新增
 
+- I5 故障 trace 边界与三类 trace 隔离（P94，issue #53）：`scripts/i5_netlink_rehearsal.py`
+  新增主 trace / 修复重放 trace / 重派 trace 的逐事件边界证据：主 trace 故障尝试只在
+  故障跳之前的跳写双份 start/end（加初始八跳共 `17 + 2 * index` 条 hop 事件），故障跳
+  只写 1 条 `status=503` 的 `netlink.hop.failed` 且后续跳不执行；`audit.fault` 与
+  `netlink.redispatch` 归属主 trace，修复重放 trace 独立写 8 跳各 1 次 start/end、
+  0 条 failed 与 1 条 `audit.chain`，`platoon.redispatch` 归属第 3 个独立重派 trace，
+  三个 trace id 必须两两分离；真实 tracekit CLI 探针改为按主 trace / 重派 trace 过滤
+  查询并输出 `main_hops` / `main_failed` / `main_fault` / `main_netlink` /
+  `redispatch_trace` / `trace_separation` 证据。`scripts/i5_fault_matrix.py` 逐跳校验
+  `trace_boundary`、在报告新增主/修复 trace 事件列与失败明细，并新增
+  `trace_boundary_ok` / `trace_boundary_passed_hops` 及每跳事件计数字段；真实探针组合
+  矩阵 `8/8` 跳、`128/128` 检查、trace 边界 `8/8` 通过，八个 I5 链路跳仍全部为
+  `contract_double`，不宣称真实八项目或 15 项目全量真实联调完成。验收记录见
+  [`docs/acceptance/p94-i5-trace-boundary.md`](docs/acceptance/p94-i5-trace-boundary.md)。
 - I5 八跳故障注入矩阵（P93，issue #53）：新增 `scripts/i5_fault_matrix.py`，按
   quicktunnel → cake-control → tun-cake → fwdstack → certwarden → certmesh → logboat →
   gopaste 的顺序，对每一跳在独立临时环境运行

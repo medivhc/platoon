@@ -36,6 +36,7 @@
 | 21 | 安装后 CLI 错误路径 | `validate` 缺失/非法声明、`run` 非法脚本与 `record-dir`、`replay` 目录、远程审批连接失败/缺 payload | `test_cli_install_run_and_error_paths_journey` |
 | 22 | G-INT 故障注入闭环排练 | `scripts/gint_rehearsal.py --contract-doubles`（CI）/ `--require-real`（真实二进制取证） | `tests/acceptance/test_gint_rehearsal.py` |
 | 23 | I5 八跳故障注入矩阵 | `scripts/i5_fault_matrix.py --contract-doubles`（逐跳独立临时环境）/ 透传真实探针参数取证 | `tests/acceptance/test_i5_fault_matrix.py` |
+| 24 | I5 故障 trace 边界与三类 trace 隔离 | `scripts/i5_fault_matrix.py` 校验 `trace_boundary`（主 trace 故障边界、修复重放 trace 隔离、重派 trace 分离） | `tests/acceptance/test_i5_trace_boundary.py` |
 
 ## 运行
 
@@ -56,6 +57,7 @@ python scripts/e2e_release.py --report docs/acceptance/p11-release-e2e.md
 python scripts/gint_rehearsal.py --contract-doubles --report /tmp/opencode/p86-gint-rehearsal-double.md
 python scripts/gint_rehearsal.py --watchtower <watchtower> --nexus-ui <nexus-ui> --floweye <floweye> --require-real
 python scripts/i5_fault_matrix.py --contract-doubles --report /tmp/opencode/p93-i5-fault-matrix.md
+python scripts/i5_fault_matrix.py --contract-doubles --report /tmp/opencode/p94-i5-trace-boundary.md
 ```
 
 `gint_rehearsal.py` 的自动化用例只跑 `--contract-doubles`，不依赖 Go 工具链；真实二进制证据
@@ -70,7 +72,7 @@ python scripts/i5_fault_matrix.py --contract-doubles --report /tmp/opencode/p93-
 
 ## 发布前检查
 
-- [ ] 二十三条验收路径全部通过
+- [ ] 二十四条验收路径全部通过
 - [ ] `README.md` 的「5 分钟快速上手」命令与 `scripts/` 实际行为一致
 - [ ] `examples/demo/run.json` 能被当前版本回放
 - [ ] `scripts/clean.sh` 不会误删源码、`.git` 或 `examples/`

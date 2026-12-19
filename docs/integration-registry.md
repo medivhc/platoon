@@ -122,6 +122,10 @@ python scripts/i5_netlink_rehearsal.py --contract-doubles \
 python scripts/i5_fault_matrix.py --contract-doubles
 python scripts/i5_fault_matrix.py --contract-doubles --json
 python scripts/i5_fault_matrix.py --contract-doubles --hops certmesh,gopaste
+
+# P94：八跳矩阵追加故障 trace 边界与主/修复重放/重派三类 trace 隔离校验
+python scripts/i5_fault_matrix.py --contract-doubles \
+  --tracekit /path/to/tracekit --report /tmp/opencode/p94-i5-trace-boundary.md --json
 ```
 
 P89 的 certwarden / cake-control 探针使用隔离临时配置，只核对健康、就绪、认证、版本与
@@ -140,7 +144,7 @@ Prometheus 指标与 tracekit 生命周期，分别标记 `tun-cake-probe` / `ag
 [`scripts/i5_fault_matrix.py`](../scripts/i5_fault_matrix.py) 把同一排练按八个链路跳逐一
 独立执行，核对故障前完成跳数、观察 `failed_hop`、503 健康、独立重派/修复重放 trace id、
 任务收口与全链恢复，并透传 P88–P92 探针参数；矩阵报告标记 `8/8` 跳、真实探针组合
-`128/128` 项检查通过，八个 I5 链路跳仍全部为 `contract_double`。
+`128/128` 项检查通过，八个 I5 链路跳仍全部为 `contract_double`。P94 在该排练与矩阵上补齐 `trace_boundary` 核验：主 trace 故障尝试只允许故障跳前序跳双份 start/end、故障跳唯一 `status=503` 的 `netlink.hop.failed` 且后续跳不执行（hop 事件数严格为 `17 + 2 * index`），`audit.fault` / `netlink.redispatch` 归属主 trace；修复重放 trace 独立写 8 跳各 1 次 start/end、0 failed 与 1 条 `audit.chain`；`platoon.redispatch` 归属第 3 个独立重派 trace，三个 trace id 两两分离；真实 tracekit CLI 探针按主/重派 trace 分别过滤查询。矩阵逐跳校验该边界并在报告输出主/修复 trace 事件列，真实探针组合下 trace 边界 `8/8` 通过、检查 `128/128` 通过，八个 I5 链路跳仍全部为 `contract_double`，不宣称真实八项目或 15 项目全量联调完成。
 
 注册表只负责发现地址与路径，不包含令牌；需要鉴权的服务在演示/部署侧通过环境变量或
 反向代理注入凭据。I2 验收记录见

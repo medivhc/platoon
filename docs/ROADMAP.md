@@ -20,8 +20,9 @@ P89 为 I5 网络全家桶排练补齐 certwarden / cake-control 真实服务边
 P90 补齐真实 fwdstack 数据面边界探针与 I2 HTTP 契约差异证据，
 P91 补齐真实 tun-cake daemon / agent-runtime / agent-fleet 边界探针与 I2 契约差异证据，
 P92 补齐真实 tracekit CLI 闭环探针并分离修复重放 trace id，
-P93 补齐八个 I5 链路跳逐一独立注入故障的故障注入矩阵；
-全量测试 `843 passed, 6 skipped`，MVP 功能点覆盖 `51/51`。
+P93 补齐八个 I5 链路跳逐一独立注入故障的故障注入矩阵，
+P94 补齐 I5 故障 trace 边界与主/修复重放/重派三类 trace 隔离校验；
+全量测试 `846 passed, 6 skipped`，MVP 功能点覆盖 `51/51`。
 
 ## P46 · GA 打磨（`p46-ga-polish`）
 
@@ -1177,3 +1178,59 @@ P92 在同一排练脚本中追加可选真实 tracekit CLI 闭环探针，修�
   [`docs/acceptance/p93-i5-fault-matrix-report.md`](acceptance/p93-i5-fault-matrix-report.md)。
 - 全量测试 `843 passed, 6 skipped`（849 条收集）；验收记录：
   [`docs/acceptance/p93-i5-fault-matrix.md`](acceptance/p93-i5-fault-matrix.md)。
+
+## P94 · I5 故障 trace 边界与三类 trace 隔离（`p94-next`）
+
+**主题**：P93 的八跳故障矩阵已经逐跳校验故障前完成跳数、`failed_hop`、503 健康、重派与
+修复重放，但 trace 证据仍停留在事件存在与 trace id 非空：没有核验主 trace 的故障尝试是否
+严格停在目标跳（故障跳唯一 `status=503` 的 `netlink.hop.failed`、后续跳不写事件）、
+`audit.fault` / `netlink.redispatch` 是否归属主 trace、修复重放 trace 是否不含 failed、
+以及 `platoon.redispatch` 是否落在与主 trace、修复重放 trace 两两分离的第 3 个重派 trace。
+P94 在同一排练与矩阵上补齐上述 trace 边界核验，并让真实 tracekit CLI 探针按三个 trace
+分别过滤查询。
+
+### 目标清单
+
+- [x] 基于 `origin/main@b32ab14` 新建 `p94-next`，不修改或推送 `main`，不修改 sibling 仓库。
+- [x] `scripts/i5_netlink_rehearsal.py` 新增 `_trace_boundary_evidence`：核对主 trace 前序
+      跳双份 start/end、故障跳 1 条 start/end + 1 条 `status=503` failed、后续跳仅初始
+      八跳事件（主 trace hop 事件数 `17 + 2 * index`）、`audit.fault` 与
+      `netlink.redispatch` 归属主 trace；修复重放 trace 8 跳各 1 次 start/end、0 failed、
+      1 条 `audit.chain`；重派 trace 1 条 `platoon.redispatch`；主/修复/重派 trace id 两两
+      分离。JSON 摘要与报告输出 `trace_boundary` / `trace_boundary_ok`，全链收口检查纳入
+      trace 边界。
+- [x] 真实 tracekit CLI 探针改为按主 trace 查询 `netlink.hop.*`（含唯一 503 failed）、
+      `audit.fault`、`netlink.redispatch`，按重派 trace 查询 `platoon.redispatch` 并校验
+      trace 分离，详情输出 `main_hops` / `main_failed` / `main_fault` / `main_netlink` /
+      `redispatch_trace` / `trace_separation`；保持 P92 报告标题与 16 项全探针检查数量兼容。
+- [x] `scripts/i5_fault_matrix.py` 逐跳校验 `trace_boundary` 字段与三 trace 分离，报告新增
+      主/修复 trace 事件列、trace 边界说明及子排练失败检查提取，JSON 摘要新增
+      `trace_boundary_ok` / `trace_boundary_passed_hops` 与每跳事件计数字段。
+- [x] 先补验收用例：`tests/acceptance/test_i5_trace_boundary.py` 覆盖八跳矩阵 trace 边界
+      `8/8`（主 trace 事件 `17..31`）、单跳排练 `trace_boundary` 字段与报告、以及错误
+      trace 边界被矩阵稳定拒绝并写失败报告（无 traceback）。
+- [x] 生成真实探针证据报告：完整真实探针组合下矩阵 `8/8` 跳、`128/128` 检查、trace 边界
+      `8/8` 通过，真实 tracekit 单跳详情含 `main_hops=27; main_failed=1; main_fault=1;
+      main_netlink=1; trace_separation=yes`，八个 I5 链路跳仍全部 `contract_double`。
+- [x] 同步 README、USER-GUIDE 计数、INTEGRATION、集成注册表、CHANGELOG、路线图、跨平台
+      计数、验收索引与验收记录。
+- [x] 全量测试、ruff、format、mypy、trace、docs、健康度与 CLI 示例检查全绿。
+
+### 非目标
+
+- 不把任何真实服务探针或 tracekit CLI 探针接入八跳链路；trace 边界只证明合同替身写出的
+  NDJSON 与 platoon tracekit 可按三个 trace 定位故障、修复与重派，不证明真实网络数据面、
+  真实数据包转发或真实集群故障注入。
+- 不模拟同时多故障、不修改 platoon 产品代码、任务状态机、HTTP 契约、录制格式与版本号；
+  不创建 tag。
+
+### 执行结果（2026-12-20）
+
+- 真实证据：八跳故障矩阵逐跳携带完整真实探针组合，`8/8` 跳、`128/128` 检查、trace 边界
+  `8/8` 通过；每跳主 trace hop 事件分别 `17/19/21/23/25/27/29/31` 且均唯一 failed=1，
+  修复重放 trace 均 16 条 hop 事件（failed=0）与 1 条 `audit.chain`，`audit.fault` /
+  `netlink.redispatch` 各 1 条在主 trace，重派 trace 各 1 条 `platoon.redispatch`，三个
+  trace id 两两分离；八个 I5 链路跳仍全部为 `contract_double`。报告见
+  [`docs/acceptance/p94-i5-trace-boundary-report.md`](acceptance/p94-i5-trace-boundary-report.md)。
+- 全量测试 `846 passed, 6 skipped`（852 条收集）；验收记录：
+  [`docs/acceptance/p94-i5-trace-boundary.md`](acceptance/p94-i5-trace-boundary.md)。

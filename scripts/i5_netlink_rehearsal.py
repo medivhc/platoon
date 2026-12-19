@@ -525,7 +525,7 @@ class PlatoonServer:
         _wait_until(
             lambda: _http_request(f"{self.base_url}/healthz", timeout=1.0)[0] == 200,
             timeout=15.0,
-            interval=0.05,
+            interval=0.01,
             description="platoon serve 启动健康检查",
         )
 
@@ -715,7 +715,7 @@ def _run_certwarden_probe(binary: str, *, tmp: Path) -> Check:
             _wait_until(
                 lambda: _http_request(f"{base}/healthz", timeout=1.0)[0] == 200,
                 timeout=20.0,
-                interval=0.05,
+                interval=0.01,
                 description="certwarden serve 启动健康检查",
             )
         health_status, health_body = _http_request(f"{base}/healthz", timeout=2.0)
@@ -811,7 +811,7 @@ def _run_cake_control_probe(binary: str, *, tmp: Path) -> Check:
             _wait_until(
                 lambda: _http_request(f"{base}/v1/healthz", headers=auth, timeout=1.0)[0] == 200,
                 timeout=20.0,
-                interval=0.05,
+                interval=0.01,
                 description="cake-control 启动健康检查",
             )
         no_auth_status, no_auth_body = _http_request(f"{base}/v1/healthz", timeout=2.0)
@@ -1108,7 +1108,7 @@ def _collect(
                 for double in doubles.values()
             ),
             timeout=10.0,
-            interval=0.05,
+            interval=0.01,
             description="八跳合同替身健康检查",
         )
         checks.append(
@@ -1304,7 +1304,7 @@ def _collect(
         snapshot = _wait_until(
             _terminal_task,
             timeout=10.0,
-            interval=0.05,
+            interval=0.01,
             description="I5 重派任务进入终态",
         )
         result = snapshot.get("result") if isinstance(snapshot.get("result"), dict) else {}
@@ -1321,7 +1321,7 @@ def _collect(
         _wait_until(
             lambda: _http_request(f"{doubles[fault_hop].base_url}/healthz", timeout=1.0)[0] == 200,
             timeout=5.0,
-            interval=0.05,
+            interval=0.01,
             description="故障跳恢复健康",
         )
         repaired_trace_id = f"0x{time.time_ns():016x}"

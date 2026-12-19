@@ -7,10 +7,15 @@
 
 ### 当前基线
 
-- 全量测试 `828 passed, 6 skipped`，MVP 功能点覆盖 `51/51`。
+- 全量测试 `831 passed, 6 skipped`，MVP 功能点覆盖 `51/51`。
 
 ### 新增
 
+- I5 真实 `tun-cake netlink check` 接入（P88，issue #53）：`scripts/i5_netlink_rehearsal.py`
+  的八个合同替身 `/metrics` 改为标准 Prometheus 文本，新增 `--tun-cake PATH` 在排练中调用
+  真实二进制校验生成的 chain registry、健康、车队指标与共享 trace 文件，`--require-real`
+  强制要求真实检查器；真实检查器与八跳 `contract_double` 在报告与 JSON 摘要中分别标注。
+  验收记录见 [`docs/acceptance/p88-i5-tun-cake-check.md`](docs/acceptance/p88-i5-tun-cake-check.md)。
 - I5 网络全家桶链路排练（P87，issue #53）：新增 `scripts/i5_netlink_rehearsal.py`，启动真实
   `platoon serve` 与 tracekit，按隧道 → 控制策略 → 整形 → 转发 → 公网证书 → 私网身份 →
   审计 → 分享八跳执行链路，注入指定跳 503 故障并调用 `POST /api/redispatch` 重派、收口

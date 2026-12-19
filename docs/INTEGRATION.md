@@ -90,6 +90,23 @@
   宣称 15 个项目全量真实联调完成。验收记录见
   [`docs/acceptance/p87-i5-netlink.md`](acceptance/p87-i5-netlink.md)。
 
+### I5 真实 tun-cake 检查器接入状态（`p88-next`）
+
+- P87 的 `scripts/i5_netlink_rehearsal.py` 生成的 chain registry 未实际交给真实
+  `tun-cake netlink check`，且八个合同替身 `/metrics` 原为 JSON，与真实检查器按
+  Prometheus 文本解析的契约不一致。P88 将合同替身 `/metrics` 改为标准 Prometheus 文本
+  （`requests_total`、`errors_total`、`latency_ms_p99`、`i5_hops_total`）。
+- 新增 `--tun-cake PATH`：由真实 tun-cake 二进制执行
+  `netlink check -registry <临时 JSON> -trace-id <共享 trace> -json`，结果纳入
+  “trace 串联”检查，组件表以 `tun-cake-netlink-check=real_binary` 登记；`--require-real`
+  要求真实检查器存在，缺失时稳定返回 `1` 且不落报告。未指定时报告明确写出
+  `tun_cake_check=not_run`，不自动夸大为真实检查。
+- 真实证据：`tun-cake@7ea2803` 构建的二进制在 `--require-real` 下通过八跳 9/9；八个网络
+  服务跳仍全部为 `contract_double`。真实检查器只证明健康、Prometheus 指标与共享 trace
+  文件契约，不证明各网络服务的真实数据面能力，也不宣称 15 项目全量真实联调完成。
+- 验收记录见 [`docs/acceptance/p88-i5-tun-cake-check.md`](acceptance/p88-i5-tun-cake-check.md)
+  与 [`docs/acceptance/p88-i5-tun-cake-check-report.md`](acceptance/p88-i5-tun-cake-check-report.md)。
+
 ## 组合接口要求（进各仓 issue 验收）
 1. /healthz 返回 {ok,status,uptime,version}
 2. /metrics 至少含 requests_total、errors_total、latency_ms_p99

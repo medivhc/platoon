@@ -1,17 +1,20 @@
 #!/usr/bin/env python3
-"""P87 I5 网络全家桶链路排练：隧道 → 策略/整形/转发 → 证书 → 审计 → 分享。
+"""P88 I5 网络全家桶链路排练：隧道 → 策略/整形/转发 → 证书 → 审计 → 分享。
 
 排练始终启动真实 ``platoon serve`` HTTP 服务并开启 tracekit；I5 的八个网络服务
 （quicktunnel、cake-control、tun-cake、fwdstack、certwarden、certmesh、logboat、
 gopaste）当前只有 platoon 与部分单点实现，尚未形成可运行的真实全链，因此统一用
-明确标注的进程内合同替身提供 I2 接口（/healthz、/metrics、/version、
-/api/trace/tail）与链路动作，报告逐项保留 ``contract_double`` 标记。
+明确标注的进程内合同替身提供 I2 接口（/healthz、Prometheus 文本 /metrics、
+/version、/api/trace/tail）与链路动作，报告逐项保留 ``contract_double`` 标记。
+可选传入真实 ``tun-cake`` 二进制运行 ``netlink check``，验证生成的 chain registry、
+八跳 Prometheus 指标与共享 trace 文件契约；检查器真实运行不代表八个网络服务真实。
 
 演练链路：
 
 1. 启动 platoon、八个合同替身并生成 tun-cake netlink 兼容的 chain registry；
 2. 用同一个 trace id / chain id 顺序执行八跳并收集各跳产物；
-3. 验证八跳 tracekit 事件均带相同 trace id 与 chain id；
+3. 验证八跳 tracekit 事件均带相同 trace id 与 chain id；传入 ``--tun-cake`` 时
+   由真实 tun-cake 二进制执行 ``netlink check`` 校验同一注册表；
 4. 在指定跳注入一次 503 故障，确认链路停在故障跳并写入 audit.fault；
 5. 脚本调用真实 platoon ``POST /api/redispatch`` 重派工作包；
 6. 从 platoon trace 尾部定位 ``platoon.redispatch``、trace id 与任务 ID，
@@ -24,6 +27,8 @@ gopaste）当前只有 platoon 与部分单点实现，尚未形成可运行的�
 
     python scripts/i5_netlink_rehearsal.py --contract-doubles
     python scripts/i5_netlink_rehearsal.py --contract-doubles --json
+    python scripts/i5_netlink_rehearsal.py --contract-doubles \\
+        --tun-cake /tmp/opencode/p88-bin/tun-cake --require-real
     python scripts/i5_netlink_rehearsal.py --fault-hop gopaste --report /tmp/i5.md
 """
 
@@ -35,6 +40,7 @@ import json
 import os
 import platform
 import shlex
+import shutil
 import socket
 import subprocess
 import sys
@@ -51,7 +57,7 @@ from urllib.parse import urlsplit
 from urllib.request import Request, urlopen
 
 ROOT = Path(__file__).resolve().parents[1]
-DEFAULT_REPORT = ROOT / "docs" / "acceptance" / "p87-i5-netlink-rehearsal.md"
+DEFAULT_REPORT = ROOT / "docs" / "acceptance" / "p88-i5-tun-cake-check-report.md"
 CHAIN_ID = "i5-netlink"
 TERMINAL_STATES = {"succeeded", "failed", "cancelled"}
 
@@ -285,13 +291,17 @@ class HopDouble:
                 if path == "/metrics":
                     with state.lock:
                         state.requests += 1
-                    body = {
-                        "requests_total": requests,
-                        "errors_total": errors,
-                        "latency_ms_p99": 1.0,
-                        "hops_total": steps,
-                    }
-                    self._send(200, "application/json; charset=utf-8", json.dumps(body))
+                    body = (
+                        "# TYPE requests_total counter\n"
+                        f"requests_total {requests}\n"
+                        "# TYPE errors_total counter\n"
+                        f"errors_total {errors}\n"
+                        "# TYPE latency_ms_p99 gauge\n"
+                        "latency_ms_p99 1.0\n"
+                        "# TYPE i5_hops_total counter\n"
+                        f"i5_hops_total {steps}\n"
+                    )
+                    self._send(200, "text/plain; version=0.0.4; charset=utf-8", body)
                     return
                 if path == "/version":
                     with state.lock:
@@ -569,6 +579,54 @@ def _write_registry(path: Path, *, trace_id: str, doubles: dict[str, HopDouble])
     path.write_text(json.dumps(registry, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 
 
+def _resolve_tun_cake(explicit: str | None, *, contract_doubles: bool) -> str | None:
+    if explicit:
+        path = Path(explicit)
+        if not path.is_file():
+            raise ValueError(f"tun-cake 可执行文件不存在：{explicit}")
+        return str(path.resolve())
+    if contract_doubles:
+        return None
+    found = shutil.which("tun-cake")
+    return str(Path(found).resolve()) if found else None
+
+
+def _run_tun_cake_check(
+    binary: str,
+    *,
+    registry_path: Path,
+    trace_id: str,
+) -> tuple[bool, str, dict[str, Any]]:
+    command = [
+        binary,
+        "netlink",
+        "check",
+        "-registry",
+        str(registry_path),
+        "-trace-id",
+        trace_id,
+        "-json",
+    ]
+    try:
+        result = subprocess.run(command, text=True, capture_output=True, timeout=30, check=False)
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        return False, f"{type(exc).__name__}: {exc}", {}
+    payload = _json(result.stdout)
+    if result.returncode != 0 or not isinstance(payload, dict):
+        detail = (result.stderr or result.stdout or "no output").strip().splitlines()
+        return False, f"rc={result.returncode}; {' '.join(detail[-2:])}", {}
+    hops = payload.get("hops") if isinstance(payload.get("hops"), list) else []
+    failed = payload.get("failed") if isinstance(payload.get("failed"), list) else []
+    ok = payload.get("ok") is True and not failed
+    names = [str(item.get("hop", "")) for item in hops if isinstance(item, dict)]
+    all_hops = all(name in names for name in HOP_NAMES)
+    detail = (
+        f"rc={result.returncode}; ok={payload.get('ok')}; hops={len(hops)}/{len(HOPS)}; "
+        f"failed={','.join(str(item) for item in failed) or '-'}"
+    )
+    return ok and all_hops, detail, payload
+
+
 def _git(*args: str) -> str:
     try:
         result = subprocess.run(
@@ -587,6 +645,7 @@ def _collect(
     tmp: Path,
     *,
     fault_hop: str,
+    tun_cake_binary: str | None,
 ) -> tuple[list[Check], dict[str, dict[str, str]], dict[str, Any]]:
     checks: list[Check] = []
     trace_id = f"0x{time.time_ns():016x}"
@@ -618,11 +677,17 @@ def _collect(
     }
     for name, _ in HOPS:
         components[name] = {"mode": doubles[name].mode, "detail": doubles[name].detail}
+    if tun_cake_binary:
+        components["tun-cake-netlink-check"] = {
+            "mode": "real_binary",
+            "detail": f"{tun_cake_binary} netlink check -json",
+        }
 
     extra: dict[str, Any] = {
         "chain_id": CHAIN_ID,
         "fault_hop": fault_hop,
         "trace_id": trace_id,
+        "tun_cake_check": "real_binary" if tun_cake_binary else "not_run",
     }
 
     platoon = PlatoonServer(
@@ -685,15 +750,26 @@ def _collect(
             ]
             if matched:
                 traced_hops.append(name)
+        checker_ok = True
+        checker_detail = "not_run"
+        if tun_cake_binary:
+            checker_ok, checker_detail, _ = _run_tun_cake_check(
+                tun_cake_binary,
+                registry_path=registry_path,
+                trace_id=trace_id,
+            )
         checks.append(
             Check(
                 "trace 串联",
                 "八跳 tracekit 事件共享同一 trace id 与 chain id",
-                len(traced_hops) == len(HOPS) and trace_events >= len(HOPS) * 2,
+                len(traced_hops) == len(HOPS) and trace_events >= len(HOPS) * 2 and checker_ok,
                 f"hops_with_trace={len(traced_hops)}/{len(HOPS)}; events={trace_events}; "
-                f"trace={trace_id}; chain={CHAIN_ID}",
+                f"trace={trace_id}; chain={CHAIN_ID}; "
+                f"tun_cake_check={'PASS' if tun_cake_binary and checker_ok else checker_detail}",
             )
         )
+        if tun_cake_binary:
+            extra["tun_cake_check_detail"] = checker_detail
 
         doubles[fault_hop].state.set_fault(True)
         health_status, _ = _http_request(f"{doubles[fault_hop].base_url}/healthz", timeout=1.0)
@@ -962,8 +1038,16 @@ def _render(
     commit = _git("rev-parse", "--short", "HEAD")
     now = datetime.now(UTC).astimezone().strftime("%Y-%m-%d %H:%M:%S %Z")
     modes = "；".join(f"{name}={item['mode']}" for name, item in components.items())
+    has_checker = "tun-cake-netlink-check" in components
+    real_components = "`platoon serve`（真实子进程 HTTP + tracekit）"
+    if has_checker:
+        real_components += (
+            "，以及真实 `tun-cake` 二进制执行的 `netlink check`"
+            "（仅验证八跳健康、Prometheus 指标与共享 trace 文件契约，"
+            "tun-cake 跳本身仍为合同替身）"
+        )
     lines = [
-        "# P87 · I5 网络全家桶链路排练报告",
+        "# P88 · I5 网络全家桶链路排练报告",
         "",
         f"> 生成时间：{now}",
         f"> 分支 / 提交：`{branch}` / `{commit}`",
@@ -991,6 +1075,7 @@ def _render(
             f"- 修复重放 trace id：`{extra.get('repaired_trace_id', '-')}`",
             f"- 注入故障跳：`{extra.get('fault_hop', '-')}`",
             f"- 重派任务：`{extra.get('task_id', '-') or '-'}`",
+            f"- tun-cake netlink 检查：`{extra.get('tun_cake_check', 'not_run')}`",
             "",
             "## 检查明细",
             "",
@@ -1009,13 +1094,14 @@ def _render(
             "",
             "## 边界与未宣称项",
             "",
-            "- 本次真实组件只有 `platoon serve`（真实子进程 HTTP + tracekit）；"
-            "quicktunnel、cake-control、tun-cake、fwdstack、certwarden、certmesh、logboat、"
-            "gopaste 八个 I5 网络服务全部为明确标注的进程内合同替身，不是真实服务进程。",
-            "- 合同替身实现了 I2 的 `/healthz`、`/metrics`、`/version`、`/api/trace/tail` 与"
-            "链路动作，并写入 `netlink.hop.start` / `netlink.hop.end` / `audit.chain` / "
-            "`audit.fault` / `netlink.redispatch` 事件；这些结果只证明 platoon 侧重派与 "
-            "tracekit 链路的编排契约，不证明各真实网络服务的转发、证书签发、审计或分享能力。",
+            f"- 本次真实组件：{real_components}；quicktunnel、cake-control、tun-cake、"
+            "fwdstack、certwarden、certmesh、logboat、gopaste 八个 I5 网络服务仍全部为明确"
+            "标注的进程内合同替身，不是真实服务进程。",
+            "- 合同替身实现了 I2 的 `/healthz`、Prometheus 文本 `/metrics`、`/version`、"
+            "`/api/trace/tail` 与链路动作，并写入 `netlink.hop.start` / `netlink.hop.end` / "
+            "`audit.chain` / `audit.fault` / `netlink.redispatch` 事件；这些结果只证明 platoon "
+            "侧重派、tracekit 链路与 tun-cake `netlink check` 解析契约，不证明各真实网络服务"
+            "的转发、证书签发、审计或分享能力。",
             "- quicktunnel、certmesh、logboat、gopaste 当前仍是设计阶段，fwdstack 转发 daemon "
             "与 cake-control 上游接线仍未完成；本轮不宣称 I5 网络全家桶已在真实集群或真实"
             "八项目上完成，也不宣称 15 个项目全量真实联调完成。",
@@ -1029,7 +1115,7 @@ def _render(
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="P87 I5 网络全家桶链路排练")
+    parser = argparse.ArgumentParser(description="P88 I5 网络全家桶链路排练")
     parser.add_argument("--report", type=Path, default=DEFAULT_REPORT, help="Markdown 报告路径")
     parser.add_argument(
         "--fault-hop",
@@ -1039,7 +1125,17 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--contract-doubles",
         action="store_true",
-        help="显式声明八个 I5 网络服务使用合同替身（当前唯一模式）",
+        help="声明八个 I5 网络服务使用合同替身；未指定 --tun-cake 时不自动搜索检查器",
+    )
+    parser.add_argument(
+        "--tun-cake",
+        metavar="PATH",
+        help="真实 tun-cake 可执行文件，用于运行 netlink check 校验注册表与共享 trace",
+    )
+    parser.add_argument(
+        "--require-real",
+        action="store_true",
+        help="要求真实 tun-cake 可执行文件执行 netlink check",
     )
     parser.add_argument("--json", action="store_true", help="向 stdout 输出 JSON 摘要")
     args = parser.parse_args(argv)
@@ -1051,9 +1147,25 @@ def main(argv: list[str] | None = None) -> int:
         )
         return 1
 
+    try:
+        tun_cake_binary = _resolve_tun_cake(args.tun_cake, contract_doubles=args.contract_doubles)
+    except ValueError as exc:
+        print(f"错误：{exc}", file=sys.stderr)
+        return 1
+    if args.require_real and tun_cake_binary is None:
+        print(
+            "错误：--require-real 需要真实 tun-cake 可执行文件（可用 --tun-cake 指定）",
+            file=sys.stderr,
+        )
+        return 1
+
     started = time.monotonic()
-    with tempfile.TemporaryDirectory(prefix="platoon-p87-i5-") as tmp_name:
-        checks, components, extra = _collect(Path(tmp_name), fault_hop=args.fault_hop)
+    with tempfile.TemporaryDirectory(prefix="platoon-p88-i5-") as tmp_name:
+        checks, components, extra = _collect(
+            Path(tmp_name),
+            fault_hop=args.fault_hop,
+            tun_cake_binary=tun_cake_binary,
+        )
         report_text = _render(
             checks,
             components,
@@ -1079,6 +1191,7 @@ def main(argv: list[str] | None = None) -> int:
         "trace_id": extra.get("trace_id", ""),
         "fault_hop": extra.get("fault_hop", args.fault_hop),
         "task_id": extra.get("task_id", ""),
+        "tun_cake_check": extra.get("tun_cake_check", "not_run"),
     }
     if args.json:
         print(json.dumps(summary, ensure_ascii=False))

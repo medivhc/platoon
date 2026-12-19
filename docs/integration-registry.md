@@ -95,6 +95,10 @@ python scripts/gint_rehearsal.py \
 # I5 网络全家桶链路排练（真实 platoon + 八个合同替身，可切换故障跳）
 python scripts/i5_netlink_rehearsal.py --contract-doubles
 python scripts/i5_netlink_rehearsal.py --contract-doubles --fault-hop gopaste --json
+
+# P88：同一排练调用真实 tun-cake 二进制执行 netlink check（校验注册表/指标/trace）
+python scripts/i5_netlink_rehearsal.py --contract-doubles \
+  --tun-cake /path/to/tun-cake --require-real
 ```
 
 注册表只负责发现地址与路径，不包含令牌；需要鉴权的服务在演示/部署侧通过环境变量或

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""P91 I5 网络全家桶链路排练：隧道 → 策略/整形/转发 → 证书 → 审计 → 分享。
+"""P92 I5 网络全家桶链路排练：隧道 → 策略/整形/转发 → 证书 → 审计 → 分享。
 
 排练始终启动真实 ``platoon serve`` HTTP 服务并开启 tracekit；I5 的八个网络服务
 （quicktunnel、cake-control、tun-cake、fwdstack、certwarden、certmesh、logboat、
@@ -31,7 +31,10 @@ gopaste）尚未形成可运行的真实全链，因此统一用明确标注的�
     传入 ``--fwdstack`` 时追加真实 fwdstack 数据面边界探针，校验 CLI 版本/平台/配置/
     有界生命周期与 tracekit 事件并记录缺少 HTTP 标准接口的差异；
     传入 ``--tun-cake-probe`` / ``--agent-runtime`` / ``--agent-fleet`` 时追加对应的独立
-    真实边界探针，校验 HTTP/认证/指标/tracekit 表面契约并记录与 I2 标准接口的差异。
+    真实边界探针，校验 HTTP/认证/指标/tracekit 表面契约并记录与 I2 标准接口的差异；
+    传入 ``--tracekit`` 时由真实 tracekit CLI 对聚合的 platoon 与合同替身 NDJSON 运行
+    ``version`` / ``stats`` / ``query`` / ``tail``，校验八跳重放、故障注入、重派与
+    trace 快照可被真实工具查询，八跳仍全部为合同替身。
 
 用法::
 
@@ -70,7 +73,7 @@ from urllib.parse import urlsplit
 from urllib.request import Request, urlopen
 
 ROOT = Path(__file__).resolve().parents[1]
-DEFAULT_REPORT = ROOT / "docs" / "acceptance" / "p91-i5-boundary-probes-report.md"
+DEFAULT_REPORT = ROOT / "docs" / "acceptance" / "p92-i5-tracekit-probe-report.md"
 CHAIN_ID = "i5-netlink"
 TERMINAL_STATES = {"succeeded", "failed", "cancelled"}
 
@@ -161,6 +164,24 @@ def _json(text: str) -> Any:
         return json.loads(text)
     except (TypeError, ValueError):
         return None
+
+
+def _same_trace_id(value: Any, expected: str) -> bool:
+    """比较 tracekit 规范化前后的 trace id（十进制或 0x 十六进制）。"""
+
+    def _number(raw: Any) -> int | None:
+        if not isinstance(raw, str):
+            return None
+        text = raw.strip()
+        if not text:
+            return None
+        try:
+            return int(text, 16) if text.lower().startswith("0x") else int(text, 10)
+        except ValueError:
+            return None
+
+    left, right = _number(value), _number(expected)
+    return left is not None and left == right
 
 
 def _parse_trace_lines(text: str) -> list[dict[str, Any]]:
@@ -1505,6 +1526,237 @@ def _run_agent_fleet_probe(binary: str, *, tmp: Path) -> Check:
         _terminate(proc)
 
 
+def _run_tracekit_probe(
+    binary: str,
+    *,
+    tmp: Path,
+    doubles: dict[str, HopDouble],
+    platoon_trace_text: str,
+    trace_id: str,
+    repaired_trace_id: str,
+    fault_hop: str,
+    work_package: str,
+    task_id: str,
+) -> Check:
+    section = "真实服务探针"
+    title = "真实 tracekit CLI 闭环探针校验 stats/query/tail 可回溯八跳、故障注入与重派 trace"
+    probe_dir = tmp / "tracekit-probe"
+    corpus = probe_dir / "segments"
+    corpus.mkdir(parents=True, exist_ok=True)
+    env = os.environ.copy()
+
+    def _write_segment(path: Path, text: str) -> None:
+        if text and not text.endswith("\n"):
+            text += "\n"
+        path.write_text(text, encoding="utf-8")
+
+    _write_segment(corpus / "00-platoon.ndjson", platoon_trace_text)
+    for index, (name, _) in enumerate(HOPS, start=1):
+        _write_segment(
+            corpus / f"{index:02d}-{name}.ndjson",
+            doubles[name].state.trace_text(),
+        )
+
+    def _run(*args: str) -> tuple[int, str, str]:
+        return _run_cli([binary, *args], cwd=probe_dir, env=env, timeout=20.0)
+
+    try:
+        version_rc, version_out, version_err = _run("version")
+        version_line = (version_out.strip().splitlines() or [""])[0]
+        version_ok = version_rc == 0 and version_line.startswith("tracekit ")
+
+        stats_rc, stats_out, stats_err = _run("stats", "--dir", str(corpus), "--top", "0", "--json")
+        stats_payload = _json(stats_out)
+        stats_segments = stats_payload.get("segments") if isinstance(stats_payload, dict) else None
+        stats_events = stats_payload.get("events") if isinstance(stats_payload, dict) else None
+        stats_by_name = (
+            stats_payload.get("events_by_name")
+            if isinstance(stats_payload, dict) and isinstance(stats_payload.get("events_by_name"), dict)
+            else {}
+        )
+        required_events = (
+            "netlink.hop.start",
+            "netlink.hop.end",
+            "audit.chain",
+            "audit.fault",
+            "netlink.redispatch",
+            "platoon.redispatch",
+        )
+        stats_ok = (
+            stats_rc == 0
+            and isinstance(stats_payload, dict)
+            and stats_segments == len(HOPS) + 1
+            and isinstance(stats_events, int)
+            and stats_events > 0
+            and all(int(stats_by_name.get(name, 0) or 0) > 0 for name in required_events)
+        )
+
+        ts_rc, ts_out, ts_err = _run(
+            "stats",
+            "--dir",
+            str(corpus),
+            "--trace",
+            repaired_trace_id,
+            "--top",
+            "0",
+            "--json",
+        )
+        ts_payload = _json(ts_out)
+        ts_events = ts_payload.get("events") if isinstance(ts_payload, dict) else None
+        ts_by_name = (
+            ts_payload.get("events_by_name")
+            if isinstance(ts_payload, dict) and isinstance(ts_payload.get("events_by_name"), dict)
+            else {}
+        )
+        ts_starts = int(ts_by_name.get("netlink.hop.start", 0) or 0)
+        ts_ends = int(ts_by_name.get("netlink.hop.end", 0) or 0)
+        trace_stats_ok = (
+            ts_rc == 0
+            and isinstance(ts_events, int)
+            and ts_events >= len(HOPS) * 2
+            and ts_starts == len(HOPS)
+            and ts_ends == len(HOPS)
+        )
+
+        query_rc, query_out, query_err = _run(
+            "query",
+            "--dir",
+            str(corpus),
+            "--trace",
+            repaired_trace_id,
+            "--event",
+            "netlink.hop.*",
+            "--format",
+            "jsonl",
+        )
+        hop_events = _parse_trace_lines(query_out)
+        hop_names: set[str] = set()
+        hop_starts = 0
+        hop_ends = 0
+        hop_query_ok = query_rc == 0 and len(hop_events) == len(HOPS) * 2
+        for event in hop_events:
+            kv = event.get("kv") if isinstance(event.get("kv"), dict) else {}
+            hop = str(kv.get("hop") or "")
+            if not _same_trace_id(event.get("trace"), repaired_trace_id):
+                hop_query_ok = False
+            if hop not in HOP_NAMES or kv.get("chain_id") != CHAIN_ID:
+                hop_query_ok = False
+            else:
+                hop_names.add(hop)
+            if event.get("event") == "netlink.hop.start":
+                hop_starts += 1
+            elif event.get("event") == "netlink.hop.end":
+                hop_ends += 1
+            else:
+                hop_query_ok = False
+        hop_query_ok = (
+            hop_query_ok and len(hop_names) == len(HOPS) and hop_starts == len(HOPS) and hop_ends == len(HOPS)
+        )
+
+        def _query_event(name: str) -> tuple[int, list[dict[str, Any]]]:
+            rc, out, _ = _run(
+                "query",
+                "--dir",
+                str(corpus),
+                "--event",
+                name,
+                "--format",
+                "jsonl",
+            )
+            return rc, _parse_trace_lines(out)
+
+        fault_rc, fault_events = _query_event("audit.fault")
+        fault_matches = [
+            event
+            for event in fault_events
+            if isinstance(event.get("kv"), dict)
+            and event["kv"].get("chain_id") == CHAIN_ID
+            and event["kv"].get("fault_hop") == fault_hop
+        ]
+        fault_ok = fault_rc == 0 and len(fault_matches) == 1
+
+        redispatch_rc, redispatch_events = _query_event("netlink.redispatch")
+        redispatch_matches = [
+            event
+            for event in redispatch_events
+            if isinstance(event.get("kv"), dict)
+            and event["kv"].get("chain_id") == CHAIN_ID
+            and event["kv"].get("fault_hop") == fault_hop
+            and event["kv"].get("task") == task_id
+        ]
+        redispatch_ok = redispatch_rc == 0 and len(redispatch_matches) == 1
+
+        platoon_rc, platoon_events = _query_event("platoon.redispatch")
+        platoon_matches = [
+            event
+            for event in platoon_events
+            if isinstance(event.get("kv"), dict)
+            and event["kv"].get("work_package") == work_package
+            and event["kv"].get("task") == task_id
+        ]
+        platoon_query_ok = platoon_rc == 0 and len(platoon_matches) == 1
+
+        tail_rc, tail_out, tail_err = _run(
+            "tail",
+            "--dir",
+            str(corpus),
+            "--trace",
+            repaired_trace_id,
+            "-n",
+            "3",
+            "-follow=false",
+            "--json",
+        )
+        tail_events = _parse_trace_lines(tail_out)
+        tail_ok = (
+            tail_rc == 0
+            and len(tail_events) == 3
+            and all(
+                _same_trace_id(event.get("trace"), repaired_trace_id) and bool(event.get("event"))
+                for event in tail_events
+            )
+        )
+        ok = (
+            version_ok
+            and stats_ok
+            and trace_stats_ok
+            and hop_query_ok
+            and fault_ok
+            and redispatch_ok
+            and platoon_query_ok
+            and tail_ok
+        )
+        detail = (
+            f"version={version_line if version_ok else '-'}; "
+            f"stats=segments={stats_segments if stats_segments is not None else '-'},"
+            f"events={stats_events if stats_events is not None else '-'}; "
+            f"trace_stats=events={ts_events if ts_events is not None else '-'},"
+            f"hops={ts_starts}/{len(HOPS)}; "
+            f"query_hops={len(hop_events)}; "
+            f"query_hop_coverage={len(hop_names)}/{len(HOPS)}; "
+            f"query_fault={len(fault_matches)}; "
+            f"query_netlink={len(redispatch_matches)}; "
+            f"query_platoon={len(platoon_matches)}; "
+            f"tail={len(tail_events)}; trace={repaired_trace_id}; contract_gap=none"
+        )
+        if not ok:
+            stderr_tail = " | ".join(
+                text.strip().splitlines()[-1]
+                for text in (version_err, stats_err, ts_err, query_err, tail_err)
+                if text.strip()
+            )[:300]
+            detail += (
+                f"; rc=version:{version_rc},stats:{stats_rc},trace_stats:{ts_rc},"
+                f"query:{query_rc},fault:{fault_rc},redispatch:{redispatch_rc},"
+                f"platoon:{platoon_rc},tail:{tail_rc}"
+            )
+            if stderr_tail:
+                detail += f"; stderr={stderr_tail}"
+        return Check(section, title, ok, detail)
+    except Exception as exc:
+        return Check(section, title, False, f"{type(exc).__name__}: {exc}")
+
+
 def _git(*args: str) -> str:
     try:
         result = subprocess.run(
@@ -1530,6 +1782,7 @@ def _collect(
     tun_cake_probe_binary: str | None,
     agent_runtime_binary: str | None,
     agent_fleet_binary: str | None,
+    tracekit_binary: str | None,
 ) -> tuple[list[Check], dict[str, dict[str, str]], dict[str, Any]]:
     checks: list[Check] = []
     trace_id = f"0x{time.time_ns():016x}"
@@ -1603,6 +1856,13 @@ def _collect(
             "mode": "real_binary",
             "detail": f"{agent_fleet_binary} version/doctor/coord --config <isolated-temp>/config.json",
         }
+    if tracekit_binary:
+        components["tracekit-probe"] = {
+            "mode": "real_binary",
+            "detail": (
+                f"{tracekit_binary} version/stats/query/tail --dir <isolated-temp>/tracekit-probe/segments"
+            ),
+        }
 
     extra: dict[str, Any] = {
         "chain_id": CHAIN_ID,
@@ -1615,6 +1875,7 @@ def _collect(
         "tun_cake_probe": "real_binary" if tun_cake_probe_binary else "not_run",
         "agent_runtime_probe": "real_binary" if agent_runtime_binary else "not_run",
         "agent_fleet_probe": "real_binary" if agent_fleet_binary else "not_run",
+        "tracekit_probe": "real_binary" if tracekit_binary else "not_run",
     }
 
     platoon = PlatoonServer(
@@ -1852,6 +2113,9 @@ def _collect(
             description="故障跳恢复健康",
         )
         repaired_trace_id = f"0x{time.time_ns():016x}"
+        for double in doubles.values():
+            with double.state.lock:
+                double.state.trace_id = repaired_trace_id
         repaired_ok, repaired_completed, repaired_failed, repaired_artifacts, repaired_error = _run_chain(
             CHAIN_ID, repaired_trace_id, doubles
         )
@@ -1923,6 +2187,20 @@ def _collect(
             checks.append(_run_agent_runtime_probe(agent_runtime_binary, tmp=tmp))
         if agent_fleet_binary:
             checks.append(_run_agent_fleet_probe(agent_fleet_binary, tmp=tmp))
+        if tracekit_binary:
+            checks.append(
+                _run_tracekit_probe(
+                    tracekit_binary,
+                    tmp=tmp,
+                    doubles=doubles,
+                    platoon_trace_text=platoon_final_trace,
+                    trace_id=trace_id,
+                    repaired_trace_id=repaired_trace_id,
+                    fault_hop=fault_hop,
+                    work_package=str(payload["work_package"]),
+                    task_id=task_id,
+                )
+            )
         extra.update(
             {
                 "task_id": task_id,
@@ -1984,6 +2262,7 @@ def _render(
     has_tun_cake_probe = "tun-cake-probe" in components
     has_agent_runtime_probe = "agent-runtime-probe" in components
     has_agent_fleet_probe = "agent-fleet-probe" in components
+    has_tracekit_probe = "tracekit-probe" in components
     real_components = "`platoon serve`（真实子进程 HTTP + tracekit）"
     if has_checker:
         real_components += (
@@ -2033,8 +2312,16 @@ def _render(
             "并记录 `/v1` 前缀、metrics 认证与缺少标准接口/trace tail 的契约差异；"
             "agent-fleet 不属于 I5 八跳）"
         )
+    if has_tracekit_probe:
+        real_components += (
+            "，以及真实 `tracekit` CLI 闭环探针"
+            "（在隔离聚合的 platoon 与八个合同替身 NDJSON 段上运行 `version`/`stats`/"
+            "`query`/`tail`，校验修复重放八跳共享 trace id、`audit.fault`、"
+            "`netlink.redispatch` 与 `platoon.redispatch` 可被真实 CLI 查询；"
+            "tracekit 探针不替代八跳，也不证明真实网络数据面）"
+        )
     lines = [
-        "# P91 · I5 网络全家桶链路排练报告",
+        "# P92 · I5 网络全家桶链路排练报告",
         "",
         f"> 生成时间：{now}",
         f"> 分支 / 提交：`{branch}` / `{commit}`",
@@ -2069,6 +2356,7 @@ def _render(
             f"tun_cake_probe={extra.get('tun_cake_probe', 'not_run')}；"
             f"agent_runtime_probe={extra.get('agent_runtime_probe', 'not_run')}；"
             f"agent_fleet_probe={extra.get('agent_fleet_probe', 'not_run')}",
+            f"- 真实 tracekit 闭环探针：tracekit_probe={extra.get('tracekit_probe', 'not_run')}",
             "",
             "## 检查明细",
             "",
@@ -2090,8 +2378,8 @@ def _render(
             f"- 本次真实组件：{real_components}；quicktunnel、cake-control、tun-cake、"
             "fwdstack、certwarden、certmesh、logboat、gopaste 八个 I5 链路跳仍全部为明确"
             "标注的进程内合同替身，不是八跳链路使用的真实服务进程；即使运行 certwarden / "
-            "cake-control / fwdstack / tun-cake / agent-runtime / agent-fleet 边界探针，"
-            "也不会把真实探针进程接入八跳链路。",
+            "cake-control / fwdstack / tun-cake / agent-runtime / agent-fleet 边界探针或 "
+            "tracekit CLI 闭环探针，也不会把真实探针进程接入八跳链路。",
             "- 合同替身实现了 I2 的 `/healthz`、Prometheus 文本 `/metrics`、`/version`、"
             "`/api/trace/tail` 与链路动作，并写入 `netlink.hop.start` / `netlink.hop.end` / "
             "`audit.chain` / `audit.fault` / `netlink.redispatch` 事件；这些结果只证明 platoon "
@@ -2139,6 +2427,11 @@ def _render(
             "记录顶层 `/healthz`、`/version`、`/metrics`、`/api/trace/tail` 为 404 与 "
             "`/v1/metrics` 需要认证的 I2 契约差异；agent-fleet 未接入 tracekit，探针不注册"
             "节点、不创建任务、不验证调度、SSE 或 agent-runtime 真实执行链。",
+            "- 真实 `tracekit` CLI 闭环探针（`tracekit version` / `stats` / `query` / `tail`）"
+            "只读取隔离临时目录中由真实 platoon `/api/trace/tail` 与八个合同替身写出的 "
+            "NDJSON 段副本，验证同一修复重放 trace id 的八跳事件、`audit.fault`、"
+            "`netlink.redispatch` 与 `platoon.redispatch` 可由真实 CLI 统计、过滤查询并生成 "
+            "tail 快照；不证明真实网络服务写入 trace，也不接入真实八跳链路。",
             "- quicktunnel、certmesh、logboat、gopaste 当前仍是设计阶段，fwdstack 的 "
             "conntrack/NAT/端口映射与 cake-control 上游接线仍未完成；本轮不宣称 I5 网络"
             "全家桶已在真实集群或真实八项目上完成，也不宣称 15 个项目全量真实联调完成。",
@@ -2152,7 +2445,7 @@ def _render(
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="P91 I5 网络全家桶链路排练")
+    parser = argparse.ArgumentParser(description="P92 I5 网络全家桶链路排练")
     parser.add_argument("--report", type=Path, default=DEFAULT_REPORT, help="Markdown 报告路径")
     parser.add_argument(
         "--fault-hop",
@@ -2200,6 +2493,11 @@ def main(argv: list[str] | None = None) -> int:
         help="真实 agent-fleet 可执行文件，用于独立 I2 边界探针（不替代合同替身跳）",
     )
     parser.add_argument(
+        "--tracekit",
+        metavar="PATH",
+        help="真实 tracekit CLI 可执行文件，用于隔离聚合 trace 的 stats/query/tail 闭环探针",
+    )
+    parser.add_argument(
         "--require-real",
         action="store_true",
         help="要求真实 tun-cake 可执行文件执行 netlink check",
@@ -2222,6 +2520,7 @@ def main(argv: list[str] | None = None) -> int:
         tun_cake_probe_binary = _resolve_service_binary(args.tun_cake_probe, name="tun-cake-probe")
         agent_runtime_binary = _resolve_service_binary(args.agent_runtime, name="agent-runtime")
         agent_fleet_binary = _resolve_service_binary(args.agent_fleet, name="agent-fleet")
+        tracekit_binary = _resolve_service_binary(args.tracekit, name="tracekit")
     except ValueError as exc:
         print(f"错误：{exc}", file=sys.stderr)
         return 1
@@ -2233,7 +2532,7 @@ def main(argv: list[str] | None = None) -> int:
         return 1
 
     started = time.monotonic()
-    with tempfile.TemporaryDirectory(prefix="platoon-p91-i5-") as tmp_name:
+    with tempfile.TemporaryDirectory(prefix="platoon-p92-i5-") as tmp_name:
         checks, components, extra = _collect(
             Path(tmp_name),
             fault_hop=args.fault_hop,
@@ -2244,6 +2543,7 @@ def main(argv: list[str] | None = None) -> int:
             tun_cake_probe_binary=tun_cake_probe_binary,
             agent_runtime_binary=agent_runtime_binary,
             agent_fleet_binary=agent_fleet_binary,
+            tracekit_binary=tracekit_binary,
         )
         report_text = _render(
             checks,
@@ -2277,6 +2577,7 @@ def main(argv: list[str] | None = None) -> int:
         "tun_cake_probe": extra.get("tun_cake_probe", "not_run"),
         "agent_runtime_probe": extra.get("agent_runtime_probe", "not_run"),
         "agent_fleet_probe": extra.get("agent_fleet_probe", "not_run"),
+        "tracekit_probe": extra.get("tracekit_probe", "not_run"),
     }
     if args.json:
         print(json.dumps(summary, ensure_ascii=False))

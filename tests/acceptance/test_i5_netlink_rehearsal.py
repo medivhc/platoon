@@ -1,4 +1,4 @@
-"""P91 I5 网络全家桶链路排练脚本的验收边界。
+"""P92 I5 网络全家桶链路排练脚本的验收边界。
 
 用例只通过子进程运行 ``scripts/i5_netlink_rehearsal.py``，不 import
 ``platoon`` 内部模块。八个 I5 网络服务跳均为明确标注的合同替身，真实
@@ -8,7 +8,9 @@
 与差异；可选真实 ``fwdstack`` 二进制校验版本、平台、配置、有界生命周期与
 tracekit 事件并记录缺少 HTTP 接口的契约差异；可选真实 ``tun-cake`` 数据面、
 ``agent-runtime`` 与 ``agent-fleet`` 二进制运行独立 HTTP/认证/指标/tracekit 边界探针并
-记录与 I2 标准接口的差异；探针均不替代八跳合同替身。报告必须保留未宣称边界。
+记录与 I2 标准接口的差异；可选真实 ``tracekit`` CLI 对隔离聚合的 platoon/替身
+NDJSON 段运行 ``version``/``stats``/``query``/``tail`` 闭环探针；探针均不替代八跳
+合同替身。报告必须保留未宣称边界。
 """
 
 from __future__ import annotations
@@ -69,6 +71,7 @@ def test_i5_netlink_rehearsal_contract_doubles_cover_full_chain(tmp_path: Path) 
     assert summary["tun_cake_probe"] == "not_run"
     assert summary["agent_runtime_probe"] == "not_run"
     assert summary["agent_fleet_probe"] == "not_run"
+    assert summary["tracekit_probe"] == "not_run"
     assert summary["components"]["platoon"] == {
         "mode": "python_subprocess",
         "detail": "python -m platoon serve (real HTTP + trace)",
@@ -80,7 +83,7 @@ def test_i5_netlink_rehearsal_contract_doubles_cover_full_chain(tmp_path: Path) 
 
     text = report.read_text(encoding="utf-8")
     for needle in (
-        "# P91 · I5 网络全家桶链路排练报告",
+        "# P92 · I5 网络全家桶链路排练报告",
         "结论：**通过**（9/9）",
         "--contract-doubles",
         "Prometheus",
@@ -400,6 +403,7 @@ def test_i5_netlink_rehearsal_rejects_missing_service_probe_binaries(tmp_path: P
         ("--tun-cake-probe", "tun-cake-probe 可执行文件不存在"),
         ("--agent-runtime", "agent-runtime 可执行文件不存在"),
         ("--agent-fleet", "agent-fleet 可执行文件不存在"),
+        ("--tracekit", "tracekit 可执行文件不存在"),
     ):
         name = flag.lstrip("-")
         report = tmp_path / f"missing-{name}.md"
@@ -475,7 +479,7 @@ def test_i5_netlink_rehearsal_runs_real_service_boundary_probes(tmp_path: Path) 
 
     text = report.read_text(encoding="utf-8")
     for needle in (
-        "# P91 · I5 网络全家桶链路排练报告",
+        "# P92 · I5 网络全家桶链路排练报告",
         "结论：**通过**（11/11）",
         "certwarden_probe=real_binary",
         "cake_control_probe=real_binary",
@@ -638,7 +642,7 @@ def test_i5_netlink_rehearsal_runs_fwdstack_boundary_probe(tmp_path: Path) -> No
 
     text = report.read_text(encoding="utf-8")
     for needle in (
-        "# P91 · I5 网络全家桶链路排练报告",
+        "# P92 · I5 网络全家桶链路排练报告",
         "结论：**通过**（10/10）",
         "fwdstack_probe=real_binary",
         "真实 fwdstack 数据面边界探针",
@@ -1097,7 +1101,7 @@ def test_i5_netlink_rehearsal_runs_p91_boundary_probes(tmp_path: Path) -> None:
 
     text = report.read_text(encoding="utf-8")
     for needle in (
-        "# P91 · I5 网络全家桶链路排练报告",
+        "# P92 · I5 网络全家桶链路排练报告",
         "结论：**通过**（12/12）",
         "tun_cake_probe=real_binary",
         "agent_runtime_probe=real_binary",
@@ -1151,3 +1155,179 @@ def test_i5_netlink_rehearsal_surfaces_p91_boundary_probe_failures(tmp_path: Pat
     assert "真实 agent-runtime 边界探针" in text
     assert "真实 agent-fleet 边界探针" in text
     assert "metrics_noauth=200" in text
+
+
+def _write_fake_tracekit(path: Path, *, drop_hops: bool = False) -> Path:
+    script = """#!{python}
+import json
+import sys
+from pathlib import Path
+
+DROP_HOPS = {drop_hops}
+args = sys.argv[1:]
+if args == ["version"]:
+    print("tracekit fake-0.5.0")
+    sys.exit(0)
+if not args:
+    sys.exit(2)
+command = args[0]
+rest = args[1:]
+
+
+def value(flag, default=None):
+    if flag in rest:
+        index = rest.index(flag)
+        if index + 1 < len(rest):
+            return rest[index + 1]
+    return default
+
+
+source = value("--dir")
+if not source:
+    sys.exit(2)
+files = sorted(Path(source).glob("*.ndjson"))
+events = []
+for path in files:
+    for line in path.read_text(encoding="utf-8").splitlines():
+        if line.strip():
+            events.append(json.loads(line))
+
+
+def parse_id(raw):
+    text = str(raw or "").strip()
+    if not text:
+        return 0
+    return int(text, 16) if text.lower().startswith("0x") else int(text, 10)
+
+
+trace = value("--trace")
+if trace:
+    target = parse_id(trace)
+    events = [event for event in events if parse_id(event.get("trace")) == target]
+event_filter = value("--event")
+if event_filter:
+    if event_filter.endswith("*"):
+        prefix = event_filter[:-1]
+        events = [event for event in events if str(event.get("event", "")).startswith(prefix)]
+    else:
+        events = [event for event in events if event.get("event") == event_filter]
+if DROP_HOPS and command == "query" and event_filter == "netlink.hop.*":
+    events = [event for event in events if (event.get("kv") or {}).get("hop") != "gopaste"]
+if command == "stats":
+    counts = {}
+    for event in events:
+        name = str(event.get("event", ""))
+        counts[name] = counts.get(name, 0) + 1
+    print(json.dumps({"segments": len(files), "events": len(events), "events_by_name": counts}))
+elif command in ("query", "tail"):
+    if command == "tail":
+        n = int(value("-n", "10"))
+        events = events[-n:] if n > 0 else []
+    for event in events:
+        item = dict(event)
+        item.setdefault("span", "0")
+        item.setdefault("parent", "0")
+        print(json.dumps(item))
+else:
+    sys.exit(2)
+"""
+    script = script.replace("{python}", sys.executable).replace(
+        "{drop_hops}", "True" if drop_hops else "False"
+    )
+    path.write_text(script, encoding="utf-8")
+    path.chmod(0o755)
+    return path
+
+
+def test_i5_netlink_rehearsal_runs_p92_tracekit_probe(tmp_path: Path) -> None:
+    report = tmp_path / "p92-i5-tracekit-probe.md"
+    tracekit = _write_fake_tracekit(tmp_path / "tracekit")
+    result = subprocess.run(
+        [
+            sys.executable,
+            str(SCRIPT),
+            "--contract-doubles",
+            "--tracekit",
+            str(tracekit),
+            "--report",
+            str(report),
+            "--json",
+        ],
+        cwd=REPO,
+        text=True,
+        capture_output=True,
+        timeout=120,
+        check=False,
+    )
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    summary = json.loads(result.stdout)
+    assert summary["ok"] is True
+    assert summary["total"] == 10
+    assert summary["passed"] == 10
+    assert summary["failed"] == 0
+    assert summary["tracekit_probe"] == "real_binary"
+    assert summary["components"]["tracekit-probe"] == {
+        "mode": "real_binary",
+        "detail": (
+            f"{tracekit.resolve()} version/stats/query/tail --dir <isolated-temp>/tracekit-probe/segments"
+        ),
+    }
+    for hop in HOPS:
+        assert summary["components"][hop]["mode"] == "contract_double"
+
+    text = report.read_text(encoding="utf-8")
+    for needle in (
+        "# P92 · I5 网络全家桶链路排练报告",
+        "结论：**通过**（10/10）",
+        "tracekit_probe=real_binary",
+        "真实 `tracekit` CLI 闭环探针",
+        "version=tracekit fake-0.5.0",
+        "stats=segments=9,events=",
+        "trace_stats=events=17,hops=8/8",
+        "query_hops=16",
+        "query_hop_coverage=8/8",
+        "query_fault=1",
+        "query_netlink=1",
+        "query_platoon=1",
+        "tail=3",
+        "contract_gap=none",
+        "`contract_double`",
+        "不宣称 15 个项目全量真实联调完成",
+    ):
+        assert needle in text
+
+
+def test_i5_netlink_rehearsal_surfaces_p92_tracekit_probe_failure(tmp_path: Path) -> None:
+    report = tmp_path / "p92-i5-tracekit-failure.md"
+    tracekit = _write_fake_tracekit(tmp_path / "tracekit-drop-hop", drop_hops=True)
+    result = subprocess.run(
+        [
+            sys.executable,
+            str(SCRIPT),
+            "--contract-doubles",
+            "--tracekit",
+            str(tracekit),
+            "--report",
+            str(report),
+            "--json",
+        ],
+        cwd=REPO,
+        text=True,
+        capture_output=True,
+        timeout=120,
+        check=False,
+    )
+
+    assert result.returncode == 1, result.stdout + result.stderr
+    summary = json.loads(result.stdout)
+    assert summary["ok"] is False
+    assert summary["total"] == 10
+    assert summary["passed"] == 9
+    assert summary["failed"] == 1
+    assert summary["tracekit_probe"] == "real_binary"
+    text = report.read_text(encoding="utf-8")
+    assert "结论：**失败**（9/10）" in text
+    assert "真实 `tracekit` CLI 闭环探针" in text
+    assert "query_hops=14" in text
+    assert "query_hop_coverage=7/8" in text

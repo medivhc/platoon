@@ -19,7 +19,7 @@ P87 扩展长稳/回放与重派循环并完成全量耗时 Top-20 与最慢模�
 P89 为 I5 网络全家桶排练补齐 certwarden / cake-control 真实服务边界探针与契约差异证据，
 P90 补齐真实 fwdstack 数据面边界探针与 I2 HTTP 契约差异证据，
 P91 补齐真实 tun-cake daemon / agent-runtime / agent-fleet 边界探针与 I2 契约差异证据，
-P92 补齐真实 tracekit CLI 闭环探针并分离修复重放 trace id；
+P92 补齐真实 tracekit CLI 闭环探针并分离修复重放 trace id，P93 完成第八轮长稳回归并收紧审批/任务轮询等待；
 全量测试 `840 passed, 6 skipped`，MVP 功能点覆盖 `51/51`。
 
 ## P46 · GA 打磨（`p46-ga-polish`）
@@ -1130,3 +1130,32 @@ P92 在同一排练脚本中追加可选真实 tracekit CLI 闭环探针，修�
   [`docs/acceptance/p92-i5-tracekit-probe-report.md`](acceptance/p92-i5-tracekit-probe-report.md)。
 - 全量测试 `840 passed, 6 skipped`（846 条收集）；验收记录：
   [`docs/acceptance/p92-i5-tracekit-probe.md`](acceptance/p92-i5-tracekit-probe.md)。
+
+
+## P93 · 第八轮长稳回归与慢用例持续优化（`p93-par-soak`）
+
+**主题**：在 P92-next 合入后的 `840 passed, 6 skipped` 基线上核对全量 pytest 基线，
+把长稳/回放与重派循环扩到第八轮并记录单用例耗时与内存峰值，继续收紧审批/任务状态
+轮询与长稳收口轮询等待；保留真实安装旅程语义，不改产品行为。
+
+### 目标清单
+
+- [x] 基于 `origin/main@66b2de4` 新建 `p93-par-soak`，不修改或推送 `main`。
+- [x] 核对全量基线（846 条收集，`840 passed, 6 skipped`），同步跨平台看板计数漂移。
+- [x] 将长稳/回放闭环由 96 轮扩展到 104 轮（208 个任务），保留断线截断恢复回放。
+- [x] 将 `POST /api/redispatch` 与 G-INT 排练链路长稳循环由 80 轮扩展到 88 轮。
+- [x] 收紧审批等待、任务终态与重派长稳收口的轮询间隔，保留全部断言。
+- [x] 用 `/usr/bin/time -v` 记录第八轮单用例墙钟耗时与最大常驻内存峰值。
+- [x] 新增验收记录并同步 README 验收索引、ROADMAP/PLATFORMS/跨平台当前计数。
+
+### 非目标
+
+- 不改变任务状态机、调度、HTTP 路由语义、错误码、录制格式、依赖或版本号。
+- 不跳过真实安装旅程的安装步骤；不把绝对耗时作为 CI 硬门槛；不创建 tag。
+
+### 执行结果（2026-12-19）
+
+- 全量基线 `840 passed, 6 skipped`（846 条收集），文档当前计数与验收索引同步。
+- 长稳 104 轮单用例 0.18s / 48,960 KiB；重派 88 轮单用例 0.25s / 48,692 KiB；
+  G-INT 88 轮 0.34s / 38,924 KiB；两 HTTP 用例同进程 0.39s / 38,928 KiB。
+- 验收记录：[`docs/acceptance/p93-par-soak.md`](acceptance/p93-par-soak.md)。

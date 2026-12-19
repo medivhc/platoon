@@ -85,7 +85,7 @@ def wait_for_approval(
     *,
     token: str | None = None,
     timeout: float = 10.0,
-    interval: float = 0.05,
+    interval: float = 0.01,
 ) -> dict[str, Any]:
     """轮询 ``/approvals``，返回第一条待人工审批的任务。"""
     deadline = time.monotonic() + timeout

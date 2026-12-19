@@ -35,6 +35,7 @@ import subprocess
 import sys
 import tempfile
 import time
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -423,10 +424,18 @@ def main(argv: list[str] | None = None) -> int:
     components: dict[str, dict[str, str]] = {}
     with tempfile.TemporaryDirectory(prefix="platoon-p93-i5-matrix-") as tmp_name:
         tmp = Path(tmp_name)
-        for hop in selected:
+
+        def _execute(hop: str) -> tuple[HopRun, dict[str, dict[str, str]]]:
             index = HOP_NAMES.index(hop)
             child_report = tmp / f"{index + 1:02d}-{hop}.md"
-            run, hop_components = _run_hop(args, index=index, hop=hop, report=child_report)
+            return _run_hop(args, index=index, hop=hop, report=child_report)
+
+        # 每个子排练使用独立 tmp 目录、随机端口与报告文件，可并行执行以缩短矩阵墙钟耗时；
+        # executor.map 保持 selected 顺序，报告行序与首个非空 components 选择保持确定性。
+        workers = min(4, len(selected))
+        with ThreadPoolExecutor(max_workers=workers, thread_name_prefix="i5-matrix") as executor:
+            results = list(executor.map(_execute, selected))
+        for run, hop_components in results:
             runs.append(run)
             if hop_components and not components:
                 components = hop_components

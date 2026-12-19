@@ -178,6 +178,27 @@ def test_run_cli_forwards_env_extra_and_uses_src_env(monkeypatch, tmp_path):
     assert str(cli.SRC) in env["PYTHONPATH"].split(os.pathsep)
 
 
+def test_support_env_helpers_prefix_src_without_recursing(monkeypatch, tmp_path):
+    import os
+
+    from tests.support import cli
+
+    monkeypatch.setenv("PYTHONPATH", "tail-entry")
+    for name in ("process_env", "src_env", "cli_env"):
+        env = getattr(cli, name)(extra={"PLATOON_TEST_FLAG": "1"})
+        parts = env["PYTHONPATH"].split(os.pathsep)
+        assert parts[0] == str(cli.SRC)
+        assert "tail-entry" in parts
+        assert env["PLATOON_TEST_FLAG"] == "1"
+
+    repo_parts = cli.repo_env()["PYTHONPATH"].split(os.pathsep)
+    assert repo_parts[:2] == [str(cli.SRC), str(cli.REPO)]
+
+    completed = cli.run_cli(["--version"], cwd=tmp_path)
+    assert completed.returncode == 0, completed.stderr
+    assert completed.stdout.startswith("platoon ")
+
+
 def test_wait_for_approval_polls_and_forwards_the_token(monkeypatch):
     from tests.support import http
 

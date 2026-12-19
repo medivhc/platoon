@@ -52,6 +52,24 @@
   [`docs/acceptance/p84-i3-redispatch.md`](acceptance/p84-i3-redispatch.md)。G-INT 要求的真实
   集群故障注入与全链路 15 项目演示仍按 I5 独立推进，不在本工作包内宣称完成。
 
+### I5 / G-INT 故障注入闭环排练状态（`p86-gint-rehearsal`）
+
+- 新增 [`scripts/gint_rehearsal.py`](../scripts/gint_rehearsal.py)：始终启动真实
+  `platoon serve`（开启 tracekit）与临时注册表，注入一次故障后核对
+  “探测发现 → trace 定位 → platoon 重派 → 修复 → nexus-ui 全程可见”共 9 项检查。
+- 组件模式显式标注：目标支持真实 `floweye` 进程（脚本停止/重启以注入与修复故障）或
+  `/healthz` 返回 503/200 的合同替身；`watchtower-go` 与 `nexus-ui` 可指定真实二进制，
+  缺失时回退到实现相同探测/阈值/重派/聚合契约的进程内替身。`--contract-doubles` 强制
+  替身供无 Go 的 CI 使用，`--require-real` 要求目标、巡检器与看板三者均为真实二进制。
+- 报告输出 `--json` 摘要与 Markdown 报告（默认
+  [`docs/acceptance/p86-gint-rehearsal.md`](acceptance/p86-gint-rehearsal.md)），包含组件模式表、
+  检查明细与未宣称边界。真实模式已用 platoon + floweye + watchtower-go + nexus-ui
+  二进制跑通 `9/9`；合同替身模式由 pytest 守住 CLI 与报告边界。
+- 边界：当前 `watchtower-go` 没有内置故障注入命令，故障注入在目标服务边界执行；临时注册表
+  只包含 platoon 与 floweye，watchtower-go / nexus-ui 是编排组件而非被探测服务；本轮不宣称
+  15 个项目全量真实联调、I5 网络全家桶或真实集群故障注入完成。
+- 验收记录见 [`docs/acceptance/p86-gint.md`](acceptance/p86-gint.md)。
+
 ## 组合接口要求（进各仓 issue 验收）
 1. /healthz 返回 {ok,status,uptime,version}
 2. /metrics 至少含 requests_total、errors_total、latency_ms_p99
@@ -61,3 +79,10 @@
 
 ## 验收定义（G-INT）
 watchtower-go 注入一次模拟故障，链路：探测发现 -> trace 定位 -> platoon 重派 -> 修复 -> nexus-ui 全程可见。闭环通过即 Epic 完成。
+
+P86 排练说明：上述链路已由 `scripts/gint_rehearsal.py` 在本地真实 platoon / floweye /
+watchtower-go / nexus-ui 上跑通一次（`9/9`），并保留明确标注合同替身的 CI 模式；故障由排练
+脚本在目标边界注入，因为当前 watchtower-go 尚无内置故障注入命令。该结果是 G-INT 的可复现
+局部闭环证据，不等同于 I5 网络全家桶或 15 项目全量真实联调完成。详见
+[`docs/acceptance/p86-gint.md`](acceptance/p86-gint.md) 与
+[`docs/acceptance/p86-gint-rehearsal.md`](acceptance/p86-gint-rehearsal.md)。

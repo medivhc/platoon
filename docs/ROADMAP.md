@@ -13,8 +13,9 @@ P69 复跑 API 套件关键路径基准并用同负载 A/B 筛查回归，
 P71 新增并发/异常注入边界测试并完成一轮小规模压测，
 P83 补齐 macOS CI 矩阵与跨平台 PowerShell 语法守护，
 P84 补齐 I3/I4 重派入口 `POST /api/redispatch`，
-P85 补齐缺 `python3-venv` 时的安装 fail-fast 与发行版安装指引；
-全量测试 `820 passed, 5 skipped`，MVP 功能点覆盖 `51/51`。
+P85 补齐缺 `python3-venv` 时的安装 fail-fast 与发行版安装指引，
+P86 补齐 G-INT 故障注入闭环排练脚本与真实 platoon / floweye / watchtower-go / nexus-ui 证据；
+全量测试 `825 passed, 5 skipped`，MVP 功能点覆盖 `51/51`。
 
 ## P46 · GA 打磨（`p46-ga-polish`）
 
@@ -860,3 +861,43 @@ nexus-ui（I3）驾驶舱与 watchtower-go（I4）巡检器的重派调用链真
 - 全量测试 `820 passed, 5 skipped`；验收记录：
   [`docs/acceptance/p85-install-venv-fail-fast.md`](acceptance/p85-install-venv-fail-fast.md)。
 
+## P86 · G-INT 故障注入闭环排练（`p86-gint-rehearsal`）
+
+**主题**：推进 issue #53（Integration Epic W-I1~I5），把 G-INT 验收链路
+“探测发现 → trace 定位 → platoon 重派 → 修复 → nexus-ui 全程可见”固化为可重复执行的
+排练脚本与报告；使用真实 platoon HTTP 服务与真实 Go 二进制取证，同时为无 Go 的 CI
+提供明确标注的合同替身模式；顺带修复 P85 合并再次引入的测试支撑重复定义。
+
+### 目标清单
+
+- [x] 基于 `origin/main@b4ca640` 新建 `p86-gint-rehearsal`，不修改或推送 `main`，不触碰其它节点分支。
+- [x] 先补验收用例：合同替身闭环 9/9、`--require-real` 缺二进制的拒绝边界、显式二进制缺失的稳定错误。
+- [x] 新增 `scripts/gint_rehearsal.py`：启动真实 `platoon serve` 与 tracekit；目标支持真实
+      floweye 进程或 503/200 合同替身；watchtower-go / nexus-ui 支持真实二进制或合同替身，
+      报告逐项标注模式；`--contract-doubles` 强制替身，`--require-real` 强制三者全真实。
+- [x] 注入一次故障并校验：watchtower 连续失败达到阈值、`POST /api/redispatch` 返回 `202`、
+      `/api/trace/tail` 定位 `platoon.redispatch` 与任务 ID、重派任务成功交付、
+      platoon 指标收口、恢复后失败清零且不重复重派、nexus-ui 故障与恢复全程可见。
+- [x] 生成 JSON 摘要与 Markdown 报告，报告包含组件模式表、检查明细与未宣称边界。
+- [x] 修复 P85 合并再次引入的 `tests/support/cli.py` 重复定义（`process_env` / `cli_env` /
+      `run_cli`）与其导致的 `process_env ↔ src_env` 递归，补测试支撑自检。
+- [x] 同步 README、USER-GUIDE 计数、INTEGRATION、集成注册表、CHANGELOG、路线图、
+      验收索引与验收记录。
+- [x] 全量测试、ruff、format、mypy、trace、docs、健康度与 CLI 示例检查全绿。
+
+### 非目标
+
+- 不修改 watchtower-go / nexus-ui / floweye 仓库；watchtower-go 当前无故障注入命令，
+  因此由排练脚本在目标进程边界注入故障，真实 watchtower-go 负责探测、阈值与重派。
+- 不宣称 15 个项目全量真实联调、真实集群故障注入或 I5 网络全家桶链路已经完成。
+- 不改变 platoon 任务状态机、HTTP 契约、录制格式与版本号；不创建 tag。
+
+### 执行结果（2026-12-19）
+
+- 真实模式：真实 platoon + `floweye@dced81b` + `watchtower-go@05e401c` + `nexus-ui@66d1938`
+  构建的二进制在 `--require-real` 下 `9/9` 通过；报告见
+  [`docs/acceptance/p86-gint-rehearsal.md`](acceptance/p86-gint-rehearsal.md)。
+- 合同替身模式：`--contract-doubles` 下 `9/9` 通过，pytest 验收用例覆盖报告组件模式与边界；
+  `--require-real` 缺少二进制时稳定返回 `1` 且不落报告。
+- 全量测试 `825 passed, 5 skipped`（830 条收集）；验收记录：
+  [`docs/acceptance/p86-gint.md`](acceptance/p86-gint.md)。

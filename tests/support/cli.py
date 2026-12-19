@@ -56,27 +56,6 @@ def repo_env(*, extra: Mapping[str, str] | None = None) -> dict[str, str]:
     return env_with_pythonpath(SRC, REPO, extra=extra)
 
 
-def run_cli(
-    args: Sequence[str],
-    *,
-    cwd: Path | None = None,
-    input_text: str | None = None,
-    timeout: float = 120,
-    env_extra: Mapping[str, str] | None = None,
-) -> subprocess.CompletedProcess[str]:
-    """以 ``python -m platoon`` 运行 CLI，返回完整子进程结果。"""
-    return subprocess.run(
-        [sys.executable, "-m", "platoon", *args],
-        cwd=cwd or REPO,
-        env=process_env(extra=env_extra),
-        input=input_text,
-        text=True,
-        capture_output=True,
-        timeout=timeout,
-        check=False,
-    )
-
-
 def run_command(
     args: Sequence[str],
     *,
@@ -90,6 +69,27 @@ def run_command(
         list(args),
         cwd=cwd,
         env=None if env is None else dict(env),
+        input=input_text,
+        text=True,
+        capture_output=True,
+        timeout=timeout,
+        check=False,
+    )
+
+
+def run_cli(
+    args: Sequence[str],
+    *,
+    cwd: Path | None = None,
+    input_text: str | None = None,
+    timeout: float = 120,
+    env_extra: Mapping[str, str] | None = None,
+) -> subprocess.CompletedProcess[str]:
+    """以 ``python -m platoon`` 运行 CLI，返回完整子进程结果。"""
+    return subprocess.run(
+        [sys.executable, "-m", "platoon", *args],
+        cwd=cwd or REPO,
+        env=process_env(extra=env_extra),
         input=input_text,
         text=True,
         capture_output=True,

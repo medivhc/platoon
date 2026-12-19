@@ -130,6 +130,25 @@
 - 验收记录见 [`docs/acceptance/p89-i5-service-probes.md`](acceptance/p89-i5-service-probes.md)
   与 [`docs/acceptance/p89-i5-service-probes-report.md`](acceptance/p89-i5-service-probes-report.md)。
 
+### I5 真实 fwdstack 数据面边界探针状态（`p90-next`）
+
+- P89 之后八个 I5 链路跳仍全部为 `contract_double`；`fwdstack` 已可独立运行 CLI 与有界
+  数据面生命周期，但尚未接入真实边界取证。P90 为
+  [`scripts/i5_netlink_rehearsal.py`](../scripts/i5_netlink_rehearsal.py) 新增可选
+  `--fwdstack PATH`：在隔离临时配置与无接口/无路由模式下校验 `-version`、
+  `-platform-info`、`-check-config`、`-print-config`、`-run-for` 有界生命周期与 tracekit
+  NDJSON 事件，并在报告与 JSON 摘要中登记独立探针组件 `fwdstack-probe`（模式
+  `real_binary`）。
+- 探针记录的真实契约差异：fwdstack 当前没有 HTTP `/healthz`、`/metrics`、`/version`、
+  `/api/trace/tail` 端点或监听参数（`-listen` 被拒绝），与 I2 统一 HTTP 接口契约存在差异；
+  `-run-for` 无接口运行可完成 `dataplane.start` / `dataplane.stop` 并写出共享 trace id 的
+  tracekit NDJSON。
+- 八个 I5 链路跳仍全部标注 `contract_double`，真实探针不接入八跳链路，也不打开真实 TUN、
+  不验证转发数据面、NAT 或端口映射；不宣称 I5 网络全家桶已在真实八项目/真实集群完成，
+  也不宣称 15 个项目全量真实联调完成。
+- 验收记录见 [`docs/acceptance/p90-i5-fwdstack-probe.md`](acceptance/p90-i5-fwdstack-probe.md)
+  与 [`docs/acceptance/p90-i5-fwdstack-probe-report.md`](acceptance/p90-i5-fwdstack-probe-report.md)。
+
 ## 组合接口要求（进各仓 issue 验收）
 1. /healthz 返回 {ok,status,uptime,version}
 2. /metrics 至少含 requests_total、errors_total、latency_ms_p99

@@ -7,10 +7,17 @@
 
 ### 当前基线
 
-- 全量测试 `834 passed, 6 skipped`，MVP 功能点覆盖 `51/51`。
+- 全量测试 `836 passed, 6 skipped`，MVP 功能点覆盖 `51/51`。
 
 ### 新增
 
+- I5 真实 fwdstack 数据面边界探针（P90，issue #53）：`scripts/i5_netlink_rehearsal.py` 新增
+  `--fwdstack PATH`，以隔离临时配置与无接口/无路由模式运行真实 fwdstack，校验 `-version`、
+  `-platform-info`、`-check-config`、`-print-config` 与 `-run-for` 有界生命周期及 tracekit
+  NDJSON 事件，并在报告与 JSON 摘要中以 `fwdstack-probe=real_binary` 登记；探针记录
+  fwdstack 缺少 HTTP `/healthz`、`/metrics`、`/version`、`/api/trace/tail` 的 I2 契约差异，
+  八个 I5 链路跳仍全部标注 `contract_double`，不宣称真实八项目或 15 项目全量联调完成。
+  验收记录见 [`docs/acceptance/p90-i5-fwdstack-probe.md`](docs/acceptance/p90-i5-fwdstack-probe.md)。
 - I5 真实服务边界探针（P89，issue #53）：`scripts/i5_netlink_rehearsal.py` 新增
   `--certwarden PATH` 与 `--cake-control PATH`，以隔离临时配置启动真实二进制，探测
   healthz / readyz / version / Prometheus 指标与 Bearer 认证表面契约，并在报告与 JSON

@@ -8,7 +8,7 @@
 > token 邀请与浏览器接受页、成员分页筛选、移除/角色变更与可查询审计日志；
 > HTTP 渠道提供 `/metrics`（JSON/Prometheus）与 `/dashboard` 发布后监控视图。
 
-> 仓库按 spec-driven TDD 推进，当前 `834 passed, 6 skipped`，MVP 功能点覆盖 `51/51`。
+> 仓库按 spec-driven TDD 推进，当前 `836 passed, 6 skipped`，MVP 功能点覆盖 `51/51`。
 
 **第一次使用按这个顺序走：**
 
@@ -477,6 +477,7 @@ python scripts/rolling_upgrade.py status --root /srv/platoon --json  # 升级/�
 - [I5 网络全家桶链路排练（P87）](docs/acceptance/p87-i5-netlink.md)：真实 platoon 重派 + 八跳合同替身，覆盖隧道、策略、整形、转发、证书、审计、分享与 tracekit 串联，附故障注入/修复重放报告与未宣称边界
 - [I5 真实 tun-cake netlink 检查器接入（P88）](docs/acceptance/p88-i5-tun-cake-check.md)：合同替身 Prometheus 指标对齐、可选真实 `tun-cake netlink check` 校验注册表与共享 trace、`--require-real` 边界与真实检查器 9/9 证据报告
 - [I5 真实服务边界探针：certwarden 与 cake-control（P89）](docs/acceptance/p89-i5-service-probes.md)：可选真实二进制以隔离临时配置校验 liveness/readyz/Bearer 认证/Prometheus 指标并记录 `/v1` 前缀、缺失版本/trace 接口与未激活 readyz 503 契约差异，附 11/11 证据与八跳合同替身边界
+- [I5 真实 fwdstack 数据面边界探针（P90）](docs/acceptance/p90-i5-fwdstack-probe.md)：可选真实 fwdstack 二进制在隔离临时配置与无接口模式下校验版本、平台、配置校验/回显、有界生命周期与 tracekit NDJSON，并记录缺少 HTTP 标准接口的契约差异，附 12/12 证据与八跳合同替身边界
 - [新手教程](docs/tutorial/README.md)：安装 → 首个任务 → 验收闭环 → 成员与审批 → 回放与对比五篇，附 [FAQ](docs/tutorial/FAQ.md)
 - [5 分钟快速上手](docs/QUICKSTART.md)：安装、单命令 demo、回放、取消与清理
 - [用户指南](docs/USER-GUIDE.md)：组织声明、CLI、任务模型、频道/知识、错误码与排查

@@ -140,12 +140,31 @@ def _reject_scheduler_panics(org: Org, phase: str) -> None:
     raise _diverged(f"{phase}期间调度器捕获异常 {stage}: {type(exc).__name__}: {exc}（共 {len(panics)} 次）")
 
 
+def _canonical_submit_payload(payload: Any) -> Any:
+    """旧录制 submit payload 缺少 priority/deadline 时按默认值比较。"""
+    if not isinstance(payload, dict):
+        return payload
+    normalized = copy.deepcopy(payload)
+    normalized.setdefault("priority", 0)
+    normalized.setdefault("deadline", None)
+    return normalized
+
+
+def _canonical_action(action: Any) -> Any:
+    if not isinstance(action, dict):
+        return action
+    normalized = copy.deepcopy(action)
+    if normalized.get("action") == "submit":
+        normalized["payload"] = _canonical_submit_payload(normalized.get("payload"))
+    return normalized
+
+
 def _compare_human_actions(expected: list[Any], actual: list[Any]) -> None:
-    """比较人类操作；``actor`` 是后加字段，旧录制没有时只比较动作本身。"""
+    """比较人类操作；``actor`` 与调度字段是后加字段，旧录制缺省时按旧默认值比较。"""
     limit = min(len(expected), len(actual))
     for index in range(limit):
-        want = expected[index]
-        got = actual[index]
+        want = _canonical_action(expected[index])
+        got = _canonical_action(actual[index])
         for field in ("action", "payload", "after_seq"):
             if want.get(field) != got.get(field):
                 raise _diverged(f"human_actions 在第 {index} 项分叉：录制 {want!r}，回放 {got!r}")
@@ -155,11 +174,27 @@ def _compare_human_actions(expected: list[Any], actual: list[Any]) -> None:
         raise _diverged(f"human_actions 长度不一致：录制 {len(expected)}，回放 {len(actual)}")
 
 
+def _canonical_message(message: Any) -> Any:
+    """旧录制的任务快照缺少 priority/deadline 时补齐默认值再比较。"""
+    if not isinstance(message, dict):
+        return message
+    normalized = copy.deepcopy(message)
+    payload = normalized.get("payload")
+    if isinstance(payload, dict) and isinstance(payload.get("task"), dict):
+        task = payload["task"]
+        task.setdefault("priority", 0)
+        task.setdefault("deadline", None)
+    return normalized
+
+
 def _compare(kind: str, expected: list[Any], actual: list[Any]) -> None:
+    normalize = _canonical_message if kind == "messages" else (lambda item: item)
     limit = min(len(expected), len(actual))
     for index in range(limit):
-        if expected[index] != actual[index]:
-            raise _diverged(f"{kind} 在第 {index} 项分叉：录制 {expected[index]!r}，回放 {actual[index]!r}")
+        want = normalize(expected[index])
+        got = normalize(actual[index])
+        if want != got:
+            raise _diverged(f"{kind} 在第 {index} 项分叉：录制 {want!r}，回放 {got!r}")
     if len(expected) != len(actual):
         raise _diverged(f"{kind} 长度不一致：录制 {len(expected)}，回放 {len(actual)}")
 

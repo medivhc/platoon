@@ -8,7 +8,7 @@
 > token 邀请与浏览器接受页、成员分页筛选、移除/角色变更与可查询审计日志；
 > HTTP 渠道提供 `/metrics`（JSON/Prometheus）与 `/dashboard` 发布后监控视图。
 
-> 仓库按 spec-driven TDD 推进，当前 `862 passed, 6 skipped`，MVP 功能点覆盖 `51/51`。
+> 仓库按 spec-driven TDD 推进，当前 `877 passed, 6 skipped`，MVP 功能点覆盖 `51/51`。
 
 **第一次使用按这个顺序走：**
 
@@ -172,6 +172,8 @@ platoon run examples/demo/org.yaml \
 ```
 
 - `--to` 是任务接收角色，使用 `--submit` 时必填。
+- `--priority` 是可选整数优先级，默认 `0`，数值越大越先执行；`--deadline` 是可选
+  ISO 8601 截止时间，同优先级时更早截止优先，无截止时间排最后，仍相同按创建顺序 FIFO。
 - `--wait` 是有限非负秒数；超时返回退出码 `3`，但已请求的录制仍会导出。
 - `--wait-state` 可以等待更早的状态，例如 `--wait-state delivered`，可重复传入。
 - `--as <member>` 以指定人类成员身份提交任务。
@@ -208,7 +210,7 @@ platoon compare run.json --script candidate-turns.yaml
 
 ```text
 agents / tree / tasks / task <id>
-submit / cancel / takeover / publish
+submit [--priority N] [--deadline ISO_TIME] / cancel / takeover / publish
 approvals / supervisor / violations
 received / kb / budget / usage
 export / recording / stop / help
@@ -255,7 +257,9 @@ curl -s -H "Authorization: Bearer secret" "localhost:8080/metrics?format=prometh
 浏览器打开 `http://127.0.0.1:8080/dashboard` 可以看到任务状态、待审批、预算与角色概览
 （同样需要令牌；本地未设置令牌时直接可访问）。
 
-- `POST /tasks` 与 `POST /webhook` 等价：提交 `goal`、`acceptance`、`to`，返回 `202` 与任务快照。
+- `POST /tasks` 与 `POST /webhook` 等价：提交 `goal`、`acceptance`、`to`，可选 `priority`（整数，默认 `0`）
+  与 `deadline`（ISO 8601 字符串或 `null`，默认 `null`），返回 `202` 与任务快照；非法调度字段返回
+  `400 invalid_request`。
 - `POST /api/redispatch` 供驾驶舱与巡检器重派：提交 `work_package`（可选 `reason`、`service`、
   `detail` 与承接角色 `to`），生成组织任务并返回 `202` 与任务快照；非法请求返回
   `400 invalid_request`，未知角色返回 `400 unknown_agent`。
@@ -364,7 +368,7 @@ platoon errors --category member
 | 子命令 | 用途 | 关键参数 |
 | --- | --- | --- |
 | `validate` | 校验组织声明 | `SPEC`、`--json` |
-| `run` | 启动组织、可选下发任务并等待 | `--script`、`--submit`、`--to`、`--wait`、`--export`、`--as` |
+| `run` | 启动组织、可选下发任务并等待 | `--script`、`--submit`、`--to`、`--priority`、`--deadline`、`--wait`、`--export`、`--as` |
 | `replay` | 确定性回放录制 | `RECORDING`、`--task`、`--json` |
 | `compare` | 对比配置变更对同一录制的影响 | `--org`、`--script`、`--json` |
 | `serve` | 启动 HTTP / webhook 渠道 | `--host`、`--port`、`--token`、`--export` |
@@ -541,6 +545,7 @@ python scripts/rolling_upgrade.py status --root /srv/platoon --json  # 升级/�
 - [P97 第十二轮长稳回归、全量基线核对与矩阵并发调优](docs/acceptance/p97-par-soak.md)：846 passed 基线核对、长稳回放 136 轮与重派/G-INT 120 轮、八跳矩阵子排练并发度调优及内存峰值
 - [P98 第十三轮长稳回归、全量基线核对与资源峰值记录](docs/acceptance/p98-par-soak.md)：846 passed 基线核对、长稳回放 144 轮与重派/G-INT 128 轮、最慢用例复核及内存峰值
 - [P103 第十四轮长稳回归、全量基线核对与资源峰值记录](docs/acceptance/p103-par-soak.md)：854 passed 基线核对、长稳回放 144 轮与重派/G-INT 128 轮、最慢用例复核及内存峰值
+- [P104 任务优先级](docs/acceptance/p104-task-priority.md)：`priority` / `deadline` 贯穿 Python、委派、HTTP 与 CLI，同一 agent 排队任务按优先级、真实截止时间与 FIFO 调度，非法输入与旧录制保持兼容
 - [发布后监控指标](docs/OPS.md)：健康、审批积压、预算、任务失败与性能基线的采集方式、告警线与排查入口
 - [性能基准](docs/benchmarks.md)：启动/任务延迟、spec / 决策 / pipeline 分层基准与回归观察
 - [发布工程](docs/RELEASE.md)：版本校验、构建、一键安装、安装后 smoke 与一键验收
@@ -645,3 +650,12 @@ Platoon 采用 [Apache-2.0](LICENSE)。你可以闭源修改、再分发和商�
 
 - [P103 第十四轮长稳回归、全量基线核对与资源峰值记录](docs/acceptance/p103-par-soak.md)：
   854 passed 基线核对、长稳回放 144 轮与重派/G-INT 128 轮、最慢用例复核及内存峰值
+
+## P104 验收记录（2026-12-21）
+
+- [P104 任务优先级](docs/acceptance/p104-task-priority.md)：
+  `org.submit()`、`delegate`、HTTP `/tasks` / `/webhook`、CLI `run --submit` 与交互 shell
+  `submit` 统一支持可选 `priority`（整数，默认 `0`，越大越先）与 `deadline`（ISO 8601，同优先级
+  更早截止优先、无截止最后、仍相同 FIFO）；任务快照始终暴露两字段并保留原始 deadline 文本。
+  非法值按 `invalid_request` 拒绝且不创建任务，旧录制缺少新字段时按默认值兼容回放与对比；
+  新增 15 条调度器 / e2e / CLI / HTTP 用例 + 两轮反向自查，`F-BUDGET-003` 不再缺测试。

@@ -4,9 +4,11 @@ from __future__ import annotations
 
 import copy
 from dataclasses import dataclass, field
+from datetime import UTC, datetime
 from typing import Any
 
 from .errors import (
+    ERR_INVALID_REQUEST,
     ERR_TASK_ALREADY_ENDED,
     ERR_UNKNOWN_TASK,
     TERMINAL_TASK_STATES,
@@ -28,6 +30,48 @@ _ALLOWED_TRANSITIONS = {
 }
 
 
+DEFAULT_PRIORITY = 0
+
+
+def normalize_priority(value: Any) -> int:
+    """任务优先级：整数（非 bool），数值越大越先执行；``None`` 视为默认 0。"""
+    if value is None:
+        return DEFAULT_PRIORITY
+    if isinstance(value, bool) or not isinstance(value, int):
+        raise PlatoonError(ERR_INVALID_REQUEST, reason="priority 必须是整数")
+    return value
+
+
+def parse_deadline(value: Any) -> datetime | None:
+    """解析可选的 ISO 8601 截止时间；``None`` 表示没有截止时间。"""
+    if value is None:
+        return None
+    if not isinstance(value, str) or not value.strip():
+        raise PlatoonError(ERR_INVALID_REQUEST, reason="deadline 必须是 ISO 8601 时间字符串或 null")
+    normalized = value[:-1] + "+00:00" if value.endswith("Z") else value
+    try:
+        parsed = datetime.fromisoformat(normalized)
+    except ValueError:
+        raise PlatoonError(
+            ERR_INVALID_REQUEST,
+            reason="deadline 必须是合法的 ISO 8601 时间，例如 2026-12-22T08:00:00Z",
+        ) from None
+    if parsed.tzinfo is None:
+        parsed = parsed.replace(tzinfo=UTC)
+    return parsed
+
+
+def normalize_deadline(value: Any) -> str | None:
+    """校验截止时间并保留调用方原始文本，避免回放/快照改写时区写法。"""
+    parse_deadline(value)
+    return None if value is None else str(value)
+
+
+def deadline_timestamp(value: Any) -> float | None:
+    parsed = parse_deadline(value)
+    return parsed.timestamp() if parsed is not None else None
+
+
 @dataclass
 class Task:
     id: str
@@ -36,6 +80,8 @@ class Task:
     parent: str | None
     goal: str
     acceptance: str
+    priority: int = DEFAULT_PRIORITY
+    deadline: str | None = None
     state: str = "accepted"
     progress: list[str] = field(default_factory=list)
     rejection_reasons: list[str] = field(default_factory=list)
@@ -56,6 +102,8 @@ class Task:
                 "assignee": self.assignee,
                 "goal": self.goal,
                 "acceptance": self.acceptance,
+                "priority": self.priority,
+                "deadline": self.deadline,
                 "progress": self.progress,
                 "result": self.result,
                 "failure_reason": self.failure_reason,
@@ -85,6 +133,8 @@ class TaskTable:
         goal: str,
         acceptance: str,
         parent: str | None = None,
+        priority: Any = DEFAULT_PRIORITY,
+        deadline: Any = None,
     ) -> Task:
         task = Task(
             id=task_id,
@@ -93,6 +143,8 @@ class TaskTable:
             parent=parent,
             goal=goal,
             acceptance=acceptance,
+            priority=normalize_priority(priority),
+            deadline=normalize_deadline(deadline),
         )
         self._tasks[task_id] = task
         self._record_state(task)

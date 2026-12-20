@@ -42,7 +42,7 @@ from .recorder import Recorder
 from .scheduler import Scheduler
 from .spec import OrgSpec
 from .supervisor import Supervisor
-from .task import TaskTable
+from .task import DEFAULT_PRIORITY, TaskTable, deadline_timestamp, normalize_deadline, normalize_priority
 from .tracing import collect_trace, stage_end, stage_start
 from .tracing import emit as trace_emit
 from .workspace import WorkspaceManager
@@ -202,13 +202,33 @@ class Org:
                 hook()
 
     # ---- 任务 ----------------------------------------------------------
-    def submit(self, goal: str, acceptance: str, to: str, *, actor: str | None = None) -> str:
+    def submit(
+        self,
+        goal: str,
+        acceptance: str,
+        to: str,
+        *,
+        actor: str | None = None,
+        priority: Any = DEFAULT_PRIORITY,
+        deadline: Any = None,
+    ) -> str:
+        priority_value = normalize_priority(priority)
+        deadline_value = normalize_deadline(deadline)
         if to not in self.agents_by_name:
             raise PlatoonError(ERR_UNKNOWN_AGENT, reason=f"未定义角色 {to}")
         actor_name = self.membership.require(actor, ACTION_SUBMIT_TASK, target=to)
         self._require_running()
         self._acquire_request()
-        return self.scheduler.call(lambda: self._submit(goal, acceptance, to, actor=actor_name))
+        return self.scheduler.call(
+            lambda: self._submit(
+                goal,
+                acceptance,
+                to,
+                actor=actor_name,
+                priority=priority_value,
+                deadline=deadline_value,
+            )
+        )
 
     def task(self, task_id: str) -> dict[str, Any]:
         try:
@@ -582,6 +602,8 @@ class Org:
                 str(payload["acceptance"]),
                 str(payload["to"]),
                 actor=actor,
+                priority=payload.get("priority", DEFAULT_PRIORITY),
+                deadline=payload.get("deadline"),
             )
         elif kind == "publish":
             self._publish(str(payload["channel"]), payload.get("body"), actor=actor)
@@ -602,6 +624,11 @@ class Org:
     def _notify(self, target: str, event: dict[str, Any]) -> None:
         task = event.get("task")
         task_id = task.get("id") if isinstance(task, dict) else None
+        priority = DEFAULT_PRIORITY
+        deadline: float | None = None
+        if isinstance(task, dict):
+            priority = normalize_priority(task.get("priority", DEFAULT_PRIORITY))
+            deadline = deadline_timestamp(task.get("deadline"))
         self.recorder.record_message(
             source=_event_source(event),
             target=target,
@@ -609,7 +636,11 @@ class Org:
             task=task_id,
             payload=event,
         )
-        self.scheduler.post_event({"target": target, "payload": event})
+        self.scheduler.post_event(
+            {"target": target, "payload": event},
+            priority=priority,
+            deadline=deadline,
+        )
 
     def _notify_cancelled_issuer(self, task: Any) -> None:
         """子任务被取消时通知发起方 agent；人类/成员发起方不需要投递。"""
@@ -714,19 +745,34 @@ class Org:
         )
         self.recorder.next_input_seq()
 
-    def _submit(self, goal: str, acceptance: str, to: str, *, actor: str = HUMAN) -> str:
+    def _submit(
+        self,
+        goal: str,
+        acceptance: str,
+        to: str,
+        *,
+        actor: str = HUMAN,
+        priority: Any = DEFAULT_PRIORITY,
+        deadline: Any = None,
+    ) -> str:
+        priority_value = normalize_priority(priority)
+        deadline_value = normalize_deadline(deadline)
         started = stage_start("submit", to=to)
-        self._record_human_action(
-            "submit",
-            {"goal": goal, "acceptance": acceptance, "to": to},
-            actor=actor,
-        )
+        payload: dict[str, Any] = {"goal": goal, "acceptance": acceptance, "to": to}
+        # 只记录非默认调度字段，旧录制的 submit payload 保持不变，回放时缺省即默认。
+        if priority_value != DEFAULT_PRIORITY:
+            payload["priority"] = priority_value
+        if deadline_value is not None:
+            payload["deadline"] = deadline_value
+        self._record_human_action("submit", payload, actor=actor)
         task = self.tasks.create(
             task_id=self.ids.next_task(),
             issuer=actor,
             assignee=to,
             goal=goal,
             acceptance=acceptance,
+            priority=priority_value,
+            deadline=deadline_value,
         )
         trace_emit(
             "task.dispatch",

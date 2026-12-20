@@ -73,6 +73,8 @@
         "assignee",
         "goal",
         "acceptance",
+        "priority",
+        "deadline",
         "progress",
         "result",
         "failure_reason",
@@ -105,6 +107,16 @@
         },
         "acceptance": {
           "kind": "string"
+        },
+        "priority": {
+          "kind": "integer"
+        },
+        "deadline": {
+          "kind": "nullable",
+          "of": {
+            "kind": "string",
+            "min_length": 1
+          }
         },
         "progress": {
           "kind": "array",
@@ -559,6 +571,16 @@
             "to": {
               "kind": "string",
               "min_length": 1
+            },
+            "priority": {
+              "kind": "integer"
+            },
+            "deadline": {
+              "kind": "nullable",
+              "of": {
+                "kind": "string",
+                "min_length": 1
+              }
             }
           },
           "closed": false
@@ -589,6 +611,16 @@
             "to": {
               "kind": "string",
               "min_length": 1
+            },
+            "priority": {
+              "kind": "integer"
+            },
+            "deadline": {
+              "kind": "nullable",
+              "of": {
+                "kind": "string",
+                "min_length": 1
+              }
             }
           },
           "closed": false

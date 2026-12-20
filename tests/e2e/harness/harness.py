@@ -99,10 +99,21 @@ class OrgHandle(Protocol):
     def stop(self) -> None: ...
 
     # 任务
-    def submit(self, goal: str, acceptance: str, to: str) -> str: ...
-    #   人类下发任务，返回 task_id
+    def submit(
+        self,
+        goal: str,
+        acceptance: str,
+        to: str,
+        *,
+        actor: str | None = None,
+        priority: int = 0,
+        deadline: str | None = None,
+    ) -> str: ...
+    #   人类下发任务，返回 task_id；priority 为整数（越大越先执行），deadline 为可选
+    #   ISO 8601 时间字符串；同优先级时更早截止优先，无截止时间排最后，再按 FIFO。
     def task(self, task_id: str) -> dict[str, Any]: ...
     #   {"id", "state", "issuer", "assignee", "goal", "acceptance",
+    #    "priority": int, "deadline": str | None,
     #    "progress": [str, ...]（按时间顺序）, "result": {...} | None,
     #    "failure_reason": str | None, "rejections": int, "children": [task_id, ...]}
     #   有工作区时，执行方交付成功的 result 还带 "change"：一份可以用 git apply

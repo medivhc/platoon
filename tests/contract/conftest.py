@@ -62,6 +62,8 @@ class FakeOrg:
             "assignee": assignee,
             "goal": extra.get("goal", "交付登录功能"),
             "acceptance": extra.get("acceptance", "可以登录"),
+            "priority": extra.get("priority", 0),
+            "deadline": extra.get("deadline"),
             "progress": extra.get("progress", []),
             "result": extra.get("result"),
             "failure_reason": extra.get("failure_reason"),
@@ -83,11 +85,26 @@ class FakeOrg:
         except KeyError:
             raise PlatoonError("unknown_task", reason=f"未定义任务 {task_id}") from None
 
-    def submit(self, goal: str, acceptance: str, to: str) -> str:
+    def submit(
+        self,
+        goal: str,
+        acceptance: str,
+        to: str,
+        *,
+        priority: int = 0,
+        deadline: str | None = None,
+    ) -> str:
         if to not in self.spec.roles:
             raise PlatoonError("unknown_agent", reason=f"未定义角色 {to}")
         self._tasks["t-created"] = self._task(
-            "t-created", "running", "human", to, goal=goal, acceptance=acceptance
+            "t-created",
+            "running",
+            "human",
+            to,
+            goal=goal,
+            acceptance=acceptance,
+            priority=priority,
+            deadline=deadline,
         )
         return "t-created"
 

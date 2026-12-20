@@ -676,8 +676,16 @@ class _ApiHandler(BaseHTTPRequestHandler):
         if not isinstance(acceptance, str):
             self._error(HTTPStatus.BAD_REQUEST, ERR_INVALID_REQUEST, "acceptance 必须是字符串")
             return
+        priority = payload.get("priority", 0)
+        deadline = payload.get("deadline")
         try:
-            task_id = self.org.submit(goal.strip(), acceptance, to.strip())
+            task_id = self.org.submit(
+                goal.strip(),
+                acceptance,
+                to.strip(),
+                priority=priority,
+                deadline=deadline,
+            )
             snapshot = self.org.task(task_id)
         except PlatoonError as exc:
             self._platoon_error(exc)

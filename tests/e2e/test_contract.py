@@ -40,6 +40,8 @@ TASK_FIELDS = {
     "assignee",
     "goal",
     "acceptance",
+    "priority",
+    "deadline",
     "progress",
     "result",
     "failure_reason",
@@ -195,6 +197,8 @@ def test_contract_org_task_snapshot_has_exactly_the_documented_fields(launch):
     assert task["assignee"] == "pm"
     assert task["goal"] == "交付登录功能"
     assert task["acceptance"] == "可以登录"
+    assert task["priority"] == 0
+    assert task["deadline"] is None
     assert isinstance(task["progress"], list)
     assert task["result"] is None
     assert task["failure_reason"] is None

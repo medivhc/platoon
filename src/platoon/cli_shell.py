@@ -141,8 +141,15 @@ def _dispatch(
         elif command == "task":
             _emit(org.task(_need(rest, "task <id>")), as_json)
         elif command == "submit":
-            goal, acceptance, to = _parse_submit(rest)
-            task_id = org.submit(goal, acceptance, to, actor=current)
+            goal, acceptance, to, priority, deadline = _parse_submit(rest)
+            task_id = org.submit(
+                goal,
+                acceptance,
+                to,
+                actor=current,
+                priority=priority,
+                deadline=deadline,
+            )
             _emit({"task": task_id, **org.task(task_id)}, as_json)
         elif command == "cancel":
             org.cancel(_need(rest, "cancel <id>"), actor=current)

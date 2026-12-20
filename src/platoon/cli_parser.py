@@ -80,6 +80,14 @@ def _iso_time(text: str) -> str:
     return text
 
 
+def _integer(text: str) -> int:
+    try:
+        value = int(text)
+    except ValueError as exc:
+        raise argparse.ArgumentTypeError(f"必须是整数：{text!r}") from exc
+    return value
+
+
 def _positive_int(text: str) -> int:
     try:
         value = int(text)
@@ -268,6 +276,20 @@ def _build_parser() -> tuple[argparse.ArgumentParser, argparse._SubParsersAction
     run.add_argument("--submit", metavar="GOAL", help="启动后立即下发一个目标")
     run.add_argument("--acceptance", default="", help="目标的验收标准")
     run.add_argument("--to", metavar="ROLE", help="目标交给哪个角色；使用 --submit 时必填")
+    run.add_argument(
+        "--priority",
+        type=_integer,
+        default=0,
+        metavar="INT",
+        help="任务优先级，整数，数值越大越先执行；默认 0",
+    )
+    run.add_argument(
+        "--deadline",
+        type=_iso_time,
+        default=None,
+        metavar="ISO_TIME",
+        help="任务截止时间（ISO 8601，如 2026-12-22T08:00:00Z）；同级任务更早截止优先",
+    )
     run.add_argument(
         "--wait",
         type=_non_negative_seconds,

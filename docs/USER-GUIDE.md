@@ -83,8 +83,8 @@ python tools/check_trace.py              # 可追溯性：每个 [MVP] 功能点
 在当前分支上的预期结果（与本指南编写时一致）：
 
 ```text
-862 passed, 6 skipped                   # 不设置 PLATOON_PENDING
-862 passed, 6 skipped                   # PLATOON_PENDING=xfail
+877 passed, 6 skipped                   # 不设置 PLATOON_PENDING
+877 passed, 6 skipped                   # PLATOON_PENDING=xfail
 功能点 89 个，其中 MVP 51 个；已有测试覆盖的 MVP：51/51
 ```
 
@@ -247,7 +247,7 @@ finally:
 | --- | --- | --- |
 | `agents()` | 可用 | 返回 `{name: {role, reports_to, state, model, duty}}` |
 | `tree()` | 可用 | 返回 `{name: "human", children: [...]}` 的汇报树，节点带 `state` |
-| `submit(goal, acceptance, to, *, actor=None)` | 可用 | 成员下发任务，返回 `task_id`；`to` 必须是已声明角色，否则 `unknown_agent`；`issuer` 记录实际成员 |
+| `submit(goal, acceptance, to, *, actor=None, priority=0, deadline=None)` | 可用 | 成员下发任务，返回 `task_id`；`to` 必须是已声明角色，否则 `unknown_agent`；`issuer` 记录实际成员；`priority` / `deadline` 为可选调度字段（F-BUDGET-003） |
 | `task(task_id)` | 可用 | 返回任务快照（见 7.1） |
 | `cancel(task_id, *, actor=None)` | 可用 | 递归取消任务及其未结束子任务；member 只能取消自己发起的任务 |
 | `publish(channel, body, *, actor=None)` | 可用 | 成员向频道发布消息 |
@@ -356,6 +356,10 @@ platoon errors --category member --json
   HTTP 状态码可用 `platoon errors` 查询，完整表格见 [6.6](#66-错误码目录)。
 - `--script`：给 `scripted` 角色预排回合的 YAML/JSON，格式是 `角色名: [回合, ...]`；不提供时所有角色保持 `wait`。
 - `--submit` 需要配合 `--to`；参数错误会在启动组织之前失败，不会留下录制目录或工作副本。
+- `--priority` 是任务优先级（整数，默认 `0`，数值越大越先执行）；`--deadline` 是 ISO 8601 截止时间（如
+  `2026-12-22T08:00:00Z`），同优先级更早截止优先、无截止时间排最后、仍相同按 FIFO。交互式 shell 的
+  `submit --to <role> [--acceptance <text>] [--priority <int>] [--deadline <ISO>] <goal>` 同样支持这两个选项；
+  非法值在启动组织或调用前按 `invalid_request` / 参数错误拒绝，不会创建任务。
 - `--wait` 是等待秒数（默认 5 秒），`--wait-state` 可重复指定要等待的状态。等待超时且任务正在
   `awaiting_human` 时，stderr 会输出 `approval_required` 提示，指出任务 ID、原因以及查看/接管命令，
   避免只看到一个裸 `timeout`。提示同时说明 `--submit --wait` 进程退出后不会保留任务状态；要继续
@@ -714,7 +718,8 @@ invalid_org_spec: 无法读取组织声明：[Errno 2] No such file or directory
 | --- | --- | --- |
 | `unknown_agent` | `--to` 或录制里的角色未声明 | `platoon validate` 预检，或在 shell 用 `agents` 查看 |
 | `unknown_task` | 查询/操作不存在的任务 ID | 在 shell 用 `tasks` 查看任务 ID |
-| `not_direct_subordinate` | 委派给非直接下级（同级或上级） | 检查角色 `reports_to` 层级 |
+| `not_direct_subordinate` | 委派给非直接下级（同级或上级） |
+| `invalid_request` | `submit` / `delegate` / HTTP / CLI 的 `priority` 不是整数（含布尔、浮点、字符串）或 `deadline` 不是合法 ISO 8601 时间字符串 | 检查角色 `reports_to` 层级 |
 | `kb_not_found` | 读取不存在的共享知识键 | 确认声明里的 `knowledge` 键名，再用 `kb <key>` |
 | `kb_not_owner` | 非 owner 写入共享知识 | 由 owner 更新，或换用 owner 身份 |
 | `tool_not_allowed` | agent 调用了不在 `tools` 白名单的工具 | 把工具加入声明后重启组织 |
@@ -849,6 +854,8 @@ $ platoon errors --json          # 机器可读：{"version", "total", "errors":
   "assignee": "pm",
   "goal": "交付登录功能",
   "acceptance": "可以登录",
+  "priority": 0,
+  "deadline": null,
   "progress": ["完成 30%"],
   "result": {"artifact": "login.py"},
   "failure_reason": null,
@@ -856,6 +863,13 @@ $ platoon errors --json          # 机器可读：{"version", "total", "errors":
   "children": ["t2"]
 }
 ```
+
+`priority` 是任务优先级（整数，默认 `0`，数值越大越先执行）；`deadline` 是创建时传入的 ISO 8601
+字符串或 `null`（默认 `null`），快照保留原始字符串，排序时按真实时间比较并正确处理时区偏移。
+同一 agent 同时排队多个任务时，按 `priority` 降序、`deadline` 升序（无截止时间排最后）、创建顺序 FIFO
+调度。`org.submit()`、`delegate` 回合、HTTP `/tasks` / `/webhook` 与 CLI `run --submit` / shell `submit`
+均支持这两个可选字段；非整数或布尔 `priority`、非字符串或不可解析的 `deadline` 按 `invalid_request`
+拒绝且不创建任务。
 
 ### 7.2 状态
 
@@ -890,7 +904,7 @@ Agent 的回合来自模型。当前可执行的动作：
 
 | 动作 | 参数 | 效果 |
 | --- | --- | --- |
-| `delegate` | `to, goal, acceptance` | 向**直接下级**创建子任务；越级返回 `not_direct_subordinate` |
+| `delegate` | `to, goal, acceptance, priority?, deadline?` | 向**直接下级**创建子任务；越级返回 `not_direct_subordinate`；非法调度字段返回 `invalid_request` 且不创建子任务 |
 | `report` | `progress` | 追加一条进度 |
 | `deliver` | `status=success` + `artifact` 等，或 `status=failure` + `reason` | 成功则置 `delivered`（发起方是 human 或组织成员时直接 `succeeded`）；失败置 `failed`；有工作区时结果带 `change` |
 | `reject` | `reason` | 发起方打回已交付的任务，任务回到 `running`；超过上限转 `awaiting_human` |
@@ -914,6 +928,7 @@ Agent 的回合来自模型。当前可执行的动作：
 | --- | --- |
 | `invalid_org_spec` | 组织声明非法 |
 | `not_direct_subordinate` | 委派给非直接下级（同级或上级） |
+| `invalid_request` | `submit` / `delegate` / HTTP / CLI 的 `priority` 不是整数（含布尔、浮点、字符串）或 `deadline` 不是合法 ISO 8601 时间字符串 |
 | `kb_not_found` | 读取不存在的共享知识 |
 | `kb_not_owner` | 非 owner 写入共享知识 |
 | `task_already_ended` | 取消已进入终态的任务 |
@@ -977,8 +992,8 @@ PLATOON_API_TOKEN=secret platoon serve org.yaml --script turns.yaml --port 8080
 | `GET /health` | 健康检查，返回版本、组织名与角色列表；无需鉴权 |
 | `GET /healthz` | I2 标准 liveness，返回 `{ok,status,uptime,version}`；无需鉴权 |
 | `GET /version` | I2 统一版本端点，返回 `{"version": "..."}`；无需鉴权 |
-| `POST /tasks` | 提交 `{"goal", "acceptance", "to"}`，返回 `202` 与任务快照 |
-| `POST /webhook` | 与 `POST /tasks` 等价的 webhook 风格入口 |
+| `POST /tasks` | 提交 `{"goal", "acceptance", "to", "priority"?, "deadline"?}`，返回 `202` 与任务快照；`priority` 为整数（默认 `0`），`deadline` 为 ISO 8601 字符串或 `null`，非法返回 `400 invalid_request` |
+| `POST /webhook` | 与 `POST /tasks` 等价的 webhook 风格入口，同样支持可选 `priority` / `deadline` |
 | `POST /api/redispatch` | I3/I4 重派入口：提交 `{"work_package", "reason"?, "service"?, "detail"?, "to"?}`，生成组织任务并返回 `202`（含 `ok`、`redispatched`、`task` 与任务快照）；`work_package` 必填且非空，省略 `to` 时交给组织根角色 |
 | `GET /tasks/<id>` | 查询任务；未知任务返回 `404 unknown_task`。任务处于 `awaiting_human` 时额外返回 `approval`（`reason` 与 `actions`） |
 | `GET /approvals` | 列出等待人工接管的任务：`{"org", "total", "approvals": [...]}`，每项带 `reason` 与 `actions` |
@@ -1116,14 +1131,15 @@ python tools/check_trace.py      # 确认你引用的功能点 ID 真实存在
 ## 10. 当前能力边界
 
 下表是当前代码的真实状态（1.2.0 正式发布）。完整测试全绿：
-**862 passed / 6 skipped**（不设置 `PLATOON_PENDING` 也全绿，没有 xfailed；跳过项为 Windows 专用脚本用例、无 PowerShell 时的语法解析用例与 API 已存在的自检）。
+**877 passed / 6 skipped**（不设置 `PLATOON_PENDING` 也全绿，没有 xfailed；跳过项为 Windows 专用脚本用例、无 PowerShell 时的语法解析用例与 API 已存在的自检）。
 
 ### 已实现
 
 - 组织声明加载与校验（含汇报环检测、工具白名单、工作区仓库检查）
 - 启动组织、查询 agent 列表与汇报树、优雅停止（幂等）
 - 人类下发任务、查询任务、递归取消任务
-- 任务状态机与快照：委派、进度、交付、验收、打回、降级、等待人工接管
+- 任务状态机与快照：委派、进度、交付、验收、打回、降级、等待人工接管；任务优先级与截止时间
+  （`priority` / `deadline`，F-BUDGET-003）按优先级降序、同级真实截止时间升序、FIFO 调度排队任务
 - scripted 模型与真实 LLM 决策循环：岗位职责、上下文构建、JSON 解析、无效输出重试、
   按调用计费、预算压线时丢弃本次输出；具名模型档位（`models`，F-AGENT-002）让多个角色
   共用一份模型配置，换档只改声明一处
@@ -1225,7 +1241,7 @@ A：捕获 `PlatoonError`，读 `.location`（字段路径）和 `.reason`（原
 A：角色的 `budget` 字段是上限。agent 回合里的 `spend` 动作扣费；`used >= limit` 即判定耗尽，该 agent 名下 `accepted` / `running` 的任务会以 `budget_exhausted` 失败并通知发起方，之后不再为它取回合。用 `org.budget("dev")` 查单个 agent、`org.budget()` 查全组织；需要剩余、模型调用次数/成本、显式 spend 与利用率时用 `org.usage("dev")`，CLI 对应 `usage dev`，HTTP 对应 `GET /usage?agent=dev`。
 
 **Q：外部系统怎么通过 HTTP 触发任务？**
-A：运行 `platoon serve org.yaml --script turns.yaml --port 8080`，然后 `POST /tasks`（或 `/webhook`）提交 `{"goal", "acceptance", "to"}`，用 `GET /tasks/<id>` 跟踪状态，`GET /usage` 查询用量；需要人工接管时用 `GET /approvals` 查询、`POST /approvals/<id>/takeover` 执行。生产环境请设置 `--token` 或 `PLATOON_API_TOKEN`；服务默认只监听 `127.0.0.1`。详见 8.2。
+A：运行 `platoon serve org.yaml --script turns.yaml --port 8080`，然后 `POST /tasks`（或 `/webhook`）提交 `{"goal", "acceptance", "to"}`（可选 `priority` / `deadline`），用 `GET /tasks/<id>` 跟踪状态，`GET /usage` 查询用量；需要人工接管时用 `GET /approvals` 查询、`POST /approvals/<id>/takeover` 执行。生产环境请设置 `--token` 或 `PLATOON_API_TOKEN`；服务默认只监听 `127.0.0.1`。详见 8.2。
 
 **Q：`org.supervisor()` 返回什么？**
 A：返回 `{state, reason, task, events}`。有任务打回超限时 `state` 为 `awaiting_human`，`task` 指出任务，`reason` 说明原因；`events` 记录 `agent_lost`、`agent_suspended`、`task_degraded`、`agent_crashed`、`agent_restarted`、`scheduler_panic` 等监督事件（崩溃/panic 事件带 `reason`）。`org.violations(agent)` 返回该 agent 的累计违规次数。

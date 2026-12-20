@@ -225,7 +225,14 @@ def _cmd_run(args: argparse.Namespace) -> int:
     org = launch(args.spec, model=model, llm=None, record_dir=args.record_dir)
     try:
         if args.submit:
-            task_id = org.submit(args.submit, args.acceptance, args.to, actor=args.actor)
+            task_id = org.submit(
+                args.submit,
+                args.acceptance,
+                args.to,
+                actor=args.actor,
+                priority=args.priority,
+                deadline=args.deadline,
+            )
             wait_seconds = 5.0 if args.wait is None else args.wait
             states = set(args.wait_states or _TERMINAL)
             if wait_seconds > 0 and not _wait_for_state(

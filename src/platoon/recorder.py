@@ -10,6 +10,7 @@ from typing import Any, TypeAlias
 
 from ._jsonio import write_json_atomic
 from .errors import ACTION_NAMES, ERR_INVALID_RECORDING, TASK_STATES, PlatoonError
+from .task import normalize_deadline
 
 Recording: TypeAlias = dict[str, Any]
 RECORDING_VERSION = 1
@@ -203,6 +204,12 @@ def load_recording(path: Path) -> Recording:
             failure_reason = snapshot.get("failure_reason")
             if failure_reason is not None and not isinstance(failure_reason, str):
                 raise _invalid(target, f"tasks.{task_id}.failure_reason 必须是字符串或 null")
+            if "priority" in snapshot:
+                priority = snapshot["priority"]
+                if isinstance(priority, bool) or not isinstance(priority, int):
+                    raise _invalid(target, f"tasks.{task_id}.priority 必须是整数")
+            if "deadline" in snapshot:
+                _validate_deadline(snapshot["deadline"], target, f"tasks.{task_id}.deadline")
     if isinstance(data.get("budget"), dict):
         _validate_budget(data["budget"], target)
 
@@ -278,7 +285,22 @@ def load_recording(path: Path) -> Recording:
                 target,
                 f"human_actions[{index}].payload.decision 必须是 {'/'.join(sorted(_TAKEOVER_DECISIONS))}",
             )
+        if kind == "submit":
+            if "priority" in payload:
+                priority = payload["priority"]
+                if isinstance(priority, bool) or not isinstance(priority, int):
+                    raise _invalid(target, f"human_actions[{index}].payload.priority 必须是整数")
+            if "deadline" in payload:
+                _validate_deadline(payload["deadline"], target, f"human_actions[{index}].payload.deadline")
     return data
+
+
+def _validate_deadline(value: Any, target: Path, location: str) -> None:
+    try:
+        normalize_deadline(value)
+    except PlatoonError:
+        raise _invalid(target, f"{location} 必须是合法的 ISO 8601 时间字符串或 null") from None
+
 
 
 def _validate_budget(raw: dict[str, Any], target: Path) -> None:

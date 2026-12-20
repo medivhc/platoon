@@ -42,7 +42,12 @@ class Scheduler:
         self._clock = clock
         self._idle_wait_s = idle_wait_s
         self._commands: queue.Queue[PendingCommand[Any]] = queue.Queue()
-        self._events: queue.Queue[Any] = queue.Queue()
+        # 事件按优先级降序处理；同级先按截止时间升序（无截止时间排最后），
+        # 再按递增序号保持 FIFO。命令队列仍保持 FIFO，因为命令本身是外部
+        # 同步 API 的调用顺序。
+        self._events: queue.PriorityQueue[tuple[int, bool, float, int, Any]] = queue.PriorityQueue()
+        self._event_lock = threading.Lock()
+        self._event_seq = 0
         self._timers: list[tuple[float, int, Callable[[], None]]] = []
         self._timers_lock = threading.Lock()
         self._timer_seq = 0
@@ -89,8 +94,25 @@ class Scheduler:
         self._wake_event.set()
         return future.result()
 
-    def post_event(self, event: Any) -> None:
-        self._events.put(event)
+    def post_event(
+        self,
+        event: Any,
+        *,
+        priority: int = 0,
+        deadline: float | None = None,
+    ) -> None:
+        with self._event_lock:
+            self._event_seq += 1
+            sequence = self._event_seq
+        self._events.put(
+            (
+                -priority,
+                deadline is None,
+                0.0 if deadline is None else deadline,
+                sequence,
+                event,
+            )
+        )
         self._wake_event.set()
 
     def post_timer(self, deadline: float, callback: Callable[[], None]) -> None:
@@ -183,7 +205,7 @@ class Scheduler:
 
     def _drain_one_event(self) -> bool:
         try:
-            event = self._events.get_nowait()
+            _, _, _, _, event = self._events.get_nowait()
         except queue.Empty:
             return False
         if self.event_handler is not None:

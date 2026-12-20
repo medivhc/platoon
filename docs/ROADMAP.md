@@ -22,7 +22,7 @@ P91 补齐真实 tun-cake daemon / agent-runtime / agent-fleet 边界探针与 I
 P92 补齐真实 tracekit CLI 闭环探针并分离修复重放 trace id，
 P93 补齐八个 I5 链路跳逐一独立注入故障的故障注入矩阵，
 P94 补齐 I5 故障 trace 边界与主/修复重放/重派三类 trace 隔离校验；
-全量测试 `862 passed, 6 skipped`，MVP 功能点覆盖 `51/51`。
+全量测试 `877 passed, 6 skipped`，MVP 功能点覆盖 `51/51`。
 
 ## P46 · GA 打磨（`p46-ga-polish`）
 
@@ -1633,3 +1633,53 @@ pytest，把长稳/回放与重派循环扩到第十二轮并记录单用例耗�
 ### 执行结果（2026-12-20）
 
 - 见 [`docs/acceptance/p103-par-soak.md`](acceptance/p103-par-soak.md)（真实 pytest 输出与资源峰值）。
+
+## P104 · 任务优先级（`p103-next`）
+
+**主题**：补齐 `FEATURES.md` 里语义已写清、但实现与测试仍缺失的 `F-BUDGET-003` 任务优先级。
+此前同一 agent 同时收到多个任务只能按事件队列的默认顺序处理，无法用优先级或截止时间表达轻重缓急。
+本轮把可选的 `priority` / `deadline` 贯穿 Python API、委派动作、HTTP、CLI 与录制回放，并让
+调度器按优先级与真实截止时间排序，同时保持旧录制与默认提交的兼容。
+
+### 目标清单
+
+- [x] 基于最新 `origin/main@ad86cb5` rebase `p103-next`，不修改或推送 `main`。
+- [x] 任务新增可选 `priority`（整数，默认 `0`，数值越大越先执行）与 `deadline`（ISO 8601 字符串或
+      `null`，默认 `null`，快照保留原始文本）；任务快照始终暴露两字段及默认值。
+- [x] 调度器 `post_event` 支持 `deadline`，事件排序键为优先级降序、有截止优先于无截止、同级更早
+      截止优先（按 UTC 时间戳比较并正确处理时区偏移）、再按入队序号 FIFO；命令队列仍保持 FIFO。
+- [x] `Org._notify` 从任务快照提取调度字段传递给调度器；同级不同时区截止时间按真实时间排序。
+- [x] `Org.submit()`、`delegate` 回合、HTTP `/tasks` / `/webhook`、CLI `run --submit`（`--priority` /
+      `--deadline`）与交互 shell `submit` 均支持并透传两个可选字段。
+- [x] 校验：非整数或布尔 `priority`、非字符串或不可解析 `deadline` 统一按 `invalid_request` 拒绝；
+      Python 提交不创建任务，非法委派返回 `action_result(ok=False, error="invalid_request")` 且不创建
+      子任务、不中断后续回合；CLI 在启动组织前失败，HTTP 返回 `400 invalid_request`。
+- [x] 录制与回放兼容：`human_actions` 的 submit payload 仅在非默认时写入 `priority` / `deadline`；
+      回放注入新字段并保留顺序；旧录制缺少任务快照新字段时按默认值归一化比较，不因新增字段分叉；
+      `load_recording` 校验新字段类型但兼容缺失。
+- [x] 新增 15 条用例（调度器单测 2、端到端 8、CLI/HTTP 5），覆盖优先级、时区截止时间、无截止最后、
+      同级 FIFO、默认值、非法输入无副作用、回放保留顺序与旧录制兼容，并做两轮反向自查。
+- [x] 同步任务字段契约、HTTP schema 快照与测试夹具；追加本 ROADMAP 分节、README 验收索引、
+      CHANGELOG 条目、FEATURES 说明、用户指南字段/入口文档与验收记录，不改既有章节编号。
+
+### 非目标
+
+- 不抢占正在执行中的任务；优先级与截止时间只影响同一 agent 排队等待接收的任务事件顺序。
+- 不做跨 agent 全局调度、预算优先级配额或队列饥饿保护。
+- `deadline` 只参与排序，不表示超时取消、过期告警或自动改派。
+- 不改任务状态机、HTTP 路由集合、录制版本号、依赖或版本号；不创建 tag。
+
+### 执行结果（2026-12-21）
+
+- `tests/unit/test_scheduler_priority.py`：`2 passed`。
+- `tests/e2e/test_task_priority.py`：`8 passed`。
+- `tests/cli/test_task_priority.py`：`5 passed`。
+- 全量测试（`PYTHONPATH=src uv run --no-sync -p 3.12 python -m pytest tests/ -q`）：
+  `877 passed, 6 skipped in 105.84s (0:01:45)`。
+- 反向自查一：把调度器排序键里的截止时间固定为 `0.0` 后，
+  `tests/unit/test_scheduler_priority.py tests/e2e/test_task_priority.py` 立即 `2 failed, 8 passed`，
+  确认截止时间断言打在真实排序分支上。
+- 反向自查二：放宽 `normalize_priority` 对布尔值的拒绝后，非法输入 e2e 与 HTTP 类型拒绝用例
+  立即 `2 failed`，确认校验真实生效。
+- `python tools/check_trace.py --all`：`F-BUDGET-003` 从“尚无测试的功能点”列表消失。
+- 验收记录：[`docs/acceptance/p104-task-priority.md`](acceptance/p104-task-priority.md)。

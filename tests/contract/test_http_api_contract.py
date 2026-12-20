@@ -289,6 +289,8 @@ def test_snapshot_rejects_field_and_enum_drift() -> None:
         "assignee": "pm",
         "goal": "交付",
         "acceptance": "",
+        "priority": 0,
+        "deadline": None,
         "progress": [],
         "result": None,
         "failure_reason": None,

@@ -138,9 +138,11 @@ def _parse_audit_filters(tokens: list[str]) -> dict[str, Any]:
     return filters
 
 
-def _parse_submit(tokens: list[str]) -> tuple[str, str, str]:
+def _parse_submit(tokens: list[str]) -> tuple[str, str, str, int, str | None]:
     to: str | None = None
     acceptance = ""
+    priority = 0
+    deadline: str | None = None
     goal: list[str] = []
     index = 0
     while index < len(tokens):
@@ -153,13 +155,26 @@ def _parse_submit(tokens: list[str]) -> tuple[str, str, str]:
             acceptance = tokens[index + 1]
             index += 2
             continue
+        if token in {"--priority", "-p"} and index + 1 < len(tokens):
+            try:
+                priority = int(tokens[index + 1])
+            except ValueError as exc:
+                raise ValueError(f"--priority 必须是整数：{tokens[index + 1]!r}") from exc
+            index += 2
+            continue
+        if token == "--deadline" and index + 1 < len(tokens):
+            deadline = tokens[index + 1]
+            index += 2
+            continue
         goal.append(token)
         index += 1
     if to is None:
-        raise ValueError("用法：submit --to <role> [--acceptance <text>] <goal>")
+        raise ValueError(
+            "用法：submit --to <role> [--acceptance <text>] [--priority <int>] [--deadline <ISO>] <goal>"
+        )
     if not goal:
         raise ValueError("submit 需要目标描述")
-    return " ".join(goal), acceptance, to
+    return " ".join(goal), acceptance, to, priority, deadline
 
 
 def _load_scripts(path: Path) -> dict[str, list[dict[str, Any]]]:
@@ -232,7 +247,7 @@ _HELP = """\
     tree                       汇报树
     tasks                      全部任务
     task <id>                  查询任务
-    submit --to <role> [--acceptance <text>] <goal>
+    submit --to <role> [--acceptance <text>] [--priority <int>] [--deadline <ISO>] <goal>
                                下发任务
     cancel <id>                取消任务
     takeover <id> <continue|deliver|cancel> [payload]

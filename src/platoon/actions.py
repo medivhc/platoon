@@ -24,7 +24,7 @@ from .errors import (
 )
 from .ids import Ids
 from .kb import KnowledgeBase
-from .task import Task, TaskTable
+from .task import Task, TaskTable, normalize_deadline, normalize_priority
 from .tools import call_tool
 from .tracing import emit as trace_emit
 from .tracing import stage_end, stage_start
@@ -95,6 +95,11 @@ class ActionExecutor:
             return _result("delegate", ok=False, error=ERR_NOT_DIRECT_SUBORDINATE)
 
         goal = str(turn.get("goal", ""))
+        try:
+            priority = normalize_priority(turn.get("priority", 0))
+            deadline = normalize_deadline(turn.get("deadline"))
+        except PlatoonError:
+            return _result("delegate", ok=False, error=ERR_INVALID_REQUEST)
         started = stage_start("dispatch", parent=parent.id, to=target)
         child = context.tasks.create(
             task_id=context.ids.next_task(),
@@ -103,6 +108,8 @@ class ActionExecutor:
             goal=goal,
             acceptance=str(turn.get("acceptance", "")),
             parent=parent.id,
+            priority=priority,
+            deadline=deadline,
         )
         context.tasks.add_child(parent.id, child.id)
         trace_emit(

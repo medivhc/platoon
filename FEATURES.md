@@ -129,6 +129,13 @@ agent 只收到其声明中订阅的频道消息；未订阅的频道消息不�
 
 ### F-BUDGET-003 任务优先级 [后续]
 同一 agent 同时收到多个任务时，按优先级先执行高优先级任务；截止时间更早的同级任务优先。
+`priority` 是可选整数，默认 `0`，数值越大越先执行；`deadline` 是可选 ISO 8601 时间字符串或 `null`，
+默认 `null`，同优先级时按真实时间更早截止优先，无截止时间排最后，仍相同按创建顺序 FIFO。
+任务快照始终暴露 `priority` 与 `deadline` 并保留原始 deadline 文本。`org.submit()`、`delegate`、
+HTTP `/tasks` / `/webhook`、CLI `run --submit`（`--priority` / `--deadline`）与交互 shell `submit`
+都接受这两个可选字段；非整数或布尔 `priority`、非字符串或不可解析的 `deadline` 按
+`invalid_request` 拒绝且不创建任务，非法委派返回 `ok=False` 的错误结果且不创建子任务、不中断后续回合。
+旧录制缺少这两个字段时按默认值兼容回放与对比。
 
 ### F-BUDGET-004 预算与用量明细 [V2]
 用户可查询每个 agent 和全组织的预算用量明细：已用、上限、剩余、模型调用次数、模型调用成本、

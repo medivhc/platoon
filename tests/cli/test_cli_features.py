@@ -53,7 +53,16 @@ class FakeOrg:
     def task(self, task_id: str) -> dict[str, Any]:
         return {"id": task_id, "state": "succeeded"}
 
-    def submit(self, goal: str, acceptance: str, to: str, *, actor: str | None = None) -> str:
+    def submit(
+        self,
+        goal: str,
+        acceptance: str,
+        to: str,
+        *,
+        actor: str | None = None,
+        priority: int = 0,
+        deadline: str | None = None,
+    ) -> str:
         self.calls.append(("submit", goal, acceptance, to))
         return "t1"
 

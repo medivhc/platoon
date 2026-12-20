@@ -7,10 +7,21 @@
 
 ### 当前基线
 
-- 全量测试 `862 passed, 6 skipped`，MVP 功能点覆盖 `51/51`。
+- 全量测试 `877 passed, 6 skipped`，MVP 功能点覆盖 `51/51`。
 
 ### 新增
 
+- 任务优先级与截止时间调度（P104，F-BUDGET-003）：任务新增可选 `priority`（整数，默认 `0`，
+  数值越大越先执行）与 `deadline`（ISO 8601 字符串或 `null`，默认 `null`，快照保留原始文本）。
+  同一 agent 同时收到多个任务时按 `priority` 降序、`deadline` 升序（按真实时间比较，正确处理
+  时区偏移，无截止时间排最后）、创建顺序 FIFO 调度。`org.submit()`、`delegate`、HTTP `/tasks`
+  与 `/webhook`、CLI `run --submit` / `--deadline` / `--priority` 与交互 shell `submit` 均透传
+  这两个可选字段，任务快照始终暴露 `priority` 与 `deadline` 默认值；非整数或布尔 `priority`、
+  非字符串或不可解析的 `deadline` 统一按 `invalid_request` 拒绝且不创建任务，非法委派返回
+  `action_result(ok=False, error="invalid_request")` 并继续后续回合。旧录制缺少这两个字段时按
+  默认值兼容回放与对比，`human_actions` 的 submit payload 仅在非默认时记录新字段。新增 15 条
+  调度器 / 端到端 / CLI / HTTP 用例。验收记录见
+  [`docs/acceptance/p104-task-priority.md`](docs/acceptance/p104-task-priority.md)。
 - 具名模型档位（P102，F-AGENT-002）：组织声明新增顶层 `models`（档位名 -> 模型名），
   角色 `model` 可以写档位名，也可以直接写模型名，两种写法共存；运行时使用档位指向的
   实际模型，`agents()` 报告生效模型名。换档只改 `models` 一行，所有引用该档位的角色

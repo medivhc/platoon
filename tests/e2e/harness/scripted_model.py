@@ -18,7 +18,7 @@
   wait       结束本轮，等待下一个事件（不是动作，不产生 action_result）
 
 动作参数：
-  delegate   to, goal, acceptance
+  delegate   to, goal, acceptance, priority?, deadline?（可选任务调度字段）
   report     progress
   deliver    status="success" 且 artifact=...，或 status="failure" 且 reason=...
   reject     reason          —— 作用于当前观察中的那份交付

@@ -8,7 +8,7 @@
 > token 邀请与浏览器接受页、成员分页筛选、移除/角色变更与可查询审计日志；
 > HTTP 渠道提供 `/metrics`（JSON/Prometheus）与 `/dashboard` 发布后监控视图。
 
-> 仓库按 spec-driven TDD 推进，当前 `897 passed, 6 skipped`，MVP 功能点覆盖 `51/51`。
+> 仓库按 spec-driven TDD 推进，当前 `901 passed, 6 skipped`，MVP 功能点覆盖 `51/51`。
 
 **第一次使用按这个顺序走：**
 
@@ -553,6 +553,7 @@ python scripts/rolling_upgrade.py status --root /srv/platoon --json  # 升级/�
 - [P103 第十四轮长稳回归、全量基线核对与资源峰值记录](docs/acceptance/p103-par-soak.md)：854 passed 基线核对、长稳回放 144 轮与重派/G-INT 128 轮、最慢用例复核及内存峰值
 - [P104 任务优先级](docs/acceptance/p104-task-priority.md)：`priority` / `deadline` 贯穿 Python、委派、HTTP 与 CLI，同一 agent 排队任务按优先级、真实截止时间与 FIFO 调度，非法输入与旧录制保持兼容
 - [P105 第十四轮长稳回归、全量基线核对与最慢用例优化](docs/acceptance/p105-par-soak.md)：877 passed 基线核对、长稳回放 152 轮与重派/G-INT 136 轮、安装最慢用例优化及内存峰值
+- [P106 并行验收：CLI / HTTP / 协作请求与长稳外部走查](docs/acceptance/p106-par-acceptance.md)：116 项外部检查、远程审批与重派长稳、非 ASCII 令牌头与空目标/缺失选项值修复
 - [发布后监控指标](docs/OPS.md)：健康、审批积压、预算、任务失败与性能基线的采集方式、告警线与排查入口
 - [性能基准](docs/benchmarks.md)：启动/任务延迟、spec / 决策 / pipeline 分层基准与回归观察
 - [发布工程](docs/RELEASE.md)：版本校验、构建、一键安装、安装后 smoke 与一键验收
@@ -672,3 +673,13 @@ Platoon 采用 [Apache-2.0](LICENSE)。你可以闭源修改、再分发和商�
 - [P105 第十四轮长稳回归、全量基线核对与最慢用例优化](docs/acceptance/p105-par-soak.md)：
   877 passed 基线核对、长稳回放 152 轮与重派/G-INT 136 轮、安装最慢用例优化
   （pip 已较新时跳过冗余升级、`uv pip` 优先并保留 pip 回退）及单用例内存峰值。
+
+## P106-par-acceptance 验收记录（2026-12-21）
+
+- [P106 CLI / HTTP API / 协作请求路径与长稳外部验收](docs/acceptance/p106-par-acceptance.md)：
+  真实子进程与 HTTP/原始 socket 走查 116 项检查 0 失败，覆盖 CLI 全子命令、HTTP 鉴权/任务/
+  重派/审批/指标/成员与邀请页、多成员权限与审计、委派/返工/审批接管、频道/共享知识/预算、
+  webhook 与回放对比；长稳实测 40 轮任务 + 10 轮重派、8 轮远程 CLI 审批、12 轮 CLI
+  run/replay/compare 全部通过且内存平稳（服务 RSS 约 27.2–27.8 MiB）。修复非 ASCII 令牌头
+  返回 500 与空目标/缺失选项值静默写入录制两项 P2（新增 4 条回归测试）；全量
+  `901 passed, 6 skipped`（101.41s）。

@@ -198,6 +198,60 @@ def test_run_success_and_local_contract_failures(tmp_path: Path) -> None:
     _assert_argparse_error(_run(["run", str(spec), "--wait", "-1"], cwd=tmp_path), "run")
 
 
+def test_run_rejects_blank_submit_before_launch(tmp_path: Path) -> None:
+    spec = _spec(tmp_path)
+    for goal in ("", "   "):
+        record_dir = tmp_path / f"blank-{len(goal)}"
+        result = _run(
+            [
+                "run",
+                str(spec),
+                "--record-dir",
+                str(record_dir),
+                "--submit",
+                goal,
+                "--to",
+                "pm",
+            ],
+            cwd=tmp_path,
+        )
+        _assert_domain_error(result, "cli_error", exit_code=cli.EXIT_CONTRACT_ERROR)
+        assert "--submit" in result.stderr
+        assert not record_dir.exists(), "空目标应在启动组织前被拒绝"
+
+
+def test_shell_submit_rejects_empty_goal_and_missing_option_values(tmp_path: Path) -> None:
+    spec = _spec(tmp_path)
+    recording = tmp_path / "shell.json"
+    result = _run(
+        [
+            "run",
+            str(spec),
+            "--record-dir",
+            str(tmp_path / "recordings"),
+            "--export",
+            str(recording),
+        ],
+        cwd=tmp_path,
+        input_text=(
+            'submit --to pm --acceptance 能运行 ""\n'
+            "submit --to pm --acceptance\n"
+            "submit --to pm --deadline\n"
+            f"export {recording}\n"
+            "quit\n"
+        ),
+    )
+    assert result.returncode == cli.EXIT_OK, result.stderr
+    assert result.stdout == "", result.stdout
+    assert "cli_error: submit 需要目标描述" in result.stderr
+    assert "cli_error: --acceptance 需要参数" in result.stderr
+    assert "cli_error: --deadline 需要参数" in result.stderr
+    _assert_no_traceback(result)
+    data = json.loads(recording.read_text(encoding="utf-8"))
+    assert data["tasks"] == {}
+    assert [action for action in data["human_actions"] if action["action"] == "submit"] == []
+
+
 def test_run_timeout_uses_exit_three_and_keeps_task_snapshot(tmp_path: Path) -> None:
     spec = _spec(tmp_path)
     script = _write(tmp_path / "wait.yaml", WAIT_SCRIPT)

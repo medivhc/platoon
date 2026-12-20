@@ -138,6 +138,9 @@ def _parse_audit_filters(tokens: list[str]) -> dict[str, Any]:
     return filters
 
 
+_SUBMIT_OPTIONS = frozenset({"--to", "-t", "--acceptance", "-a", "--priority", "-p", "--deadline"})
+
+
 def _parse_submit(tokens: list[str]) -> tuple[str, str, str, int, str | None]:
     to: str | None = None
     acceptance = ""
@@ -147,23 +150,21 @@ def _parse_submit(tokens: list[str]) -> tuple[str, str, str, int, str | None]:
     index = 0
     while index < len(tokens):
         token = tokens[index]
-        if token in {"--to", "-t"} and index + 1 < len(tokens):
-            to = tokens[index + 1]
-            index += 2
-            continue
-        if token in {"--acceptance", "-a"} and index + 1 < len(tokens):
-            acceptance = tokens[index + 1]
-            index += 2
-            continue
-        if token in {"--priority", "-p"} and index + 1 < len(tokens):
-            try:
-                priority = int(tokens[index + 1])
-            except ValueError as exc:
-                raise ValueError(f"--priority 必须是整数：{tokens[index + 1]!r}") from exc
-            index += 2
-            continue
-        if token == "--deadline" and index + 1 < len(tokens):
-            deadline = tokens[index + 1]
+        if token in _SUBMIT_OPTIONS:
+            if index + 1 >= len(tokens) or tokens[index + 1] in _SUBMIT_OPTIONS:
+                raise ValueError(f"{token} 需要参数")
+            value = tokens[index + 1]
+            if token in {"--to", "-t"}:
+                to = value
+            elif token in {"--acceptance", "-a"}:
+                acceptance = value
+            elif token in {"--priority", "-p"}:
+                try:
+                    priority = int(value)
+                except ValueError as exc:
+                    raise ValueError(f"--priority 必须是整数：{value!r}") from exc
+            else:
+                deadline = value
             index += 2
             continue
         goal.append(token)
@@ -172,9 +173,10 @@ def _parse_submit(tokens: list[str]) -> tuple[str, str, str, int, str | None]:
         raise ValueError(
             "用法：submit --to <role> [--acceptance <text>] [--priority <int>] [--deadline <ISO>] <goal>"
         )
-    if not goal:
+    goal_text = " ".join(goal)
+    if not goal_text.strip():
         raise ValueError("submit 需要目标描述")
-    return " ".join(goal), acceptance, to, priority, deadline
+    return goal_text, acceptance, to, priority, deadline
 
 
 def _load_scripts(path: Path) -> dict[str, list[dict[str, Any]]]:

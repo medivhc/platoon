@@ -215,16 +215,20 @@ def _cmd_run(args: argparse.Namespace) -> int:
     from .api import launch
 
     # 参数错误在启动组织之前失败：否则会先创建 record_dir / worktree 再退出。
-    if args.submit and not args.to:
-        _print_error("cli_error", "--submit 需要同时提供 --to")
-        return EXIT_CONTRACT_ERROR
+    if args.submit is not None:
+        if not args.to:
+            _print_error("cli_error", "--submit 需要同时提供 --to")
+            return EXIT_CONTRACT_ERROR
+        if not args.submit.strip():
+            _print_error("cli_error", "--submit 不能为空")
+            return EXIT_CONTRACT_ERROR
 
     scripts = _load_scripts(args.script) if args.script is not None else {}
     model = ScriptedFileModel(scripts)
     args.record_dir.mkdir(parents=True, exist_ok=True)
     org = launch(args.spec, model=model, llm=None, record_dir=args.record_dir)
     try:
-        if args.submit:
+        if args.submit is not None:
             task_id = org.submit(
                 args.submit,
                 args.acceptance,

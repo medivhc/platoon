@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import json
+
 import pytest
 
 from tests.e2e.flows import ACCEPT, GOAL, delegate_to_dev, deliver_ok
@@ -16,6 +18,18 @@ from tests.e2e.harness import (
 )
 
 pytestmark = pytest.mark.mvp
+
+
+@pytest.mark.feature("F-TASK-001")
+def test_F_TASK_001_submit_rejects_blank_goal_without_recording(launch, tmp_path):
+    org = launch()
+    for goal in ("", "   "):
+        expect_error(lambda goal=goal: org.submit(goal, "验收", to="pm"), "invalid_request")
+    expect_error(lambda: org.task("t1"), "unknown_task")
+    recording = org.export_recording(tmp_path / "blank-submit.json")
+    data = json.loads(recording.read_text(encoding="utf-8"))
+    assert data["tasks"] == {}
+    assert data["human_actions"] == []
 
 
 @pytest.mark.feature("F-TASK-001")

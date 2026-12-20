@@ -15,7 +15,7 @@ from typing import Any
 
 import pytest
 
-from tests.support.http import request_json, request_text, serve_org, wait_for_approval
+from tests.support.http import request_json, request_raw, request_text, serve_org, wait_for_approval
 
 TOKEN = "w18-secret"
 
@@ -268,6 +268,17 @@ def test_F_COMM_004_health_is_public_and_usage_requires_token(server: str):
     assert usage["remaining"] == 1000
     assert usage["model_calls"] == 0
     assert usage["spend"] == 0
+
+
+@pytest.mark.feature("F-COMM-004")
+def test_F_COMM_004_non_ascii_token_header_is_unauthorized_not_internal_error(server: str):
+    for headers in (
+        {"X-Platoon-Token": "café"},
+        {"Authorization": "Bearer café"},
+    ):
+        status, _response_headers, content = request_raw(f"{server}/usage", headers=headers)
+        assert status == 401, (headers, status, content)
+        assert json.loads(content)["error"] == "unauthorized"
 
 
 @pytest.mark.feature("F-COMM-004")

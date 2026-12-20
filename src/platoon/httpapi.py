@@ -725,7 +725,9 @@ class _ApiHandler(BaseHTTPRequestHandler):
             supplied = authorization[7:].strip()
         if supplied is None:
             return False
-        return hmac.compare_digest(supplied, self.token)
+        # HTTP 头按 latin-1 解码，可能含非 ASCII 字符；hmac.compare_digest 对
+        # 非 ASCII str 会抛 TypeError，这里统一按 UTF-8 bytes 比较并返回 401。
+        return hmac.compare_digest(supplied.encode("utf-8"), self.token.encode("utf-8"))
 
     def _platoon_error(self, exc: PlatoonError) -> None:
         status = _STATUS_BY_CODE.get(exc.code, HTTPStatus.BAD_REQUEST)

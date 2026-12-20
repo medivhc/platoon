@@ -22,7 +22,7 @@ P91 补齐真实 tun-cake daemon / agent-runtime / agent-fleet 边界探针与 I
 P92 补齐真实 tracekit CLI 闭环探针并分离修复重放 trace id，
 P93 补齐八个 I5 链路跳逐一独立注入故障的故障注入矩阵，
 P94 补齐 I5 故障 trace 边界与主/修复重放/重派三类 trace 隔离校验；
-全量测试 `897 passed, 6 skipped`，MVP 功能点覆盖 `51/51`。
+全量测试 `901 passed, 6 skipped`，MVP 功能点覆盖 `51/51`。
 
 ## P46 · GA 打磨（`p46-ga-polish`）
 
@@ -1751,3 +1751,47 @@ pytest，把长稳/回放与重派循环扩到第十二轮并记录单用例耗�
 - 此前高负载窗口曾 3 次触发既有 `recorder-export` 性能阈值用例（中位 119–907ms，
   阈值 25ms），负载回落后稳定通过；本轮不改阈值、不改基准代码，留证给性能线。
 - 验收记录：[`docs/acceptance/p106-par-docs.md`](acceptance/p106-par-docs.md)。
+
+## P106 · CLI / HTTP API / 协作请求与长稳外部验收（`p106-par-acceptance`）
+
+**主题**：按产品使用者视角用真实 CLI 子进程与 `platoon serve` HTTP/原始 socket 走查
+CLI、HTTP API 与协作请求路径（委派/返工/审批接管、成员邀请/权限/审计、频道/共享知识/预算、
+webhook/redispatch、录制回放对比），记录并分级问题、修复可稳定复现项，并用真实长稳循环
+记录耗时与内存峰值，最后同步验收记录、README / ROADMAP 与当前基线计数。
+
+### 目标清单
+
+- [x] 基于最新 `origin/main@ee30aa0` 新建独立 worktree 分支 `p106-par-acceptance`，不直接修改或推送 `main`。
+- [x] 外部全链路走查：`walk.py` 通过真实子进程与 HTTP 完成 116 项检查，0 失败；另用原始
+      socket 探针覆盖 chunked、负/超大 `Content-Length`、尾斜杠与方法分派边界。
+- [x] 修复 P2：非 ASCII 令牌头触发 `hmac.compare_digest` `TypeError` 返回 500，改为按
+      UTF-8 字节比较稳定返回 401；CLI `run --submit` 空白目标静默进入 shell、shell 空目标
+      导出不可回放录制与选项缺值被当成目标文本，统一在启动前/解析时拒绝。
+- [x] 新增 4 条回归测试（HTTP 非 ASCII 令牌头 1 条、CLI 空 `--submit` 1 条、shell 空目标与
+      缺值 1 条、e2e `Org.submit` 空白目标 1 条）；定向回归 `74 passed in 6.34s`。
+- [x] 长稳实测：`serve` 40 轮任务 + 10 轮 redispatch（50 任务全部 `succeeded`，HTTP p95
+      `0.518ms`，RSS `27864 -> 28236 KiB`）；`serve` + 远程 CLI 审批 8 轮（全部父子任务
+      `succeeded`，整轮 p95 `100.49ms`，RSS `28196 -> 28496 KiB`）；CLI `run/replay/compare`
+      12 轮（全部通过，总墙钟 `2.61s`）。
+- [x] 编写 `docs/acceptance/p106-par-acceptance.md`，重新生成验收矩阵 `docs/acceptance/INDEX.md`，
+      追加 README 验收索引与分节、ROADMAP 分节，并把当前基线计数同步为 `901 passed, 6 skipped`。
+
+### 非目标
+
+- 不改变任务状态机、调度、HTTP 路由集合、录制格式、依赖或版本号；不创建 tag。
+- 不验证真实 LLM 云调用、外部网络、Windows/macOS 实机；`FEATURES.md` 中标为 `[V2]` 的
+  `F-COLLAB-001` 平级协作请求等未实现能力不记作本轮回归。
+- P3 协议/参数文案边界（chunked 请求体未解码、负 `Content-Length` 文案、无 `--submit`
+  时忽略 `--to`、无 CORS/HEAD 探活契约）只记录证据与后续建议，不扩大本轮修改面。
+
+### 执行结果（2026-12-21）
+
+- 外部走查：`walk.py` 116 项检查 0 失败；`verify_fix.py` 复验空白 `--submit` 退出 2 且不建
+  录制目录、shell 空目标/缺值只输出 `cli_error` 且 `tasks={}`、非 ASCII 令牌头返回 401 且
+  serve 无 Traceback。
+- 修复提交：`b35bdad`（F-COMM-004 非 ASCII 令牌头按字节比较并返回 401）、`803c651`
+  （F-CLI-005 拒绝空目标并完善 shell submit 参数校验）；改动 `httpapi.py`、`cli.py`、
+  `cli_common.py`、`org.py` 与对应回归测试。
+- 全量测试（独占执行）：`901 passed, 6 skipped in 101.41s (0:01:41)`，EXIT=0，907 条收集
+  （main 基线 903 + 本轮 4 条回归）；文档计数与验收矩阵/CLI 参考/健康度/可追溯性检查同步通过。
+- 验收记录：[`docs/acceptance/p106-par-acceptance.md`](acceptance/p106-par-acceptance.md)。

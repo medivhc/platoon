@@ -7,7 +7,7 @@
 
 ### 当前基线
 
-- 全量测试 `897 passed, 6 skipped`，MVP 功能点覆盖 `51/51`。
+- 全量测试 `901 passed, 6 skipped`，MVP 功能点覆盖 `51/51`。
 
 ### 新增
 
@@ -166,6 +166,17 @@
 
 ### 修复
 
+- HTTP 非 ASCII 令牌头鉴权回归（P106，F-COMM-004）：`X-Platoon-Token: café` 或
+  `Authorization: Bearer café` 等非 ASCII 凭据此前触发 `hmac.compare_digest` 的
+  `TypeError`，返回 `500 internal_error` 并在服务日志留下 Traceback；现统一按 UTF-8
+  字节比较，稳定返回 `401 unauthorized`。新增 1 条 HTTP 回归用例，验收记录见
+  [`docs/acceptance/p106-par-acceptance.md`](docs/acceptance/p106-par-acceptance.md)。
+- CLI / 交互 shell 空目标与选项缺值（P106，F-CLI-005 / F-TASK-001）：
+  `platoon run --submit "" --to dev` 此前静默进入交互 shell，`--submit "   "` 被接受；
+  shell `submit --to dev --acceptance ok ""` 会写入空目标并导出无法回放的录制，
+  而 `submit --to dev --acceptance` / `--deadline` 会把缺失值后的选项名当成目标文本。
+  现 CLI 在启动组织前拒绝空白 `--submit`，公开 `Org.submit` 拒绝空白目标且不写录制，
+  shell 拒绝空白目标并把选项缺值报为 `--xxx 需要参数`。新增 3 条回归用例。
 - 测试支撑回归（P86）：修复 P85 合并再次引入的 `tests/support/cli.py` 重复定义
   （`process_env` / `cli_env` / `run_cli`）及其导致的 `process_env ↔ src_env` 递归，
   恢复 `ruff check` 与 CLI 测试夹具；新增环境辅助与子进程回归用例。对外产品行为不变。

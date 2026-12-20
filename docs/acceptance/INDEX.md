@@ -3,7 +3,7 @@
 本文件由 `python tools/acceptance_matrix.py --write` 从 `docs/acceptance/*.md`
 生成，`python tools/acceptance_matrix.py --check` 在 CI 中校验，请勿手改。
 
-当前共 **141** 篇记录，其中 **116** 篇带日期字段。
+当前共 **142** 篇记录，其中 **117** 篇带日期字段。
 新增记录后重新生成，矩阵会按文件名排序并逐篇链接。
 
 | 记录 | 分支 | 基线 | 日期 | 摘要 |
@@ -17,6 +17,7 @@
 | [`p103-par-soak.md`](p103-par-soak.md) | `p100-par-soak` | — | 2026-12-20 | 全量 pytest 基线核对、长稳/重派循环轮次核对、单用例资源峰值复核与文档索引同步 |
 | [`p104-task-priority.md`](p104-task-priority.md) | `p103-next` | `ad86cb5` | 2026-12-21 | — |
 | [`p105-par-soak.md`](p105-par-soak.md) | `p103-par-soak` | `acec520` | 2026-12-21 | 长稳回归轮次扩展、全量 pytest 基线核对、最慢用例优化与资源峰值记录 |
+| [`p106-par-acceptance.md`](p106-par-acceptance.md) | `p106-par-acceptance` | `ee30aa0` | 2026-12-21 | CLI/HTTP/协作请求路径外部走查、长稳与资源实测、问题分级及 P2 修复 |
 | [`p106-par-docs.md`](p106-par-docs.md) | `p101-par-docs` | `b911059` | 2026-12-20 | CLI/UX 文档刷新、自动生成参考文档、验收矩阵与文档一致性测试 |
 | [`p11-python-matrix.md`](p11-python-matrix.md) | `p11-release-e2e` | `4905f81` | 2026-12-12 | — |
 | [`p11-release-e2e.md`](p11-release-e2e.md) | `p58-ga-acceptance` | — | — | — |

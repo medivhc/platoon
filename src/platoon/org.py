@@ -212,6 +212,8 @@ class Org:
         priority: Any = DEFAULT_PRIORITY,
         deadline: Any = None,
     ) -> str:
+        if not isinstance(goal, str) or not goal.strip():
+            raise PlatoonError(ERR_INVALID_REQUEST, reason="goal 必须是非空字符串")
         priority_value = normalize_priority(priority)
         deadline_value = normalize_deadline(deadline)
         if to not in self.agents_by_name:

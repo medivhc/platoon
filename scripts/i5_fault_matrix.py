@@ -887,7 +887,7 @@ def main(argv: list[str] | None = None) -> int:
 
         # 每个子排练使用独立 tmp 目录、随机端口与报告文件，可并行执行以缩短矩阵墙钟耗时；
         # executor.map 保持 selected 顺序，报告行序与首个非空 components 选择保持确定性。
-        workers = min(4, len(selected))
+        workers = min(8, len(selected))
         with ThreadPoolExecutor(max_workers=workers, thread_name_prefix="i5-matrix") as executor:
             results = list(executor.map(_execute, selected))
         for run, hop_components in results:

@@ -129,8 +129,8 @@ def test_F_REC_002_v_replay_rejects_a_recording_truncated_when_the_producer_disc
 def test_F_REC_002_w_long_run_repeated_task_cycles_stay_consistent_and_replayable(
     api, launch, model, tmp_path: Path
 ) -> None:
-    """长稳回归：连续 128 轮完整任务闭环，断线半写后重连恢复仍可确定性回放。"""
-    cycles = 128
+    """长稳回归：连续 136 轮完整任务闭环，断线半写后重连恢复仍可确定性回放。"""
+    cycles = 136
     pm_script: list[dict[str, Any]] = []
     for _ in range(cycles):
         pm_script.extend(

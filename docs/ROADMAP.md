@@ -1410,3 +1410,35 @@ query、tail 结果与主/修复/重派 trace 的预期计数。P96 把 tracekit
   [`docs/acceptance/p96-i5-tracekit-matrix-report.md`](acceptance/p96-i5-tracekit-matrix-report.md)。
 - 全量测试 `846 passed, 6 skipped`（852 条收集）；验收记录：
   [`docs/acceptance/p96-i5-tracekit-matrix.md`](acceptance/p96-i5-tracekit-matrix.md)。
+
+## P97-par · 第十二轮长稳回归、全量基线核对与矩阵并发调优（`p97-par-soak`）
+
+**主题**：在 P96-par 与 P96-next 合入后的 `846 passed, 6 skipped` 基线上核对全量
+pytest，把长稳/回放与重派循环扩到第十二轮并记录单用例耗时与内存峰值，调优八跳故障
+矩阵子排练并发度，保留全部验收断言与边界。
+
+### 目标清单
+
+- [x] 基于 `origin/main@5b8345f` 新建 `p97-par-soak`，不修改或推送 `main`。
+- [x] 核对全量基线（852 条收集，`846 passed, 6 skipped`），确认文档计数无漂移。
+- [x] 将长稳/回放闭环由 128 轮扩展到 136 轮（272 个任务），保留断线截断恢复回放。
+- [x] 将 `POST /api/redispatch` 与 G-INT 排练链路长稳循环由 112 轮扩展到 120 轮。
+- [x] 将八跳故障矩阵子排练并发度由 `min(4, len(selected))` 调优为
+      `min(8, len(selected))`，保持报告/摘要顺序与内容确定性。
+- [x] 用 `/usr/bin/time -v` 记录第十二轮单用例墙钟耗时与最大常驻内存峰值。
+- [x] 新增验收记录并追加 README 验收索引与 ROADMAP P97 分节，不改既有章节编号。
+
+### 非目标
+
+- 不改变产品代码、任务状态机、调度、HTTP 路由语义、错误码、录制格式、依赖或版本号。
+- 不跳过真实安装旅程的安装步骤；不弱化 trace 边界或并行断言；不创建 tag。
+
+### 执行结果（2026-12-20）
+
+- 全量基线 `846 passed, 6 skipped`（852 条收集），文档当前计数与验收索引同步。
+- 长稳 136 轮单用例 0.38s / 51,336 KiB；重派 120 轮单用例 0.48s / 48,500 KiB；
+  G-INT 120 轮 0.32s / 38,588 KiB；两 HTTP 用例同进程 0.54s / 38,624 KiB。
+- 八跳矩阵两条主用例并发度调到 8 后 3 轮复测均 `2 passed`（pytest
+  `5.52s` / `5.56s` / `3.70s`，墙钟 `5.65s` / `5.70s` / `3.85s`，最大 RSS
+  `34,212 KiB`），保留全部检查与 trace 契约断言。
+- 验收记录：[`docs/acceptance/p97-par-soak.md`](acceptance/p97-par-soak.md)。

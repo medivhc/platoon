@@ -1608,3 +1608,28 @@ pytest，把长稳/回放与重派循环扩到第十二轮并记录单用例耗�
 - 反向自查二：删掉保留字 `scripted` 校验后，保留字用例立即失败，确认校验真的生效。
 - `python tools/check_trace.py --all`：`F-AGENT-002` 从“尚无测试的功能点”列表消失。
 - 验收记录：[`docs/acceptance/p102-model-tiers.md`](acceptance/p102-model-tiers.md)。
+
+## P103-par · 第十四轮长稳回归、全量基线核对与资源峰值记录（`p100-par-soak`）
+
+**主题**：在 `origin/main@d7152b5`（P101 合并后的 `854 passed, 6 skipped`）基线上核对
+全量 pytest，复核长稳/回放与重派循环的轮次常量、耗时与内存峰值，保留全部既有验收断言与边界。
+
+### 目标清单
+
+- [x] 基于最新 `origin/main@d7152b5` rebase `p100-par-soak`，不修改或推送 `main`。
+- [x] 核对全量基线（`860` 条收集，`854 passed, 6 skipped`），确认文档计数无漂移。
+- [x] 核对长稳/回放闭环与重派/G-INT 长稳循环轮次常量（回放 `144` 轮、重派与 G-INT `128` 轮），
+      确认被 revert 的轮次改动不再回到分支，避免 bench 阈值与基线漂移。
+- [x] 复核基线最慢用例：最慢 3 条为真实安装/venv 复用且保留完整语义，I5 并行矩阵沿用
+      P95 端口与启动加固及 P97 并发度调优。
+- [x] 用 `/usr/bin/time -v` 记录长稳用例墙钟耗时与最大常驻内存峰值。
+- [x] 新增验收记录并追加 README 验收索引与 ROADMAP 新分节，按 main 最大编号顺延为 P103。
+
+### 非目标
+
+- 不改变产品代码、任务状态机、调度、HTTP 路由语义、错误码、录制格式、依赖或版本号。
+- 不改写既有测试的轮次常量与断言；不跳过真实安装旅程；不创建 tag。
+
+### 执行结果（2026-12-20）
+
+- 见 [`docs/acceptance/p103-par-soak.md`](acceptance/p103-par-soak.md)（真实 pytest 输出与资源峰值）。

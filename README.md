@@ -540,6 +540,7 @@ python scripts/rolling_upgrade.py status --root /srv/platoon --json  # 升级/�
 - [P96 第十一轮长稳回归、全量基线核对与资源峰值记录](docs/acceptance/p96-par-soak.md)：846 passed 基线核对、长稳回放 128 轮与重派/G-INT 112 轮、最慢用例复核及内存峰值
 - [P97 第十二轮长稳回归、全量基线核对与矩阵并发调优](docs/acceptance/p97-par-soak.md)：846 passed 基线核对、长稳回放 136 轮与重派/G-INT 120 轮、八跳矩阵子排练并发度调优及内存峰值
 - [P98 第十三轮长稳回归、全量基线核对与资源峰值记录](docs/acceptance/p98-par-soak.md)：846 passed 基线核对、长稳回放 144 轮与重派/G-INT 128 轮、最慢用例复核及内存峰值
+- [P103 第十四轮长稳回归、全量基线核对与资源峰值记录](docs/acceptance/p103-par-soak.md)：854 passed 基线核对、长稳回放 144 轮与重派/G-INT 128 轮、最慢用例复核及内存峰值
 - [发布后监控指标](docs/OPS.md)：健康、审批积压、预算、任务失败与性能基线的采集方式、告警线与排查入口
 - [性能基准](docs/benchmarks.md)：启动/任务延迟、spec / 决策 / pipeline 分层基准与回归观察
 - [发布工程](docs/RELEASE.md)：版本校验、构建、一键安装、安装后 smoke 与一键验收
@@ -639,3 +640,8 @@ Platoon 采用 [Apache-2.0](LICENSE)。你可以闭源修改、再分发和商�
   换档只改一行即可让所有引用该档位的角色一起换；`agents()` 与 `validate --json`
   报告生效模型，保留字 `scripted` 与空模型名按 `invalid_org_spec` 拒绝；
   8 条真实 e2e 用例 + 两轮反向自查，`F-AGENT-002` 不再缺测试。
+
+## P103-par 验收记录（2026-12-20）
+
+- [P103 第十四轮长稳回归、全量基线核对与资源峰值记录](docs/acceptance/p103-par-soak.md)：
+  854 passed 基线核对、长稳回放 144 轮与重派/G-INT 128 轮、最慢用例复核及内存峰值

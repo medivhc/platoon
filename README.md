@@ -539,6 +539,7 @@ python scripts/rolling_upgrade.py status --root /srv/platoon --json  # 升级/�
 - [P95 第十轮长稳回归、并行负载加固与基线核对](docs/acceptance/p95-par-soak.md)：846 passed 基线核对、长稳回放 120 轮与重派/G-INT 104 轮、I5 并行矩阵端口抢占加固及内存峰值
 - [P96 第十一轮长稳回归、全量基线核对与资源峰值记录](docs/acceptance/p96-par-soak.md)：846 passed 基线核对、长稳回放 128 轮与重派/G-INT 112 轮、最慢用例复核及内存峰值
 - [P97 第十二轮长稳回归、全量基线核对与矩阵并发调优](docs/acceptance/p97-par-soak.md)：846 passed 基线核对、长稳回放 136 轮与重派/G-INT 120 轮、八跳矩阵子排练并发度调优及内存峰值
+- [P98 第十三轮长稳回归、全量基线核对与资源峰值记录](docs/acceptance/p98-par-soak.md)：846 passed 基线核对、长稳回放 144 轮与重派/G-INT 128 轮、最慢用例复核及内存峰值
 - [发布后监控指标](docs/OPS.md)：健康、审批积压、预算、任务失败与性能基线的采集方式、告警线与排查入口
 - [性能基准](docs/benchmarks.md)：启动/任务延迟、spec / 决策 / pipeline 分层基准与回归观察
 - [发布工程](docs/RELEASE.md)：版本校验、构建、一键安装、安装后 smoke 与一键验收
@@ -608,3 +609,8 @@ Platoon 采用 [Apache-2.0](LICENSE)。你可以闭源修改、再分发和商�
 
 - [P97 第十二轮长稳回归、全量基线核对与矩阵并发调优](docs/acceptance/p97-par-soak.md)：
   846 passed 基线核对、长稳回放 136 轮与重派/G-INT 120 轮、八跳矩阵子排练并发度调优及内存峰值
+
+## P98 验收记录（2026-12-20）
+
+- [P98 第十三轮长稳回归、全量基线核对与资源峰值记录](docs/acceptance/p98-par-soak.md)：
+  846 passed 基线核对、长稳回放 144 轮与重派/G-INT 128 轮、最慢用例复核及内存峰值

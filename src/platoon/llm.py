@@ -39,7 +39,7 @@ _PROTOCOL = (
     "  accept    {}                      验收下级交付\n"
     "  call_tool {tool, args}            调用被授权的工具\n"
     "  read_kb   {key}                   读取共享知识\n"
-    "  write_kb  {key, value}            写入共享知识（必须是 owner）\n"
+    "  write_kb  {key, value, base_version?}  写入共享知识（必须是 owner；带 base_version 时检测并发冲突）\n"
     "  publish   {channel, body}         向频道发布\n"
     "  hang      {}                      停止存活信号\n"
     "  spend     {amount}                消耗预算\n"

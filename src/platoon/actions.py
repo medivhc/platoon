@@ -12,6 +12,8 @@ from typing import Any
 from .budget import BudgetBook
 from .bus import ChannelBus
 from .errors import (
+    ERR_INVALID_REQUEST,
+    ERR_KB_VERSION_CONFLICT,
     ERR_NOT_DIRECT_SUBORDINATE,
     ERR_OUTSIDE_WORKSPACE,
     ERR_TASK_ALREADY_ENDED,
@@ -242,9 +244,17 @@ class ActionExecutor:
     def _write_kb(self, turn: Mapping[str, Any], context: ActionContext) -> ActionResult:
         key = str(turn.get("key"))
         try:
-            context.kb.write(key, turn.get("value"), context.actor)
+            base_version = _base_version(turn.get("base_version"))
+        except ValueError:
+            return _result("write_kb", ok=False, error=ERR_INVALID_REQUEST)
+        try:
+            context.kb.write(key, turn.get("value"), context.actor, base_version=base_version)
         except PlatoonError as exc:
-            return _result("write_kb", ok=False, error=exc.code)
+            detail = None
+            if exc.code == ERR_KB_VERSION_CONFLICT:
+                # 冲突时把当前版本结构化返回，调用方无需再猜一个可用的基准版本。
+                detail = {"key": key, "current_version": context.kb.get(key).version}
+            return _result("write_kb", ok=False, error=exc.code, detail=detail)
         return _result("write_kb", result=context.kb.read(key))
 
     def _publish(self, turn: Mapping[str, Any], context: ActionContext) -> ActionResult:
@@ -287,11 +297,32 @@ def _issuer_is_human(task: Task, context: ActionContext) -> bool:
     return task.issuer == HUMAN or (bool(context.agents) and task.issuer not in context.agents)
 
 
-def _result(action: str, *, ok: bool = True, result: Any = None, error: str | None = None) -> ActionResult:
-    return {
+def _base_version(raw: Any) -> int | None:
+    """解析 ``write_kb`` 的可选 ``base_version``；缺省表示不做冲突检测。"""
+    if raw is None:
+        return None
+    if isinstance(raw, bool) or not isinstance(raw, int):
+        raise ValueError(f"base_version 必须是整数，收到 {raw!r}")
+    if raw < 1:
+        raise ValueError(f"base_version 必须 >= 1，收到 {raw!r}")
+    return raw
+
+
+def _result(
+    action: str,
+    *,
+    ok: bool = True,
+    result: Any = None,
+    error: str | None = None,
+    detail: dict[str, Any] | None = None,
+) -> ActionResult:
+    payload = {
         "event": "action_result",
         "action": action,
         "ok": ok,
         "result": result if ok else None,
         "error": None if ok else error,
     }
+    if detail is not None:
+        payload["detail"] = detail
+    return payload

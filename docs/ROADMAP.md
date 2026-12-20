@@ -22,7 +22,7 @@ P91 补齐真实 tun-cake daemon / agent-runtime / agent-fleet 边界探针与 I
 P92 补齐真实 tracekit CLI 闭环探针并分离修复重放 trace id，
 P93 补齐八个 I5 链路跳逐一独立注入故障的故障注入矩阵，
 P94 补齐 I5 故障 trace 边界与主/修复重放/重派三类 trace 隔离校验；
-全量测试 `849 passed, 6 skipped`，MVP 功能点覆盖 `51/51`。
+全量测试 `854 passed, 6 skipped`，MVP 功能点覆盖 `51/51`。
 
 ## P46 · GA 打磨（`p46-ga-polish`）
 
@@ -1529,3 +1529,41 @@ pytest，把长稳/回放与重派循环扩到第十二轮并记录单用例耗�
   身份校验，摘要与报告输出 `url` / `identity`。
 - 修复后全量 `849 passed, 6 skipped`（855 条收集，墙钟 `3:30.95`，最大 RSS
   `88,312 KiB`），八跳矩阵与多故障级联用例均稳定通过。
+
+## P101 · 共享知识并发写入冲突检测（`p101-kb-conflict`）
+
+**主题**：补齐 `FEATURES.md` 里唯一“语义写清但实现与测试都为空”的共享知识能力
+`F-STATE-003`。此前 `write_kb` 只有“owner 覆盖”一条路径，两个 owner 侧写者并发
+读-改-写时，后写的一方会把另一方刚提交的更新静默覆盖；`tools/check_trace.py --all`
+也把 `F-STATE-003` 列为“尚无测试的功能点”。
+
+### 目标清单
+
+- [x] 基于 `origin/main@b911059` 新建 `p101-next`，不修改或推送 `main`。
+- [x] `KnowledgeBase.write()` 新增可选 `base_version`：与当前版本一致才写入并递增，
+      不一致时抛 `kb_version_conflict`，值与版本都不变。
+- [x] `write_kb` 动作支持 `base_version`；冲突时在 `action_result.detail` 返回
+      `{"key", "current_version"}`，调用方可直接带新版本重试。
+- [x] 不声明 `base_version` 的写入保持历史行为；`base_version` 非正整数按
+      `invalid_request` 拒绝且不写入。
+- [x] 新增对外错误码 `kb_version_conflict`，同步错误码目录、`platoon errors --json`、
+      用户指南 6.6 表格、`tests/contract` 两份边界快照与修复提示。
+- [x] 新增 5 条真实 e2e 用例（当前版本写入成功、过期版本被拒并回报当前版本、
+      冲突后重读重试成功、无 `base_version` 保持旧语义、非正整数拒绝），
+      并做“关掉冲突判定必失败”的反向自查。
+- [x] 追加本 ROADMAP 分节、README 验收索引、CHANGELOG 条目与验收记录，
+      不改既有章节编号。
+
+### 非目标
+
+- 不做自动重试、不做跨进程乐观锁、不引入新的持久化格式；共享知识仍只在运行中的组织内存里。
+- 不改变 `read_kb` / `kb_get` 语义、任务状态机、调度、HTTP 路由、依赖或版本号；不创建 tag。
+
+### 执行结果（2026-12-20）
+
+- `tests/e2e/test_comm_state_budget.py -q -k STATE_003`：`5 passed`；同文件整组 `15 passed`。
+- `tests/cli/test_cli_error_catalog.py` + `tests/contract`：`75 passed`（错误码目录、
+  用户指南 6.6、CLI/HTTP 边界快照与 HTTP schema 枚举全部对齐）。
+- 反向自查：把基准版本比较改成恒不触发后，过期版本用例立即失败，确认断言打在真实分支上。
+- `python tools/check_trace.py --all`：`F-STATE-003` 从“尚无测试的功能点”列表消失。
+- 验收记录：[`docs/acceptance/p101-kb-version-conflict.md`](acceptance/p101-kb-version-conflict.md)。

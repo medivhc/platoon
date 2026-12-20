@@ -22,6 +22,7 @@ from .errors import (
     ERR_INVITATION_NOT_PENDING,
     ERR_KB_NOT_FOUND,
     ERR_KB_NOT_OWNER,
+    ERR_KB_VERSION_CONFLICT,
     ERR_LAST_OWNER,
     ERR_MEMBER_EXISTS,
     ERR_MEMBER_NOT_FOUND,
@@ -51,6 +52,9 @@ _ERROR_HINTS: dict[str, str] = {
     ERR_UNKNOWN_AGENT: "运行 `platoon validate <spec>`，或在交互 shell 里用 `agents` 查看可用角色。",
     ERR_UNKNOWN_TASK: "在交互 shell 里运行 `tasks` 查看任务 ID，或确认录制中的任务是否已结束。",
     ERR_KB_NOT_FOUND: "先确认组织声明里的 knowledge 键名，再在 shell 中执行 `kb <key>`。",
+    ERR_KB_VERSION_CONFLICT: (
+        "共享知识已被他人更新；重新读取 `kb <key>` 拿到最新 version，再带上新的 base_version 重试写入。"
+    ),
     ERR_INVALID_STATE: "在 shell 中执行 `task <id>` 查看当前状态，再选择允许的操作。",
     ERR_TASK_ALREADY_ENDED: "终态任务不能再操作；如需继续，请重新提交任务。",
     ERR_TOOL_NOT_ALLOWED: "把该工具加入组织声明的 tools 白名单，然后重启组织。",

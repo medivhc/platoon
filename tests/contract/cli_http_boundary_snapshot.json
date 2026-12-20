@@ -130,6 +130,13 @@
       "http_status": null
     },
     {
+      "code": "kb_version_conflict",
+      "category": "knowledge",
+      "scope": "contract",
+      "exit_code": 2,
+      "http_status": null
+    },
+    {
       "code": "file_not_found",
       "category": "tool",
       "scope": "contract",

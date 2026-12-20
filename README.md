@@ -8,7 +8,7 @@
 > token 邀请与浏览器接受页、成员分页筛选、移除/角色变更与可查询审计日志；
 > HTTP 渠道提供 `/metrics`（JSON/Prometheus）与 `/dashboard` 发布后监控视图。
 
-> 仓库按 spec-driven TDD 推进，当前 `849 passed, 6 skipped`，MVP 功能点覆盖 `51/51`。
+> 仓库按 spec-driven TDD 推进，当前 `854 passed, 6 skipped`，MVP 功能点覆盖 `51/51`。
 
 **第一次使用按这个顺序走：**
 
@@ -624,3 +624,10 @@ Platoon 采用 [Apache-2.0](LICENSE)。你可以闭源修改、再分发和商�
   断言只来自子进程真实 HTTP 响应、trace 尾部与任务快照，八跳仍为 `contract_double`。
   报告见
   [`docs/acceptance/p97-i5-multifault-cascade-report.md`](docs/acceptance/p97-i5-multifault-cascade-report.md)。
+
+## P101 验收记录（2026-12-20）
+
+- [P101 共享知识并发写入冲突检测](docs/acceptance/p101-kb-version-conflict.md)：
+  为 `write_kb` 增加可选 `base_version` 与 `kb_version_conflict`，冲突时返回当前版本、
+  值与版本都不变；不声明基准版本保持旧覆盖语义，非正整数按 `invalid_request` 拒绝；
+  5 条真实 e2e 用例 + 错误码目录 / 契约快照同步，`F-STATE-003` 不再缺测试。

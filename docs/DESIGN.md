@@ -476,7 +476,7 @@ Task:
 | `accept` | 目标子任务为 `delivered`（或已由人工交付为 `succeeded`），actor 是 issuer | 转 `succeeded`；已是 `succeeded` 时幂等确认 | 内部错误码 |
 | `call_tool` | `tool` 在 actor 的 `tools` 中 | 见第 14 节 | `tool_not_allowed` / `outside_workspace` |
 | `read_kb` | key 存在 | 返回 `{"value","version","owner"}` | `kb_not_found` |
-| `write_kb` | actor 是 key 的 owner | 版本 +1；写入新值 | `kb_not_owner` / 缺失 key 见 Q-03 |
+| `write_kb` | actor 是 key 的 owner；可选 `base_version` 与当前版本一致 | 版本 +1；写入新值 | `kb_not_owner` / `kb_version_conflict` / 缺失 key 见 Q-03 |
 | `publish` | — | 交给 bus 立即投递，不触发 agent 轮次 | — |
 | `hang` | — | 标记不再存活、不再取回合；结束本轮 | — |
 | `spend` | — | 扣预算；随后做预算失效判定 | — |
@@ -573,14 +573,18 @@ Task:
 
 - 每条：`value`、`version`（初始 1）、`owner`（角色名）。
 - `read_kb(key)`：返回最新值、版本、owner；key 不存在返回 `ok=False, error="kb_not_found"`。
-- `write_kb(key, value)`：
+- `write_kb(key, value, base_version?)`：
   - actor 不是 owner → `ok=False, error="kb_not_owner"`，值和版本不变；
   - actor 是 owner → 版本 +1，值替换；
+  - 声明了 `base_version` 且与当前 `version` 不一致 → `ok=False, error="kb_version_conflict"`，
+    值和版本不变，`action_result.detail` 带 `{key, current_version}`（F-STATE-003）；
+  - `base_version` 不是正整数 → `ok=False, error="invalid_request"`，不写入；
   - 缺失 key 的写入见 Q-03。
 - 每次成功读取，把 `{key, value, version}` 记入该 agent 的读取历史，供后续 LLM 上下文使用
   （`F-AGENT-007-c`）。
 - `kb_get(key)` 是外部查询：返回 `{"value","version","owner"}`；缺失 key 的行为见 Q-03。
-- 单写入者与版本号都在调度线程内完成，无并发问题。
+- 单写入者与版本号都在调度线程内完成，无并发问题。写入是“检查 owner → 检查基准版本 → 递增”
+  的同一次调度线程内原子操作，因此并发写入冲突检测（F-STATE-003）不需要额外锁。
 
 ---
 

@@ -43,6 +43,7 @@
       "invitation_not_pending",
       "kb_not_found",
       "kb_not_owner",
+      "kb_version_conflict",
       "last_owner",
       "member_exists",
       "member_not_found",

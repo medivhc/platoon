@@ -112,6 +112,10 @@ agent 只收到其声明中订阅的频道消息；未订阅的频道消息不�
 
 ### F-STATE-003 并发写入冲突检测 [后续]
 写入时须声明基于哪个版本修改；若该条目已被他人更新，写入被拒绝并返回当前版本。
+`write_kb` 接受可选的 `base_version`（正整数）：与条目当前 `version` 一致时写入成功并把版本加一；
+不一致时返回 `ok=False, error="kb_version_conflict"` 与 `detail={key, current_version}`，值和版本都不变，
+调用方重读后带上新的基准版本即可重试。不声明 `base_version` 的写入保持历史行为（owner 直接覆盖），
+`base_version` 不是正整数时按 `invalid_request` 拒绝且不写入。
 
 ---
 

@@ -45,6 +45,10 @@ SUPERVISOR_STATES = {"normal", "degraded", "awaiting_human"}
 ERR_NOT_DIRECT_SUBORDINATE = "not_direct_subordinate"
 ERR_KB_NOT_FOUND = "kb_not_found"
 ERR_KB_NOT_OWNER = "kb_not_owner"
+# F-STATE-003：写入声明的基准版本已过期，条目已被他人更新。
+ERR_KB_VERSION_CONFLICT = "kb_version_conflict"
+# 动作参数类型非法（如 base_version 不是正整数）沿用 HTTP/CLI 的同一契约错误码。
+ERR_INVALID_REQUEST = "invalid_request"
 ERR_TOOL_NOT_ALLOWED = "tool_not_allowed"
 ERR_TASK_ALREADY_ENDED = "task_already_ended"
 ERR_INVALID_ORG_SPEC = "invalid_org_spec"

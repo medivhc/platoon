@@ -7,10 +7,18 @@
 
 ### 当前基线
 
-- 全量测试 `849 passed, 6 skipped`，MVP 功能点覆盖 `51/51`。
+- 全量测试 `854 passed, 6 skipped`，MVP 功能点覆盖 `51/51`。
 
 ### 新增
 
+- 共享知识并发写入冲突检测（P101，F-STATE-003）：`write_kb` 新增可选 `base_version`，
+  与条目当前 `version` 一致才写入并递增；不一致时返回 `ok=False, error="kb_version_conflict"`
+  并在 `action_result.detail` 给出 `{key, current_version}`，值与版本都不变，重读后带新基准版本
+  即可重试。不声明 `base_version` 时保持原有覆盖语义，`base_version` 非正整数按
+  `invalid_request` 拒绝且不写入。新增对外错误码 `kb_version_conflict`（分类 `knowledge`，
+  退出码 `2`），同步错误码目录、`platoon errors --json`、用户指南 6.6 与两份契约快照；
+  新增 5 条真实 e2e 用例。验收记录见
+  [`docs/acceptance/p101-kb-version-conflict.md`](docs/acceptance/p101-kb-version-conflict.md)。
 - 修复 I5 排练并行端口抢占导致的假失败（P97，issue #53）：`PlatoonServer.start()`
   在端口冲突时会换端口，调用方却仍用启动前算出的 `platoon_url`，导致重派/任务/trace/
   metrics 请求打到被抢占端口上的合同替身并返回 `404`。`scripts/i5_netlink_rehearsal.py`

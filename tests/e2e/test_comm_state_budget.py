@@ -6,8 +6,10 @@ import pytest
 
 from tests.e2e.flows import delegate_to_dev, deliver_ok
 from tests.e2e.harness import (
+    ERR_INVALID_REQUEST,
     ERR_KB_NOT_FOUND,
     ERR_KB_NOT_OWNER,
+    ERR_KB_VERSION_CONFLICT,
     REASON_BUDGET_EXHAUSTED,
     stays,
     turn,
@@ -104,6 +106,109 @@ def test_F_STATE_002_b_non_owner_write_is_rejected(launch, model):
     assert r["error"] == ERR_KB_NOT_OWNER
     kb = org.kb_get("policy/code-style")
     assert (kb["value"], kb["version"]) == ("PEP 8", 1)
+
+
+# ------------------------------------------------- F-STATE-003 并发冲突 ----
+def _pm_does(org, model, *turns):
+    """让 pm（knowledge owner）执行若干动作，按执行顺序返回动作结果。"""
+    model.script("pm", *turns)
+    org.submit("更新共享知识", "已更新", to="pm")
+    return wait_until(
+        lambda: model.observations("pm", "action_result"),
+        lambda r: len(r) == len(turns),
+        what=f"pm 的 {len(turns)} 个动作都得到结果",
+    )
+
+
+@pytest.mark.feature("F-STATE-003")
+@pytest.mark.later
+def test_F_STATE_003_a_write_with_current_base_version_succeeds(launch, model):
+    """声明了与当前一致的基准版本时写入成功，版本号 +1。"""
+    org = launch()
+    [r] = _pm_does(org, model, turn("write_kb", key="policy/code-style", value="Black", base_version=1))
+    assert r["ok"] is True
+    assert r["error"] is None
+    assert r["result"] == {"value": "Black", "version": 2, "owner": "pm"}
+    assert org.kb_get("policy/code-style") == {"value": "Black", "version": 2, "owner": "pm"}
+
+
+@pytest.mark.feature("F-STATE-003")
+@pytest.mark.later
+def test_F_STATE_003_b_stale_base_version_is_rejected_and_reports_current(launch, model):
+    """条目已被更新后，基于旧版本的写入被拒绝，并返回当前版本与未变的旧值。"""
+    org = launch()
+    model.script(
+        "pm",
+        turn("write_kb", key="policy/code-style", value="Black", base_version=1),
+        turn("write_kb", key="policy/code-style", value="Ruff", base_version=1),
+    )
+    org.submit("更新规范", "已更新", to="pm")
+    first, second = wait_until(
+        lambda: model.action_results("pm", "write_kb"),
+        lambda r: len(r) == 2,
+        what="pm 完成两次写入",
+    )
+
+    assert first["ok"] is True
+    assert first["result"]["version"] == 2
+
+    # 第二次仍声明 base_version=1，但条目已经是版本 2：必须被拒绝而不是静默覆盖。
+    assert second["ok"] is False
+    assert second["error"] == ERR_KB_VERSION_CONFLICT
+    assert second["result"] is None
+    assert second["detail"] == {"key": "policy/code-style", "current_version": 2}
+    # 冲突不改变值，也不推进版本号。
+    assert org.kb_get("policy/code-style") == {"value": "Black", "version": 2, "owner": "pm"}
+
+
+@pytest.mark.feature("F-STATE-003")
+@pytest.mark.later
+def test_F_STATE_003_c_retry_after_conflict_with_fresh_base_version_succeeds(launch, model):
+    """冲突后按返回的当前版本重读重试，写入成功。"""
+    org = launch()
+    first_write, read, retry = _pm_does(
+        org,
+        model,
+        turn("write_kb", key="policy/code-style", value="Black", base_version=1),
+        turn("read_kb", key="policy/code-style"),
+        turn("write_kb", key="policy/code-style", value="Ruff", base_version=2),
+    )
+    assert first_write["action"] == "write_kb"
+    assert first_write["ok"] is True
+    assert read["action"] == "read_kb"
+    assert read["result"]["version"] == 2
+    assert retry["action"] == "write_kb"
+    assert retry["ok"] is True
+    assert retry["result"] == {"value": "Ruff", "version": 3, "owner": "pm"}
+    assert org.kb_get("policy/code-style")["version"] == 3
+
+
+@pytest.mark.feature("F-STATE-003")
+@pytest.mark.later
+def test_F_STATE_003_d_write_without_base_version_keeps_legacy_behaviour(launch, model):
+    """不声明 base_version 的写入保持历史行为：直接覆盖并推进版本。"""
+    org = launch()
+    [r] = _pm_does(org, model, turn("write_kb", key="policy/code-style", value="Black"))
+    assert r["ok"] is True
+    assert r["result"] == {"value": "Black", "version": 2, "owner": "pm"}
+
+
+@pytest.mark.feature("F-STATE-003")
+@pytest.mark.later
+def test_F_STATE_003_e_non_integer_base_version_is_a_contract_error(launch, model):
+    """base_version 不是正整数时按契约错误拒绝，且不写入。"""
+    org = launch()
+    results = _pm_does(
+        org,
+        model,
+        turn("write_kb", key="policy/code-style", value="A", base_version="1"),
+        turn("write_kb", key="policy/code-style", value="B", base_version=0),
+        turn("write_kb", key="policy/code-style", value="C", base_version=True),
+    )
+    for result in results:
+        assert result["ok"] is False
+        assert result["error"] == ERR_INVALID_REQUEST
+    assert org.kb_get("policy/code-style") == {"value": "PEP 8", "version": 1, "owner": "pm"}
 
 
 # -------------------------------------------------------------- BUDGET ----

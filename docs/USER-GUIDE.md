@@ -83,8 +83,8 @@ python tools/check_trace.py              # 可追溯性：每个 [MVP] 功能点
 在当前分支上的预期结果（与本指南编写时一致）：
 
 ```text
-849 passed, 6 skipped                   # 不设置 PLATOON_PENDING
-849 passed, 6 skipped                   # PLATOON_PENDING=xfail
+854 passed, 6 skipped                   # 不设置 PLATOON_PENDING
+854 passed, 6 skipped                   # PLATOON_PENDING=xfail
 功能点 89 个，其中 MVP 51 个；已有测试覆盖的 MVP：51/51
 ```
 
@@ -796,6 +796,7 @@ $ platoon errors --json          # 机器可读：{"version", "total", "errors":
 | `unknown_task` | `task` | 2 | 404 |
 | `kb_not_found` | `knowledge` | 2 | - |
 | `kb_not_owner` | `knowledge` | 2 | - |
+| `kb_version_conflict` | `knowledge` | 2 | - |
 | `file_not_found` | `tool` | 1 | - |
 | `outside_workspace` | `tool` | 2 | - |
 | `tool_not_allowed` | `tool` | 2 | - |
@@ -889,7 +890,7 @@ Agent 的回合来自模型。当前可执行的动作：
 | `reject` | `reason` | 发起方打回已交付的任务，任务回到 `running`；超过上限转 `awaiting_human` |
 | `accept` | 无 | 发起方验收，置 `succeeded` |
 | `read_kb` | `key` | 读取共享知识并记录读取历史 |
-| `write_kb` | `key, value` | owner 写入，版本号 +1；非 owner 返回 `kb_not_owner` |
+| `write_kb` | `key, value, base_version?` | owner 写入，版本号 +1；非 owner 返回 `kb_not_owner`；带过期 `base_version` 返回 `kb_version_conflict` 与 `detail.current_version` |
 | `call_tool` | `tool, args` | 调用被授权的 `read_file` / `write_file` / `run_tests` |
 | `publish` | `channel, body` | 发布频道消息，不触发其他 agent 轮次 |
 | `hang` | 无 | 停止存活信号，心跳超时后任务以 `assignee_lost` 失败 |
@@ -1048,6 +1049,9 @@ HTTP 端点的请求/响应结构与字段枚举由
 - 每个键有唯一 `owner`；只有 owner 能写，写入后 `version` 自增。
 - 读取返回 `{value, version, owner}`。
 - 人类通过 `org.kb_get(key)` 读取；agent 通过 `read_kb` / `write_kb` 动作读写。
+- 并发写入冲突检测（F-STATE-003）：`write_kb` 可带 `base_version`。条目已被他人更新到新版本时，
+  写入返回 `kb_version_conflict`，并在 `action_result.detail` 给出 `{key, current_version}`；
+  值和版本都不变，重读后带上新的 `base_version` 重试即可。不带 `base_version` 时保持原有覆盖语义。
 - 实现见 [`src/platoon/kb.py`](../src/platoon/kb.py)。
 
 ---
@@ -1106,7 +1110,7 @@ python tools/check_trace.py      # 确认你引用的功能点 ID 真实存在
 ## 10. 当前能力边界
 
 下表是当前代码的真实状态（1.2.0 正式发布）。完整测试全绿：
-**849 passed / 6 skipped**（不设置 `PLATOON_PENDING` 也全绿，没有 xfailed；跳过项为 Windows 专用脚本用例、无 PowerShell 时的语法解析用例与 API 已存在的自检）。
+**854 passed / 6 skipped**（不设置 `PLATOON_PENDING` 也全绿，没有 xfailed；跳过项为 Windows 专用脚本用例、无 PowerShell 时的语法解析用例与 API 已存在的自检）。
 
 ### 已实现
 

@@ -56,6 +56,8 @@ ERR_MODEL_UNAVAILABLE = "model_unavailable"
 ERR_NOT_DIRECT_SUBORDINATE = "not_direct_subordinate"
 ERR_KB_NOT_FOUND = "kb_not_found"
 ERR_KB_NOT_OWNER = "kb_not_owner"
+# F-STATE-003：写入声明的基准版本已过期，条目已被他人更新。
+ERR_KB_VERSION_CONFLICT = "kb_version_conflict"
 ERR_TOOL_NOT_ALLOWED = "tool_not_allowed"
 ERR_TASK_ALREADY_ENDED = "task_already_ended"
 ERR_OUTSIDE_WORKSPACE = "outside_workspace"
@@ -144,6 +146,7 @@ ERROR_CATALOG: tuple[ErrorSpec, ...] = (
     ErrorSpec("unknown_task", "task", "任务 ID 不存在", http_status=404),
     ErrorSpec("kb_not_found", "knowledge", "共享知识键不存在"),
     ErrorSpec("kb_not_owner", "knowledge", "非 owner 尝试写入共享知识"),
+    ErrorSpec("kb_version_conflict", "knowledge", "写入声明的基准版本已过期，条目已被他人更新"),
     ErrorSpec("file_not_found", "tool", "工具要读取的文件不存在", exit_code=EXIT_LOCAL_ERROR),
     ErrorSpec("outside_workspace", "tool", "工具路径越出工作区"),
     ErrorSpec("tool_not_allowed", "tool", "agent 调用了未授权工具"),

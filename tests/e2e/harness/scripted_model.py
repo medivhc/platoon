@@ -25,7 +25,7 @@
   accept                     —— 同上
   call_tool  tool, args={...}   —— 内置工具见 harness.TOOLS
   read_kb    key
-  write_kb   key, value
+  write_kb   key, value, base_version?   —— 可选基准版本，过期时返回 kb_version_conflict
   publish    channel, body
   hang                       —— 此后不再发出存活信号，也不再取回合
   spend      amount          —— 只有 spend 消耗预算

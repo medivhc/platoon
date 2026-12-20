@@ -268,19 +268,37 @@ else
     fi
   fi
 
-  log "==> 升级 pip"
-  "$VENV_PY" -m pip install --quiet --disable-pip-version-check --upgrade pip \
-    || log "    警告：pip 升级失败，继续使用现有 pip"
+  # bootstrap_pip.sh 用 uv 引导时已装上较新的 pip；pip >= 24 已足够完成
+  # 现代构建/安装，跳过再次联网升级，避免每次安装都重复访问 PyPI。
+  PIP_VERSION="$("$VENV_PY" -m pip --version 2>/dev/null | awk 'NR == 1 {print $2}')"
+  PIP_MAJOR="${PIP_VERSION%%.*}"
+  if [ -n "$PIP_MAJOR" ] && [ "$PIP_MAJOR" -ge 24 ] 2>/dev/null; then
+    log "==> pip 已是较新版本（$PIP_VERSION），跳过升级"
+  else
+    log "==> 升级 pip"
+    "$VENV_PY" -m pip install --quiet --disable-pip-version-check --upgrade pip \
+      || log "    警告：pip 升级失败，继续使用现有 pip"
+  fi
+
+  _pip_install() {
+    if command -v uv >/dev/null 2>&1; then
+      if uv pip install --python "$VENV_PY" --quiet "$@"; then
+        return 0
+      fi
+      log "    警告：uv pip 安装失败，回退 pip"
+    fi
+    "$VENV_PY" -m pip install --quiet --disable-pip-version-check "$@"
+  }
 
   if [ -n "$WHEEL" ]; then
-    log "==> pip install wheel：$WHEEL"
-    "$VENV_PY" -m pip install --quiet --disable-pip-version-check "$WHEEL"
+    log "==> 安装 wheel（uv pip 优先，pip 回退）：$WHEEL"
+    _pip_install "$WHEEL"
   elif [ "$DEV" = 1 ]; then
-    log "==> pip install -e \".[dev]\""
-    "$VENV_PY" -m pip install --quiet --disable-pip-version-check -e "$ROOT[dev]"
+    log "==> 安装 -e \".[dev]\"（uv pip 优先，pip 回退）"
+    _pip_install -e "$ROOT[dev]"
   else
-    log "==> pip install ."
-    "$VENV_PY" -m pip install --quiet --disable-pip-version-check "$ROOT"
+    log "==> 安装 .（uv pip 优先，pip 回退）"
+    _pip_install "$ROOT"
   fi
 fi
 

@@ -546,6 +546,7 @@ python scripts/rolling_upgrade.py status --root /srv/platoon --json  # 升级/�
 - [P98 第十三轮长稳回归、全量基线核对与资源峰值记录](docs/acceptance/p98-par-soak.md)：846 passed 基线核对、长稳回放 144 轮与重派/G-INT 128 轮、最慢用例复核及内存峰值
 - [P103 第十四轮长稳回归、全量基线核对与资源峰值记录](docs/acceptance/p103-par-soak.md)：854 passed 基线核对、长稳回放 144 轮与重派/G-INT 128 轮、最慢用例复核及内存峰值
 - [P104 任务优先级](docs/acceptance/p104-task-priority.md)：`priority` / `deadline` 贯穿 Python、委派、HTTP 与 CLI，同一 agent 排队任务按优先级、真实截止时间与 FIFO 调度，非法输入与旧录制保持兼容
+- [P105 第十四轮长稳回归、全量基线核对与最慢用例优化](docs/acceptance/p105-par-soak.md)：877 passed 基线核对、长稳回放 152 轮与重派/G-INT 136 轮、安装最慢用例优化及内存峰值
 - [发布后监控指标](docs/OPS.md)：健康、审批积压、预算、任务失败与性能基线的采集方式、告警线与排查入口
 - [性能基准](docs/benchmarks.md)：启动/任务延迟、spec / 决策 / pipeline 分层基准与回归观察
 - [发布工程](docs/RELEASE.md)：版本校验、构建、一键安装、安装后 smoke 与一键验收
@@ -659,3 +660,9 @@ Platoon 采用 [Apache-2.0](LICENSE)。你可以闭源修改、再分发和商�
   更早截止优先、无截止最后、仍相同 FIFO）；任务快照始终暴露两字段并保留原始 deadline 文本。
   非法值按 `invalid_request` 拒绝且不创建任务，旧录制缺少新字段时按默认值兼容回放与对比；
   新增 15 条调度器 / e2e / CLI / HTTP 用例 + 两轮反向自查，`F-BUDGET-003` 不再缺测试。
+
+## P105 验收记录（2026-12-21）
+
+- [P105 第十四轮长稳回归、全量基线核对与最慢用例优化](docs/acceptance/p105-par-soak.md)：
+  877 passed 基线核对、长稳回放 152 轮与重派/G-INT 136 轮、安装最慢用例优化
+  （pip 已较新时跳过冗余升级、`uv pip` 优先并保留 pip 回退）及单用例内存峰值。

@@ -47,6 +47,10 @@ try {
     & $python tools\check_health.py
     if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
     & $python tools\check_cli_examples.py
+    if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+    & $python tools\cli_reference.py --check
+    if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+    & $python tools\acceptance_matrix.py --check
     exit $LASTEXITCODE
 } finally {
     Pop-Location

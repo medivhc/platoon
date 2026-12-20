@@ -7,7 +7,7 @@
 
 ### 当前基线
 
-- 全量测试 `877 passed, 6 skipped`，MVP 功能点覆盖 `51/51`。
+- 全量测试 `897 passed, 6 skipped`，MVP 功能点覆盖 `51/51`。
 
 ### 新增
 
@@ -38,6 +38,25 @@
   退出码 `2`），同步错误码目录、`platoon errors --json`、用户指南 6.6 与两份契约快照；
   新增 5 条真实 e2e 用例。验收记录见
   [`docs/acceptance/p101-kb-version-conflict.md`](docs/acceptance/p101-kb-version-conflict.md)。
+- CLI 参考文档自动生成与漂移校验（P106）：新增 `tools/cli_reference.py`，从
+  `platoon.cli._build_parser()` 读取全部子命令、位置参数、选项、可选值、默认值与帮助
+  文本，从 `platoon.errors.ERROR_CATALOG` 读取退出码分布，渲染 `docs/CLI-REFERENCE.md`
+  （17 个子命令、76 个子命令级选项、`0/1/2/3/130` 退出码与各自登记的错误码数量）。
+  `--check` 逐行比对并在漂移时报出首个不一致行号，`--write` 重新生成；两个 `--check`
+  与验收矩阵检查一并接入 `scripts/check.sh`、`scripts/check.ps1` 与 CI 主任务。
+  新增 `tests/tools/test_cli_reference.py` 9 条用例（仓库一致性、每个子命令与选项都在
+  文档中出现、可选值与默认值渲染、退出码来自错误码目录、漂移行号、缺失文件、
+  `--write` 往返、`--check` 失败路径、表格单元格转义）。验收记录见
+  [`docs/acceptance/p106-par-docs.md`](docs/acceptance/p106-par-docs.md)。
+- 验收矩阵自动生成与漂移校验（P106）：新增 `tools/acceptance_matrix.py`，扫描
+  `docs/acceptance/*.md`（跳过矩阵自身），从每篇头部元信息块解析标题、分支、基线
+  commit、日期与类型，生成按文件名排序的 `docs/acceptance/INDEX.md`，覆盖 141 篇记录
+  （116 篇带日期字段），把此前 61 篇没有任何入口的验收记录纳入索引。字段解析限制在
+  文件前 24 行，避免命中正文同名表格；历史记录缺日期/分支是既成事实，矩阵显示 `—`
+  而不判失败，只对「缺一级标题」「矩阵过期」「矩阵缺失」报错。新增
+  `tests/tools/test_acceptance_matrix.py` 11 条用例（头部字段解析、正文同名表格不干扰、
+  排序、跳过矩阵自身、矩阵缺失/过期、`--write` 往返、`--check` 失败路径、空目录、
+  真实仓库矩阵一致且覆盖全部记录）。
 - 修复 I5 排练并行端口抢占导致的假失败（P97，issue #53）：`PlatoonServer.start()`
   在端口冲突时会换端口，调用方却仍用启动前算出的 `platoon_url`，导致重派/任务/trace/
   metrics 请求打到被抢占端口上的合同替身并返回 `404`。`scripts/i5_netlink_rehearsal.py`

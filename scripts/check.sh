@@ -18,3 +18,5 @@ mypy
 "$PYTHON" tools/check_docs.py --verify-count
 "$PYTHON" tools/check_health.py
 "$PYTHON" tools/check_cli_examples.py
+"$PYTHON" tools/cli_reference.py --check
+"$PYTHON" tools/acceptance_matrix.py --check

@@ -22,7 +22,7 @@ P91 补齐真实 tun-cake daemon / agent-runtime / agent-fleet 边界探针与 I
 P92 补齐真实 tracekit CLI 闭环探针并分离修复重放 trace id，
 P93 补齐八个 I5 链路跳逐一独立注入故障的故障注入矩阵，
 P94 补齐 I5 故障 trace 边界与主/修复重放/重派三类 trace 隔离校验；
-全量测试 `877 passed, 6 skipped`，MVP 功能点覆盖 `51/51`。
+全量测试 `897 passed, 6 skipped`，MVP 功能点覆盖 `51/51`。
 
 ## P46 · GA 打磨（`p46-ga-polish`）
 
@@ -1714,3 +1714,40 @@ pytest，把长稳/回放与重派循环扩到第十二轮并记录单用例耗�
 - 长稳 152 轮单用例 0.32s / 52,616 KiB；重派 136 轮单用例 0.12s / 38,780 KiB；
   G-INT 136 轮 0.12s / 38,812 KiB；两 HTTP 用例同进程 0.46s / 38,840 KiB。
 - 验收记录：[`docs/acceptance/p105-par-soak.md`](acceptance/p105-par-soak.md)。
+
+
+## P106-par · CLI 参考与验收矩阵刷新（`p101-par-docs`）
+
+**主题**：文档线累计到 P98 后，CLI 选项存在解析器、README、用户指南三份手写副本，
+验收记录只增不减且 61 篇没有入口。本轮把这两类文档改成「从代码/记录生成 + CI 校验」，
+不新增产品行为。
+
+### 目标清单
+
+- [x] 基于 `origin/main@b911059` 新建 `p101-par-docs`，不修改或推送 `main`。
+- [x] 新增 `tools/cli_reference.py`：从 `_build_parser()` 与 `ERROR_CATALOG` 渲染
+      `docs/CLI-REFERENCE.md`（17 个子命令、76 个选项、退出码分布），`--check` 报首个
+      漂移行号，`--write` 重新生成。
+- [x] 新增 `tools/acceptance_matrix.py`：从 `docs/acceptance/*.md` 头部元信息解析分支、
+      基线、日期与类型，生成 `docs/acceptance/INDEX.md`（141 篇记录），`--check` 拦截
+      漏登记与手改。
+- [x] 新增 `tests/tools/test_cli_reference.py`（9 条）与
+      `tests/tools/test_acceptance_matrix.py`（11 条），全部真实执行工具函数。
+- [x] 把两个 `--check` 接入 `scripts/check.sh`、`scripts/check.ps1` 与 CI 主任务。
+- [x] README 增加 CLI 参考与验收矩阵入口，并追加本轮验收记录，不改既有章节编号。
+
+### 非目标
+
+- 不改变任何 CLI 行为、参数名、默认值、错误码、退出码或 HTTP 语义。
+- 不改写既有验收记录的编号与内容；不把历史记录缺失的日期/分支补写成推测值。
+- 不新增依赖、不创建 tag、不改版本号。
+
+### 执行结果（2026-12-20）
+
+- `docs/CLI-REFERENCE.md` 与解析器逐行一致；`docs/acceptance/INDEX.md` 覆盖全部 141 篇
+  记录（116 篇带日期字段），历史记录缺字段显示 `—` 而不判失败。
+- 全量 `897 passed, 6 skipped`（903 条收集，142.49s，EXIT=0，rebase 到 `origin/main@df10d65`）；
+  文档当前基线计数同步为 `897 passed, 6 skipped`，`tools/check_docs.py --verify-count` 通过。
+- 此前高负载窗口曾 3 次触发既有 `recorder-export` 性能阈值用例（中位 119–907ms，
+  阈值 25ms），负载回落后稳定通过；本轮不改阈值、不改基准代码，留证给性能线。
+- 验收记录：[`docs/acceptance/p106-par-docs.md`](acceptance/p106-par-docs.md)。

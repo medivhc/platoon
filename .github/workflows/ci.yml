@@ -79,6 +79,10 @@ jobs:
         run: python tools/check_health.py
       - name: CLI 示例检查
         run: python tools/check_cli_examples.py
+      - name: CLI 参考漂移检查
+        run: python tools/cli_reference.py --check
+      - name: 验收矩阵检查
+        run: python tools/acceptance_matrix.py --check
       - name: 进度摘要
         if: always() && matrix.os == 'ubuntu-latest' && matrix.python == '3.12'
         run: python tools/ci_summary.py report.xml >> "$GITHUB_STEP_SUMMARY"

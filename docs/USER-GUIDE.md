@@ -83,8 +83,8 @@ python tools/check_trace.py              # 可追溯性：每个 [MVP] 功能点
 在当前分支上的预期结果（与本指南编写时一致）：
 
 ```text
-877 passed, 6 skipped                   # 不设置 PLATOON_PENDING
-877 passed, 6 skipped                   # PLATOON_PENDING=xfail
+897 passed, 6 skipped                   # 不设置 PLATOON_PENDING
+897 passed, 6 skipped                   # PLATOON_PENDING=xfail
 功能点 89 个，其中 MVP 51 个；已有测试覆盖的 MVP：51/51
 ```
 
@@ -1131,7 +1131,7 @@ python tools/check_trace.py      # 确认你引用的功能点 ID 真实存在
 ## 10. 当前能力边界
 
 下表是当前代码的真实状态（1.2.0 正式发布）。完整测试全绿：
-**877 passed / 6 skipped**（不设置 `PLATOON_PENDING` 也全绿，没有 xfailed；跳过项为 Windows 专用脚本用例、无 PowerShell 时的语法解析用例与 API 已存在的自检）。
+**897 passed / 6 skipped**（不设置 `PLATOON_PENDING` 也全绿，没有 xfailed；跳过项为 Windows 专用脚本用例、无 PowerShell 时的语法解析用例与 API 已存在的自检）。
 
 ### 已实现
 
@@ -1280,6 +1280,8 @@ A：不会。启动检查通过后 `complete()` 仍可能失败；此时当前�
 - [`FEATURES.md`](../FEATURES.md)：全部功能点与范围（MVP / V2 / 后续）
 - [`docs/VISION.md`](VISION.md)：问题、洞察、目标用户、路线图、已定决策
 - [`docs/DESIGN.md`](DESIGN.md)：内部设计、任务状态机、调度、监督
+- [`docs/CLI-REFERENCE.md`](CLI-REFERENCE.md)：17 个子命令的位置参数、选项、可选值、默认值与退出码（由 `tools/cli_reference.py` 生成并校验）
+- [`docs/acceptance/INDEX.md`](acceptance/INDEX.md)：全部验收记录的分支、基线、日期与摘要索引
 - [`docs/benchmarks.md`](benchmarks.md)：启动与任务延迟基准、复现方式与回归观察
 - [`docs/acceptance/p3-cli.md`](acceptance/p3-cli.md)：P3 CLI 产品化验收清单
 - [`docs/acceptance/p3-stage2.md`](acceptance/p3-stage2.md)：阶段二产品闭环验收清单

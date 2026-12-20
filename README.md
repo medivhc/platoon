@@ -8,7 +8,7 @@
 > token 邀请与浏览器接受页、成员分页筛选、移除/角色变更与可查询审计日志；
 > HTTP 渠道提供 `/metrics`（JSON/Prometheus）与 `/dashboard` 发布后监控视图。
 
-> 仓库按 spec-driven TDD 推进，当前 `877 passed, 6 skipped`，MVP 功能点覆盖 `51/51`。
+> 仓库按 spec-driven TDD 推进，当前 `897 passed, 6 skipped`，MVP 功能点覆盖 `51/51`。
 
 **第一次使用按这个顺序走：**
 
@@ -387,6 +387,10 @@ platoon errors --category member
 
 常用全局参数：`--version` 查看版本，`--help` 查看分组帮助；每个子命令的 `--help` 都有独立示例。
 
+需要完整选项表（位置参数、可选值、默认值、退出码）时看
+[CLI 参考](docs/CLI-REFERENCE.md)：该文件由 `tools/cli_reference.py` 从解析器生成，
+`--check` 会在 CI 中拦截文档与实现的漂移，因此不必在此处重复维护。
+
 ---
 
 ## 4. 故障排查
@@ -487,6 +491,8 @@ python scripts/rolling_upgrade.py status --root /srv/platoon --json  # 升级/�
 - [I5 八跳故障注入矩阵（P93）](docs/acceptance/p93-i5-fault-matrix.md)：对八个 I5 链路跳逐一在独立临时环境注入 503 故障，校验故障前完成跳数、真实 platoon 重派、trace 定位、修复收口与修复重放 trace 分离，附真实探针 128/128 证据与八跳合同替身边界
 - [I5 故障 trace 边界与三类 trace 隔离（P94）](docs/acceptance/p94-i5-trace-boundary.md)：逐跳核验主 trace 在故障前跳双份 start/end、故障跳唯一 503 `netlink.hop.failed` 与后续跳不执行，`audit.fault`/`netlink.redispatch` 归属主 trace、修复重放 trace 16 条 hop 事件且 0 failed、`platoon.redispatch` 归属第 3 个独立重派 trace，附真实探针 128/128 与 trace 边界 8/8 证据
 - [新手教程](docs/tutorial/README.md)：安装 → 首个任务 → 验收闭环 → 成员与审批 → 回放与对比五篇，附 [FAQ](docs/tutorial/FAQ.md)
+- [CLI 参考](docs/CLI-REFERENCE.md)：17 个子命令的位置参数、选项、可选值、默认值与退出码，由 `tools/cli_reference.py` 从解析器生成并校验
+- [验收矩阵](docs/acceptance/INDEX.md)：全部验收记录的分支、基线、日期与摘要索引，由 `tools/acceptance_matrix.py` 从记录正文生成并校验
 - [5 分钟快速上手](docs/QUICKSTART.md)：安装、单命令 demo、回放、取消与清理
 - [用户指南](docs/USER-GUIDE.md)：组织声明、CLI、任务模型、频道/知识、错误码与排查
 - [tracekit 接入与埋点](docs/TRACING.md)：开启 NDJSON 事件、pipeline/派工/收工/验收事件与查询命令

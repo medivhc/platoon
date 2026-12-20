@@ -22,7 +22,7 @@ P91 补齐真实 tun-cake daemon / agent-runtime / agent-fleet 边界探针与 I
 P92 补齐真实 tracekit CLI 闭环探针并分离修复重放 trace id，
 P93 补齐八个 I5 链路跳逐一独立注入故障的故障注入矩阵，
 P94 补齐 I5 故障 trace 边界与主/修复重放/重派三类 trace 隔离校验；
-全量测试 `846 passed, 6 skipped`，MVP 功能点覆盖 `51/51`。
+全量测试 `849 passed, 6 skipped`，MVP 功能点覆盖 `51/51`。
 
 ## P46 · GA 打磨（`p46-ga-polish`）
 
@@ -1472,3 +1472,60 @@ pytest，把长稳/回放与重派循环扩到第十二轮并记录单用例耗�
 - 最慢 3 条仍为真实安装/venv 复用（约 39–60s），安装拆解显示 pip 引导下载占主导；
   不跳过或弱化安装步骤，详见验收记录。
 - 验收记录：[`docs/acceptance/p98-par-soak.md`](acceptance/p98-par-soak.md)。
+
+## P97-next-r3 · I5 多故障级联注入排练（`p97-next-r3`）
+
+**主题**：P93/P94/P95/P96 只覆盖“逐一隔离的单故障注入”与单故障的三 trace 契约；
+真实排障常见同一链路同时多处故障、修复一处后链路继续撞上下一个故障。本轮新增真实
+多故障级联排练：在同一个真实 `python -m platoon serve` 子进程与同一组八个合同替身上
+同时注入多个 503，按链路顺序逐跳定位、重派、收口并推进，最后全链修复重放。
+
+### 目标清单
+
+- [x] 基于 `origin/main@e00bf5d` 新建 `p97-next-r3`，不修改或推送 `main`，不修改 sibling 仓库。
+- [x] 重写 `scripts/i5_multifault_rehearsal.py`：复用 `scripts/i5_netlink_rehearsal.py` 的
+      真实 serve 子进程与八个合同替身，删除上一轮写死 `total=8` / `passed=8` / trace id /
+      报告结论的伪结果字典，所有检查条件改为真实 HTTP、trace 尾部与任务快照驱动。
+- [x] 支持 `--fault-hops` 多故障（≥2、按八跳链路顺序归一化），逐跳核对 attempt trace 的
+      hop 事件序列 `2 * 故障跳索引 + 1`、`audit.fault`、`netlink.redispatch`、
+      `platoon.redispatch`、`i5-netlink-repair` 交付与 503 健康。
+- [x] 修复一跳后以新的 attempt trace 重跑链路，验证链路越过已修复跳并推进到下一个故障跳
+      （`completed_count` 严格单调），最后以新的修复重放 trace 完成八跳并核对重派任务数
+      等于故障跳数。
+- [x] 新增 `tests/acceptance/test_i5_multifault_rehearsal.py`（3 条，只跑子进程）：两故障
+      级联、三故障单调推进、非法参数（单跳/未知跳/重复跳）拒绝且不落报告。
+- [x] 生成真实报告与验收记录，并追加 INTEGRATION、README、CHANGELOG 与 ROADMAP 新分节，
+      不改既有章节编号。
+- [x] 全量测试、ruff、format、版本与文档计数检查全绿后推送分支。
+
+### 非目标
+
+- 不改变产品代码、任务状态机、调度、HTTP 路由语义、错误码、录制格式、依赖或版本号。
+- 不把真实二进制探针接入八跳链路，不宣称真实八项目/15 项目全量真实联调或真实集群故障
+  注入；不创建 tag。
+
+### 执行结果（2026-12-20）
+
+- 两故障级联（`--fault-hops certmesh,quicktunnel`）：`13/13` 检查通过，按链路顺序处理为
+  `quicktunnel -> certmesh`，已完成跳 `0 -> 5`，每跳 `audit.fault` / `netlink.redispatch` /
+  `platoon.redispatch` 各 1 条，任务 `t1`/`t2` 均 `succeeded` 并交付 `i5-netlink-repair`，
+  attempt hop 事件 `1/1` 与 `11/11`，修复重放 `16/16`，
+  `metrics_tasks={total:2, non_terminal:0, succeeded:2}`。
+- 三故障级联（`--fault-hops gopaste,tun-cake,fwdstack`）：`16/16` 检查通过，已完成跳
+  `2/3/7`，attempt hop 事件 `5/7/15`，3 个任务与 3 个 attempt trace 互不相同。
+- 报告见
+  [`docs/acceptance/p97-i5-multifault-cascade-report.md`](acceptance/p97-i5-multifault-cascade-report.md)，
+  验收记录见 [`docs/acceptance/p97-i5-multifault-cascade.md`](acceptance/p97-i5-multifault-cascade.md)。
+
+### 执行结果补充（并行全量运行暴露的真实缺陷）
+
+- 首次全量并行运行时 `tests/acceptance/test_i5_fault_matrix.py` 的 `gopaste` 子排练出现
+  3 项检查失败：`POST /api/redispatch` 返回 `404`、trace 定位为空、重派任务等待超时。
+  根因是 `PlatoonServer.start()` 在端口冲突时会换端口，而 `_collect` 仍沿用启动前算出的
+  `platoon_url`，请求因此打到被抢占端口上的合同替身。
+- 修复：`scripts/i5_netlink_rehearsal.py` 与 `scripts/i5_multifault_rehearsal.py` 统一改用
+  `platoon.base_url`，并新增 `_platoon_identity_ok` 用 `/health` 的
+  `ok`/`version`/`roles` 确认对端是本次 platoon；准备阶段检查由硬编码 `True` 改为真实
+  身份校验，摘要与报告输出 `url` / `identity`。
+- 修复后全量 `849 passed, 6 skipped`（855 条收集，墙钟 `3:30.95`，最大 RSS
+  `88,312 KiB`），八跳矩阵与多故障级联用例均稳定通过。

@@ -140,6 +140,25 @@ def _free_port() -> int:
         return int(sock.getsockname()[1])
 
 
+def _platoon_identity_ok(base_url: str) -> bool:
+    """确认 ``base_url`` 上响应的确实是本次 platoon 服务，而不是被抢端口后的替身。
+
+    并行排练共享临时端口段，“挑空闲端口 → 实际 bind”之间端口可能被别的进程抢占；
+    ``PlatoonServer.start`` 会在冲突时换端口，调用方必须用**最新** ``base_url``，并用
+    ``/health`` 的 platoon 身份字段（``ok`` + ``version`` + ``org``）确认对端身份。
+    """
+    status, body = _http_request(f"{base_url}/health", timeout=5.0)
+    if status != 200:
+        return False
+    payload = _json(body)
+    return (
+        isinstance(payload, dict)
+        and payload.get("ok") is True
+        and bool(payload.get("version"))
+        and isinstance(payload.get("roles"), list)
+    )
+
+
 def _http_request(
     url: str,
     *,
@@ -2541,7 +2560,6 @@ def _collect(
     checks: list[Check] = []
     trace_id = f"0x{time.time_ns():016x}"
     platoon_port = _free_port()
-    platoon_url = f"http://127.0.0.1:{platoon_port}"
 
     spec_path = tmp / "org.yaml"
     script_path = tmp / "turns.yaml"
@@ -2658,8 +2676,10 @@ def _collect(
             Check(
                 "准备",
                 "真实 platoon 与八个 I5 合同替身启动并完成健康基线",
-                True,
+                _platoon_identity_ok(platoon.base_url),
                 f"registry={registry_path.name}; hops=8/8; platoon=python_subprocess; "
+                f"url={platoon.base_url}; "
+                f"identity={'platoon' if _platoon_identity_ok(platoon.base_url) else 'mismatch'}; "
                 "eight_services=contract_double",
             )
         )
@@ -2759,7 +2779,7 @@ def _collect(
             "detail": f"chain={CHAIN_ID} trace={trace_id} hop={fault_hop}",
         }
         redispatch_status, redispatch_body = _http_request(
-            f"{platoon_url}/api/redispatch",
+            f"{platoon.base_url}/api/redispatch",
             method="POST",
             payload=payload,
             timeout=15.0,
@@ -2786,7 +2806,7 @@ def _collect(
             )
         )
 
-        trace_status, trace_text = _http_request(f"{platoon_url}/api/trace/tail?lines=500", timeout=10.0)
+        trace_status, trace_text = _http_request(f"{platoon.base_url}/api/trace/tail?lines=500", timeout=10.0)
         platoon_events = _parse_trace_lines(trace_text)
         redispatch_trace = [
             event
@@ -2836,7 +2856,7 @@ def _collect(
         def _terminal_task() -> dict[str, Any] | None:
             if not task_id:
                 return None
-            status, body = _http_request(f"{platoon_url}/tasks/{task_id}", timeout=10.0)
+            status, body = _http_request(f"{platoon.base_url}/tasks/{task_id}", timeout=10.0)
             if status != 200:
                 return None
             snapshot = _json(body)
@@ -2874,7 +2894,7 @@ def _collect(
         repaired_ok, repaired_completed, repaired_failed, repaired_artifacts, repaired_error = _run_chain(
             CHAIN_ID, repaired_trace_id, doubles
         )
-        metrics_status, metrics_body = _http_request(f"{platoon_url}/metrics", timeout=10.0)
+        metrics_status, metrics_body = _http_request(f"{platoon.base_url}/metrics", timeout=10.0)
         metrics_payload = _json(metrics_body)
         tasks_metrics: dict[str, Any] = {}
         metrics_ok = False
@@ -2910,7 +2930,7 @@ def _collect(
             if _http_request(f"{double.base_url}/healthz", timeout=5.0)[0] == 200
         )
         platoon_final_status, platoon_final_trace = _http_request(
-            f"{platoon_url}/api/trace/tail?lines=500", timeout=10.0
+            f"{platoon.base_url}/api/trace/tail?lines=500", timeout=10.0
         )
         platoon_final_events = _parse_trace_lines(platoon_final_trace)
         total_platoon_redispatches = sum(

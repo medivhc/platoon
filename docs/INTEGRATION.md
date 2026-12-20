@@ -311,3 +311,42 @@ watchtower-go / nexus-ui 上跑通一次（`9/9`），并保留明确标注合�
   15 项目全量真实联调完成。
 - 验收记录见 [`docs/acceptance/p96-i5-tracekit-matrix.md`](acceptance/p96-i5-tracekit-matrix.md)
   与 [`docs/acceptance/p96-i5-tracekit-matrix-report.md`](acceptance/p96-i5-tracekit-matrix-report.md)。
+
+## P97-next-r3 · I5 多故障级联注入排练（`p97-next-r3`）
+
+- P93–P96 只把单故障注入扩成八次独立子排练（每跳各自新环境、只注入一个 503），
+  真实排障里常见的“同一链路同时多处故障、修一处后撞下一处”没有覆盖。本轮在
+  [`scripts/i5_multifault_rehearsal.py`](../scripts/i5_multifault_rehearsal.py) 复用
+  [`scripts/i5_netlink_rehearsal.py`](../scripts/i5_netlink_rehearsal.py) 的真实
+  `python -m platoon serve` 子进程与八个合同替身，在**同一个** serve 进程上同时注入多个
+  503，按 quicktunnel → cake-control → tun-cake → fwdstack → certwarden → certmesh →
+  logboat → gopaste 的链路顺序逐跳处理：定位故障跳并写 `audit.fault` → 真实
+  `POST /api/redispatch` 重派 → 重派任务交付 `i5-netlink-repair` → 清除该跳故障后以新的
+  attempt trace 重跑链路 → 确认链路越过已修复跳并推进到下一个故障跳；全部修复后以新的
+  修复重放 trace 完成八跳。
+- 脚本不写死任何结果：`total`/`passed`/trace id/逐跳 hop 事件数/报告结论都来自真实
+  serve 子进程的 HTTP 响应、八个合同替身的 trace 尾部与 platoon 任务快照。
+  `_attempt_evidence` 逐条核对每次 attempt trace 的 hop 事件序列（故障跳之前的跳
+  `start/end`、故障跳仅 `netlink.hop.failed` 且 `status=503`、其后跳零事件，总数为
+  `2 * 故障跳索引 + 1`），`_replay_evidence` 核对修复重放 trace 八跳各一次
+  `start/end`、共 16 条且无 failed；JSON 摘要输出 `serve`（pid / listening / health）、
+  `fault_hops`、`attempt_trace_ids`、`redispatch_trace_ids`、`task_ids`、`work_packages`、
+  `attempts`（含 `trace_evidence`）、`metrics_tasks`、`replay_evidence`、
+  `chain_trace_separation_ok` 与 `redispatch_trace_isolated`；报告新增“级联明细”表。
+- `--fault-hops` 要求至少两个故障跳，未知跳、重复跳与单跳都在写报告前以退出码 `1`
+  拒绝；八个 I5 链路跳仍全部标注 `contract_double`，真实组件只有 `platoon serve` 子进程，
+  不宣称真实八项目、真实集群故障注入或 15 项目全量真实联调完成。
+- 验收记录见
+  [`docs/acceptance/p97-i5-multifault-cascade.md`](acceptance/p97-i5-multifault-cascade.md)
+  与 [`docs/acceptance/p97-i5-multifault-cascade-report.md`](acceptance/p97-i5-multifault-cascade-report.md)。
+
+### P97-next-r3 并行端口抢占缺陷修复（`p97-next-r3`）
+
+- 全量并行运行时八跳矩阵的 `gopaste` 子排练出现真实失败：`POST /api/redispatch` 返回
+  `404`、trace 定位为空、重派任务等待超时。根因是 `PlatoonServer.start()` 在端口冲突时
+  会重新挑选端口，而调用方仍使用启动前计算的 `platoon_url`，请求落到被抢占端口上的合同
+  替身。
+- 修复：`scripts/i5_netlink_rehearsal.py` 与 `scripts/i5_multifault_rehearsal.py` 统一改用
+  `platoon.base_url`；新增 `_platoon_identity_ok` 用 `/health` 的 `ok` / `version` /
+  `roles` 确认对端确实是本次 platoon 子进程；八跳排练的准备阶段检查由硬编码 `True`
+  改为真实身份校验，JSON 摘要与报告输出 `url` / `identity`。

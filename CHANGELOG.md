@@ -7,10 +7,29 @@
 
 ### 当前基线
 
-- 全量测试 `846 passed, 6 skipped`，MVP 功能点覆盖 `51/51`。
+- 全量测试 `849 passed, 6 skipped`，MVP 功能点覆盖 `51/51`。
 
 ### 新增
 
+- 修复 I5 排练并行端口抢占导致的假失败（P97，issue #53）：`PlatoonServer.start()`
+  在端口冲突时会换端口，调用方却仍用启动前算出的 `platoon_url`，导致重派/任务/trace/
+  metrics 请求打到被抢占端口上的合同替身并返回 `404`。`scripts/i5_netlink_rehearsal.py`
+  与 `scripts/i5_multifault_rehearsal.py` 统一改用 `platoon.base_url`，并新增
+  `_platoon_identity_ok`（`/health` 的 `ok` / `version` / `roles`）确认对端身份；八跳
+  排练的准备阶段检查由硬编码 `True` 改为真实身份校验，摘要与报告输出 `url` / `identity`。
+- I5 多故障级联注入排练（P97，issue #53）：新增/重写
+  `scripts/i5_multifault_rehearsal.py`，复用 `scripts/i5_netlink_rehearsal.py` 的真实
+  `python -m platoon serve` 子进程与八个合同替身，在同一个 serve 进程上同时注入多个
+  503，按八跳链路顺序逐跳定位（`audit.fault`）、调用真实 `POST /api/redispatch` 重派、
+  收口 `i5-netlink-repair`，清除该跳故障后以新的 attempt trace 重跑链路，验证链路越过
+  已修复跳并推进到下一个故障跳，最后以新的修复重放 trace 完成八跳并核对重派任务数等于
+  故障跳数。脚本不写死任何结果：检查条件全部来自真实 HTTP 响应、合同替身 trace 尾部与
+  任务快照，`_attempt_evidence` 核对每次 attempt 的 hop 事件序列
+  （`2 * 故障跳索引 + 1`），`_replay_evidence` 核对修复重放 16 条 hop 事件。新增
+  `tests/acceptance/test_i5_multifault_rehearsal.py` 3 条子进程用例（两故障级联、
+  三故障单调推进、单跳/未知跳/重复跳拒绝）。八个 I5 链路跳仍全部为
+  `contract_double`，不宣称真实八项目或 15 项目全量真实联调完成。验收记录见
+  [`docs/acceptance/p97-i5-multifault-cascade.md`](docs/acceptance/p97-i5-multifault-cascade.md)。
 - I5 故障 trace 边界与三类 trace 隔离（P94，issue #53）：`scripts/i5_netlink_rehearsal.py`
   新增主 trace / 修复重放 trace / 重派 trace 的逐事件边界证据：主 trace 故障尝试只在
   故障跳之前的跳写双份 start/end（加初始八跳共 `17 + 2 * index` 条 hop 事件），故障跳

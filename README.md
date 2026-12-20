@@ -8,7 +8,7 @@
 > token 邀请与浏览器接受页、成员分页筛选、移除/角色变更与可查询审计日志；
 > HTTP 渠道提供 `/metrics`（JSON/Prometheus）与 `/dashboard` 发布后监控视图。
 
-> 仓库按 spec-driven TDD 推进，当前 `846 passed, 6 skipped`，MVP 功能点覆盖 `51/51`。
+> 仓库按 spec-driven TDD 推进，当前 `849 passed, 6 skipped`，MVP 功能点覆盖 `51/51`。
 
 **第一次使用按这个顺序走：**
 
@@ -614,3 +614,13 @@ Platoon 采用 [Apache-2.0](LICENSE)。你可以闭源修改、再分发和商�
 
 - [P98 第十三轮长稳回归、全量基线核对与资源峰值记录](docs/acceptance/p98-par-soak.md)：
   846 passed 基线核对、长稳回放 144 轮与重派/G-INT 128 轮、最慢用例复核及内存峰值
+
+## P97 多故障级联验收记录（2026-12-20）
+
+- [I5 多故障级联注入排练](docs/acceptance/p97-i5-multifault-cascade.md)：
+  在同一个真实 `python -m platoon serve` 子进程与同一组八个合同替身上同时注入多个 503
+  故障，按八跳链路顺序逐跳定位、真实 `POST /api/redispatch` 重派、收口
+  `i5-netlink-repair`、修复后推进到下一个故障跳，最后全链修复重放；脚本无预置结果，
+  断言只来自子进程真实 HTTP 响应、trace 尾部与任务快照，八跳仍为 `contract_double`。
+  报告见
+  [`docs/acceptance/p97-i5-multifault-cascade-report.md`](docs/acceptance/p97-i5-multifault-cascade-report.md)。

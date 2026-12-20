@@ -35,6 +35,7 @@ class OrgSpec:
     )
     rate_limit: dict[str, Any] | None = None
     engine: dict[str, Any] | None = None
+    models: dict[str, str] = field(default_factory=dict)
 
     # ---- 构建 ----------------------------------------------------------
     def role(
@@ -90,6 +91,11 @@ class OrgSpec:
         self.rate_limit = {"max_requests": max_requests, "window_s": window_s}
         return self
 
+    def model_tier(self, name: str, model: str) -> OrgSpec:
+        """声明一个具名模型档位（F-AGENT-002）：档位名 -> 实际模型名。"""
+        self.models[name] = model
+        return self
+
     def with_engine(
         self,
         *,
@@ -127,6 +133,7 @@ class OrgSpec:
                 **({"workspace": self.workspace} if self.workspace else {}),
                 **({"rate_limit": self.rate_limit} if self.rate_limit else {}),
                 **({"engine": self.engine} if self.engine else {}),
+                **({"models": self.models} if self.models else {}),
             }
         )
 

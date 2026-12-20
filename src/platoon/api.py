@@ -13,7 +13,7 @@ from .llm import LLMProvider
 from .org import Org
 from .recorder import Recording
 from .recorder import load_recording as _load_recording
-from .spec import load_spec
+from .spec import SCRIPTED_MODEL, load_spec
 from .tracing import ensure_configured
 
 
@@ -60,7 +60,13 @@ def launch(
             spec.engine,
             default_workspace=Path(record_dir) / "agent-runtime",
         )
-    unsupported = sorted({role.model for role in spec.roles.values() if role.model != "scripted"})
+    unsupported = sorted(
+        {
+            spec.resolve_model(role.model)
+            for role in spec.roles.values()
+            if spec.resolve_model(role.model) != SCRIPTED_MODEL
+        }
+    )
     for model_name in unsupported:
         if llm is None:
             raise PlatoonError(

@@ -8,7 +8,7 @@
 > token 邀请与浏览器接受页、成员分页筛选、移除/角色变更与可查询审计日志；
 > HTTP 渠道提供 `/metrics`（JSON/Prometheus）与 `/dashboard` 发布后监控视图。
 
-> 仓库按 spec-driven TDD 推进，当前 `854 passed, 6 skipped`，MVP 功能点覆盖 `51/51`。
+> 仓库按 spec-driven TDD 推进，当前 `862 passed, 6 skipped`，MVP 功能点覆盖 `51/51`。
 
 **第一次使用按这个顺序走：**
 
@@ -631,3 +631,11 @@ Platoon 采用 [Apache-2.0](LICENSE)。你可以闭源修改、再分发和商�
   为 `write_kb` 增加可选 `base_version` 与 `kb_version_conflict`，冲突时返回当前版本、
   值与版本都不变；不声明基准版本保持旧覆盖语义，非正整数按 `invalid_request` 拒绝；
   5 条真实 e2e 用例 + 错误码目录 / 契约快照同步，`F-STATE-003` 不再缺测试。
+
+## P102 验收记录（2026-12-20）
+
+- [P102 具名模型档位](docs/acceptance/p102-model-tiers.md)：
+  组织声明新增顶层 `models`（档位名 -> 模型名），角色 `model` 可写档位名，
+  换档只改一行即可让所有引用该档位的角色一起换；`agents()` 与 `validate --json`
+  报告生效模型，保留字 `scripted` 与空模型名按 `invalid_org_spec` 拒绝；
+  8 条真实 e2e 用例 + 两轮反向自查，`F-AGENT-002` 不再缺测试。

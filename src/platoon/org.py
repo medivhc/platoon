@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import copy
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -669,9 +670,12 @@ class Org:
                 workspace.test_shell = self.spec.workspace.shell
 
         for name, role in self.spec.roles.items():
+            # F-AGENT-002：角色可以写档位名；运行时用解析后的实际模型，agents() 里
+            # 看到的是当前生效的模型，换档位只改声明里的 models 一处。
+            effective = replace(role, model=self.spec.model_for(name))
             self.agents_by_name[name] = AgentRunner(
                 name=name,
-                role=role,
+                role=effective,
                 model=self.model,
                 llm=self.llm,
                 budget=self.budgets,

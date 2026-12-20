@@ -17,12 +17,22 @@ from .platforms import SHELLS, child_env
 from .ratelimit import RateLimitSpec
 
 _REQUIRED_ROLE_FIELDS = ("reports_to", "budget", "model")
+# 保留的模型名：由传入的脚本模型驱动，不能被档位名占用（F-AGENT-002）。
+SCRIPTED_MODEL = "scripted"
 _SUPERVISION_FIELDS = (
     "heartbeat_timeout_s",
     "max_rejections",
     "max_violations",
     "max_invalid_outputs",
 )
+
+
+@dataclass(frozen=True)
+class ModelTierSpec:
+    """具名模型档位（F-AGENT-002）：档位名 -> 实际模型名。"""
+
+    name: str
+    model: str
 
 
 @dataclass(frozen=True)
@@ -88,12 +98,23 @@ class OrgSpec:
     rate_limit: RateLimitSpec = field(default_factory=RateLimitSpec)
     workspace: WorkspaceSpec | None = None
     engine: EngineSpec | None = None
+    # 具名模型档位：档位名 -> 实际模型名（F-AGENT-002）。角色写档位名时，
+    # 换模型只需改这里一处，不必逐个改角色。
+    models: Mapping[str, str] = field(default_factory=dict)
 
     def role(self, name: str) -> RoleSpec:
         try:
             return self.roles[name]
         except KeyError:
             raise PlatoonError(ERR_UNKNOWN_AGENT, reason=f"未定义角色 {name}") from None
+
+    def model_for(self, name: str) -> str:
+        """角色当前生效的模型名：声明值是档位名时解析为档位指向的模型。"""
+        return self.resolve_model(self.role(name).model)
+
+    def resolve_model(self, declared: str) -> str:
+        """把角色声明里的 ``model`` 解析成实际模型名；不是档位名则原样返回。"""
+        return self.models.get(declared, declared)
 
     def top_level_roles(self) -> tuple[str, ...]:
         return tuple(name for name, role in self.roles.items() if role.reports_to is None)
@@ -164,6 +185,8 @@ class OrgSpec:
             if self.engine.trace_dir is not None:
                 engine["trace_dir"] = str(self.engine.trace_dir)
             result["engine"] = engine
+        if self.models:
+            result["models"] = dict(self.models)
         return result
 
 
@@ -279,6 +302,8 @@ def parse_spec(data: Mapping[str, Any]) -> OrgSpec:
             timeout_s=float(raw_engine.get("timeout_s", 120.0)),
         )
 
+    models = {str(name): str(model) for name, model in _models(data).items()}
+
     return OrgSpec(
         name=data["org"],
         roles=roles,
@@ -288,6 +313,7 @@ def parse_spec(data: Mapping[str, Any]) -> OrgSpec:
         rate_limit=rate_limit,
         workspace=workspace,
         engine=engine,
+        models=models,
     )
 
 
@@ -455,6 +481,26 @@ def validate_spec(data: Mapping[str, Any]) -> None:
         if isinstance(timeout_s, bool) or not isinstance(timeout_s, (int, float)) or timeout_s <= 0:
             _invalid("engine.timeout_s", "timeout_s 必须是正数")
 
+    _validate_models(data)
+
+
+def _validate_models(data: Mapping[str, Any]) -> None:
+    """校验具名模型档位（F-AGENT-002）。
+
+    - ``models`` 必须是 档位名 -> 模型名 的映射，两者都是非空字符串；
+    - 档位名不能是保留字 ``scripted``，否则角色写 ``scripted`` 的含义会漂移；
+    - 角色 ``model`` 既可以是档位名，也可以直接写模型名，两种都合法。
+    """
+    models = _models(data)
+    for name, model in models.items():
+        location = f"models.{name}"
+        if not isinstance(name, str) or not name.strip():
+            _invalid("models", "模型档位名必须是非空字符串")
+        if name.strip() == SCRIPTED_MODEL:
+            _invalid(location, f"模型档位名不能是保留字 {SCRIPTED_MODEL}")
+        if not isinstance(model, str) or not model.strip():
+            _invalid(location, "档位对应的模型名必须是非空字符串")
+
 
 # ---- 内部辅助 -----------------------------------------------------------
 
@@ -490,6 +536,15 @@ def _knowledge(data: Mapping[str, Any]) -> Mapping[str, Any]:
     if not isinstance(knowledge, Mapping):
         _invalid("knowledge", "knowledge 必须是映射")
     return knowledge
+
+
+def _models(data: Mapping[str, Any]) -> Mapping[str, Any]:
+    models = data.get("models")
+    if models is None:
+        return {}
+    if not isinstance(models, Mapping):
+        _invalid("models", "models 必须是 档位名 -> 模型名 的映射")
+    return models
 
 
 def _validate_string_list(value: Any, location: str) -> tuple[str, ...]:

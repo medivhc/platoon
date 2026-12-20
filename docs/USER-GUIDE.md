@@ -83,8 +83,8 @@ python tools/check_trace.py              # 可追溯性：每个 [MVP] 功能点
 在当前分支上的预期结果（与本指南编写时一致）：
 
 ```text
-854 passed, 6 skipped                   # 不设置 PLATOON_PENDING
-854 passed, 6 skipped                   # PLATOON_PENDING=xfail
+862 passed, 6 skipped                   # 不设置 PLATOON_PENDING
+862 passed, 6 skipped                   # PLATOON_PENDING=xfail
 功能点 89 个，其中 MVP 51 个；已有测试覆盖的 MVP：51/51
 ```
 
@@ -145,6 +145,10 @@ engine:                     # 可选：非 scripted 角色的决策交给外部�
   workspace: /path/to/agent-workspace
   trace_dir: /var/log/tracekit/agent-runtime
   timeout_s: 120
+
+models:                     # 可选：具名模型档位（F-AGENT-002）
+  strong: gpt-5             # 角色 model 写 strong 时用 gpt-5
+  cheap: gpt-5-mini         # 换档只改这里一行，所有引用该档位的角色一起换
 ```
 
 ### 5.2 字段说明
@@ -155,7 +159,7 @@ engine:                     # 可选：非 scripted 角色的决策交给外部�
 | `roles` | 是 | 角色映射，不能为空 |
 | `roles.<name>.reports_to` | 是 | 上级角色名，或 `null`（直接向人类汇报）；必须指向已定义角色 |
 | `roles.<name>.budget` | 是 | 非负整数 |
-| `roles.<name>.model` | 是 | 非空字符串。`scripted` 由传入的脚本模型驱动；声明了 `engine` 时，其它值经外部执行引擎产生决策，也可写成 `provider/model` 覆盖引擎默认 provider；既无 `engine` 又未向 `launch()` 传入 `LLMProvider` 时抛 `model_unavailable` |
+| `roles.<name>.model` | 是 | 非空字符串。`scripted` 由传入的脚本模型驱动；声明了 `engine` 时，其它值经外部执行引擎产生决策，也可写成 `provider/model` 覆盖引擎默认 provider；既无 `engine` 又未向 `launch()` 传入 `LLMProvider` 时抛 `model_unavailable`。也可写顶层 `models` 里声明的档位名（F-AGENT-002） |
 | `roles.<name>.subscribe` | 否 | 频道 key 表达式列表，默认 `[]` |
 | `roles.<name>.tools` | 否 | 工具名列表，默认 `[]`；只接受 `read_file` / `write_file` / `run_tests` |
 | `roles.<name>.duty` | 否 | 职责描述，字符串或 `null` |
@@ -176,6 +180,7 @@ engine:                     # 可选：非 scripted 角色的决策交给外部�
 | `engine.workspace` | 否 | 引擎执行工作目录；相对路径按声明文件所在目录解析，省略时用录制目录下的 `agent-runtime/` |
 | `engine.trace_dir` | 否 | 引擎写出的 tracekit NDJSON 目录；省略时录制中的引擎 trace 为空 |
 | `engine.timeout_s` | 否 | 单次引擎调用超时秒数，正数，默认 `120` |
+| `models.<档位名>` | 否 | 具名模型档位（F-AGENT-002）：档位名 -> 模型名，两者都是非空字符串。角色 `model` 写档位名时使用档位指向的模型；换档只改这里一行。档位名不能是保留字 `scripted` |
 
 ### 5.3 校验规则与错误
 
@@ -196,6 +201,7 @@ engine:                     # 可选：非 scripted 角色的决策交给外部�
 - `workspace.repo` 不是目录、不是已有至少一个提交的 git 仓库；
 - `engine` 不是映射、`type` 不是 `agent-runtime`、`url` 不是 http(s) 地址、`provider` /
   `token_env` 为空，或 `timeout_s` 不是正数；
+- `models` 不是映射、档位名为空或等于保留字 `scripted`、档位对应的模型名为空；
 - 声明了 `engine` 但引擎不可达、凭据环境变量缺失或无效：启动以 `model_unavailable` 失败，
   原因中给出引擎与失败细节，不会回退到其它模型。
 
@@ -1110,7 +1116,7 @@ python tools/check_trace.py      # 确认你引用的功能点 ID 真实存在
 ## 10. 当前能力边界
 
 下表是当前代码的真实状态（1.2.0 正式发布）。完整测试全绿：
-**854 passed / 6 skipped**（不设置 `PLATOON_PENDING` 也全绿，没有 xfailed；跳过项为 Windows 专用脚本用例、无 PowerShell 时的语法解析用例与 API 已存在的自检）。
+**862 passed / 6 skipped**（不设置 `PLATOON_PENDING` 也全绿，没有 xfailed；跳过项为 Windows 专用脚本用例、无 PowerShell 时的语法解析用例与 API 已存在的自检）。
 
 ### 已实现
 
@@ -1119,11 +1125,12 @@ python tools/check_trace.py      # 确认你引用的功能点 ID 真实存在
 - 人类下发任务、查询任务、递归取消任务
 - 任务状态机与快照：委派、进度、交付、验收、打回、降级、等待人工接管
 - scripted 模型与真实 LLM 决策循环：岗位职责、上下文构建、JSON 解析、无效输出重试、
-  按调用计费、预算压线时丢弃本次输出
+  按调用计费、预算压线时丢弃本次输出；具名模型档位（`models`，F-AGENT-002）让多个角色
+  共用一份模型配置，换档只改声明一处
 - 工作区：每个 agent 独立 git worktree、路径越界拦截、读写文件、跑测试、交付时导出可
   `git apply` 的统一 diff
 - 内置工具：`read_file` / `write_file` / `run_tests`，未授权调用会被拦截并计违规
-- 共享知识读写（单一写入者、版本号）
+- 共享知识读写（单一写入者、版本号、并发写入冲突检测 `base_version` / `kb_version_conflict`）
 - 频道发布订阅与 `*` / `**` 通配匹配
 - 预算：`spend` 与模型调用扣费、耗尽即失败任务并通知、`org.budget()` 按 agent / 全组织查询，
   `org.usage()` 提供剩余、模型调用次数/成本、显式 spend 与利用率明细
@@ -1161,7 +1168,7 @@ python tools/check_trace.py      # 确认你引用的功能点 ID 真实存在
 - Zenoh 通信层替换：当前仍是进程内实现，替换前后 e2e 必须全绿（W-52）。
 - CLI 的模板生成、对话式建组织等更高级交互；现有 CLI 行为已收口为 F-CLI-001 ～ F-CLI-011（W-53、P33、P67），
   新增 CLI 功能点仍需先改 `FEATURES.md` 确认。
-- V2 / 后续功能点：部门广播与摘要汇总（F-COMM-002/003）、模型档位（F-AGENT-002）、
+- V2 / 后续功能点：部门广播与摘要汇总（F-COMM-002/003）、
   组织进化、自动回归门禁与模型分配等。回放对比（F-REC-003）已由阶段三实现；
   它只比较纯组织行为，工作区/工具副作用仍不重跑。
 

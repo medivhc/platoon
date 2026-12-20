@@ -57,6 +57,9 @@ def _cmd_validate(args: argparse.Namespace) -> int:
         "members": list(spec.members),
         "knowledge": list(spec.knowledge),
         "workspace": str(spec.workspace.repo) if spec.workspace is not None else None,
+        # F-AGENT-002：档位名 -> 实际模型名；角色写档位名时这里能看到真正生效的模型。
+        "models": dict(spec.models),
+        "effective_models": {name: spec.model_for(name) for name in spec.roles},
     }
     _emit(summary, as_json=args.json)
     return EXIT_OK

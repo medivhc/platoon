@@ -7,10 +7,18 @@
 
 ### 当前基线
 
-- 全量测试 `854 passed, 6 skipped`，MVP 功能点覆盖 `51/51`。
+- 全量测试 `862 passed, 6 skipped`，MVP 功能点覆盖 `51/51`。
 
 ### 新增
 
+- 具名模型档位（P102，F-AGENT-002）：组织声明新增顶层 `models`（档位名 -> 模型名），
+  角色 `model` 可以写档位名，也可以直接写模型名，两种写法共存；运行时使用档位指向的
+  实际模型，`agents()` 报告生效模型名。换档只改 `models` 一行，所有引用该档位的角色
+  一起换，一个档位可被多个角色共用。`platoon validate --json` 增加 `models` 与
+  `effective_models` 便于核对。档位名不能占用保留字 `scripted`、档位模型名必须非空，
+  违反时按 `invalid_org_spec` 拒绝；档位模型不可用时启动以 `model_unavailable` 失败并
+  给出真实模型名。新增 8 条真实 e2e 用例。验收记录见
+  [`docs/acceptance/p102-model-tiers.md`](docs/acceptance/p102-model-tiers.md)。
 - 共享知识并发写入冲突检测（P101，F-STATE-003）：`write_kb` 新增可选 `base_version`，
   与条目当前 `version` 一致才写入并递增；不一致时返回 `ok=False, error="kb_version_conflict"`
   并在 `action_result.detail` 给出 `{key, current_version}`，值与版本都不变，重读后带新基准版本

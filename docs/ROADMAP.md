@@ -22,7 +22,7 @@ P91 补齐真实 tun-cake daemon / agent-runtime / agent-fleet 边界探针与 I
 P92 补齐真实 tracekit CLI 闭环探针并分离修复重放 trace id，
 P93 补齐八个 I5 链路跳逐一独立注入故障的故障注入矩阵，
 P94 补齐 I5 故障 trace 边界与主/修复重放/重派三类 trace 隔离校验；
-全量测试 `854 passed, 6 skipped`，MVP 功能点覆盖 `51/51`。
+全量测试 `862 passed, 6 skipped`，MVP 功能点覆盖 `51/51`。
 
 ## P46 · GA 打磨（`p46-ga-polish`）
 
@@ -1567,3 +1567,44 @@ pytest，把长稳/回放与重派循环扩到第十二轮并记录单用例耗�
 - 反向自查：把基准版本比较改成恒不触发后，过期版本用例立即失败，确认断言打在真实分支上。
 - `python tools/check_trace.py --all`：`F-STATE-003` 从“尚无测试的功能点”列表消失。
 - 验收记录：[`docs/acceptance/p101-kb-version-conflict.md`](acceptance/p101-kb-version-conflict.md)。
+
+## P102 · 具名模型档位（`p102-next`）
+
+**主题**：补齐 `FEATURES.md` 里语义已写清、但实现与测试都还是空的 `F-AGENT-002`
+模型档位。此前角色的 `model` 只能是模型名本身，多角色共用一套模型配置时只能逐条复制；
+换模型必须逐个改角色声明，改漏一处就会出现角色间模型漂移。本轮把“档位名 -> 模型名”
+收进组织声明顶层 `models`，角色写档位名即可共用同一份配置。
+
+### 目标清单
+
+- [x] 基于 `origin/main@d7152b5` 新建 `p102-next`，不修改或推送 `main`。
+- [x] 组织声明新增顶层 `models`（`档位名 -> 模型名`），解析为不可变 `OrgSpec.models`。
+- [x] 角色 `model` 既可写档位名，也可直接写模型名；两种写法共存，未声明档位时行为不变。
+- [x] 运行时使用解析后的实际模型：`AgentRunner` 拿到的是生效模型，`agents()` 报告真实模型名。
+- [x] 换档只改 `models` 一行，所有引用该档位的角色一起换；档位可被多个角色共用。
+- [x] `platoon validate --json` 增加 `models` 与 `effective_models`，可直接核对当前生效模型。
+- [x] 校验：`models` 必须是映射、档位名不能是保留字 `scripted`、档位模型名必须非空，
+      违反时按 `invalid_org_spec` 拒绝启动并给出字段位置。
+- [x] 启动检查按解析后的模型名执行：档位模型不可用时以 `model_unavailable` 失败，
+      原因里给真实模型名而不是档位名，不回退到其它模型。
+- [x] 新增 8 条真实 e2e 用例（生效模型、换档切换、多角色共用、未声明档位兼容、
+      档位模型不可用、保留字拒绝、空模型名拒绝、CLI 摘要），并做两轮反向自查。
+- [x] 追加本 ROADMAP 分节、README 验收索引、CHANGELOG 条目、用户指南字段表与示例，
+      不改既有章节编号。
+
+### 非目标
+
+- 不做按档位的自动路由、成本排序或运行期热切换；档位只在启动时解析一次。
+- 不引入模型目录、模型能力矩阵或外部情报（仍属 `F-INTEL-*`）。
+- 不改变任务状态机、调度、HTTP 路由、录制格式、依赖或版本号；不创建 tag。
+
+### 执行结果（2026-12-20）
+
+- `tests/e2e/test_agent_tiers.py`：`8 passed`（含 4 条拒绝/兼容路径）。
+- `tests/e2e` + `tests/cli` + `tests/unit` + `tests/platform` + `tests/tools` +
+  `tests/contract`：`631 passed, 2 skipped`。
+- 反向自查一：把 `resolve_model` 改成恒等映射后，档位相关 5 条用例立即失败，
+  确认断言打在真实解析分支上。
+- 反向自查二：删掉保留字 `scripted` 校验后，保留字用例立即失败，确认校验真的生效。
+- `python tools/check_trace.py --all`：`F-AGENT-002` 从“尚无测试的功能点”列表消失。
+- 验收记录：[`docs/acceptance/p102-model-tiers.md`](acceptance/p102-model-tiers.md)。

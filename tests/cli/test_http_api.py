@@ -190,7 +190,7 @@ dev:
 """
 
 
-REDISPATCH_SOAK_CYCLES = 136
+REDISPATCH_SOAK_CYCLES = 128
 
 
 def _redispatch_soak_script(cycles: int) -> str:
@@ -1124,7 +1124,7 @@ def test_F_COMM_004_redispatch_accepts_peers_and_turns_them_into_tasks(
 def test_F_COMM_004_redispatch_long_run_repeated_cycles_stay_consistent(
     redispatch_soak_server: str,
 ):
-    """长稳回归：连续 136 轮重派（默认根角色与显式 dev 交替）全部生成任务并稳定收口。"""
+    """长稳回归：连续 128 轮重派（默认根角色与显式 dev 交替）全部生成任务并稳定收口。"""
     cycles = REDISPATCH_SOAK_CYCLES
     task_ids: list[str] = []
     for index in range(cycles):

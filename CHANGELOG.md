@@ -7,10 +7,20 @@
 
 ### 当前基线
 
-- 全量测试 `901 passed, 6 skipped`，MVP 功能点覆盖 `51/51`。
+- 全量测试 `911 passed, 6 skipped`，MVP 功能点覆盖 `51/51`。
 
 ### 新增
 
+- 组织模板生成（P107，F-ORG-005）：新增 `platoon template` 子命令。`template --list [--json]`
+  列出内置模板（含“软件小队” `software-team`：`pm` / `dev` / `qa`，`dev` 与 `qa` 向 `pm`
+  汇报）；`template software-team [--output PATH] [--force] [--json]` 输出可通过
+  `platoon validate` 且可直接 `platoon run` 的确定性 YAML，不带 `--output` 时写 stdout，
+  带 `--output` 时写文件且默认拒绝覆盖已有文件（需 `--force`，不自动创建父目录）。`--json`
+  输出稳定摘要 `template` / `org` / `roles` / `output` / `content`；缺少模板名、未知模板名或
+  `--list` 与模板名 / `--output` / `--force` 混用以退出码 `2` 报告并指向
+  `platoon template --help`，目录 / 已有文件 / 父目录缺失以退出码 `1` 的 `cli_error` + `提示：`
+  报告，不打印 traceback 且不产生副作用。新增 10 条 CLI 用例。验收记录见
+  [`docs/acceptance/p107-org-template.md`](docs/acceptance/p107-org-template.md)。
 - 任务优先级与截止时间调度（P104，F-BUDGET-003）：任务新增可选 `priority`（整数，默认 `0`，
   数值越大越先执行）与 `deadline`（ISO 8601 字符串或 `null`，默认 `null`，快照保留原始文本）。
   同一 agent 同时收到多个任务时按 `priority` 降序、`deadline` 升序（按真实时间比较，正确处理

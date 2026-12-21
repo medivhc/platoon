@@ -4,7 +4,7 @@
 `python tools/cli_reference.py --check` 在 CI 与 `scripts/check.sh` 中校验；
 请勿手改，改动请落在 `src/platoon/cli_parser.py` 后重新生成。
 
-当前共 **17** 个子命令、**76** 个子命令级选项。
+当前共 **18** 个子命令、**80** 个子命令级选项。
 每个子命令的 `--help` 输出与本页一致；错误码目录见 `platoon errors --json`。
 
 ## 全局选项
@@ -34,6 +34,7 @@
 | `run` | 启动一个组织 |
 | `serve` | 启动 HTTP / webhook 渠道 |
 | `takeover` | 对运行中的 HTTP 服务执行人工接管 |
+| `template` | 从内置模板生成组织声明 |
 | `validate` | 校验组织声明 |
 
 ## `accept`
@@ -353,6 +354,25 @@ platoon takeover TASK_ID DECISION [PAYLOAD...] [选项]
 | `--url` | `URL` | `http://127.0.0.1:8080` | 运行中 platoon serve 的地址；默认读取 PLATOON_API_URL 或 http://127.0.0.1:8080 |
 | `--token` | `TOKEN` | — | 共享访问令牌；默认读取 PLATOON_API_TOKEN，未设置则不发送鉴权头 |
 | `--timeout` | `SECONDS` | `10.0` | HTTP 请求超时秒数；默认 10 |
+| `--json` | — | 关闭 | 以 JSON 输出结果 |
+
+## `template`
+
+- 用途：从内置模板生成组织声明
+
+```text
+platoon template [NAME] [选项]
+```
+
+| 位置参数 | 说明 |
+| --- | --- |
+| `[NAME]` | 可选；模板名；省略时必须使用 --list |
+
+| 选项 | 取值 | 默认 | 说明 |
+| --- | --- | --- | --- |
+| `--list` | — | 关闭 | 列出内置模板 |
+| `--output` | `PATH` | — | 写入文件路径；省略时把声明输出到标准输出（不自动创建父目录） |
+| `--force` | — | 关闭 | 目标文件已存在时覆盖 |
 | `--json` | — | 关闭 | 以 JSON 输出结果 |
 
 ## `validate`

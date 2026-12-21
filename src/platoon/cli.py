@@ -26,6 +26,7 @@ from .cli_commands import (
     _cmd_role,
     _cmd_serve,
     _cmd_takeover,
+    _cmd_template,
     _cmd_validate,
     _membership_registry,
     _print_comparison,
@@ -113,6 +114,7 @@ __all__ = [
     "_cmd_run",
     "_cmd_serve",
     "_cmd_takeover",
+    "_cmd_template",
     "_cmd_validate",
     "_default_actor",
     "_dispatch",
@@ -163,6 +165,8 @@ def main(argv: list[str] | None = None) -> int:
     try:
         if args.command == "validate":
             return _cmd_validate(args)
+        if args.command == "template":
+            return _cmd_template(args)
         if args.command == "run":
             return _cmd_run(args)
         if args.command == "replay":

@@ -8,7 +8,7 @@
 > token 邀请与浏览器接受页、成员分页筛选、移除/角色变更与可查询审计日志；
 > HTTP 渠道提供 `/metrics`（JSON/Prometheus）与 `/dashboard` 发布后监控视图。
 
-> 仓库按 spec-driven TDD 推进，当前 `901 passed, 6 skipped`，MVP 功能点覆盖 `51/51`。
+> 仓库按 spec-driven TDD 推进，当前 `911 passed, 6 skipped`，MVP 功能点覆盖 `51/51`。
 
 **第一次使用按这个顺序走：**
 
@@ -335,6 +335,8 @@ platoon audit examples/demo/team-org.yaml --as alice --action member.role \
 
 ```bash
 # 组织与任务
+platoon template --list
+platoon template software-team --output org.yaml
 platoon validate examples/demo/org.yaml --json
 platoon run examples/demo/org.yaml --script examples/demo/turns.yaml \
   --submit "交付登录功能" --acceptance "可以登录" --to pm --wait 10 --export run.json
@@ -368,6 +370,7 @@ platoon errors --category member
 | 子命令 | 用途 | 关键参数 |
 | --- | --- | --- |
 | `validate` | 校验组织声明 | `SPEC`、`--json` |
+| `template` | 列出内置模板或生成组织声明 | `NAME`、`--list`、`--output`、`--force`、`--json` |
 | `run` | 启动组织、可选下发任务并等待 | `--script`、`--submit`、`--to`、`--priority`、`--deadline`、`--wait`、`--export`、`--as` |
 | `replay` | 确定性回放录制 | `RECORDING`、`--task`、`--json` |
 | `compare` | 对比配置变更对同一录制的影响 | `--org`、`--script`、`--json` |
@@ -554,6 +557,7 @@ python scripts/rolling_upgrade.py status --root /srv/platoon --json  # 升级/�
 - [P104 任务优先级](docs/acceptance/p104-task-priority.md)：`priority` / `deadline` 贯穿 Python、委派、HTTP 与 CLI，同一 agent 排队任务按优先级、真实截止时间与 FIFO 调度，非法输入与旧录制保持兼容
 - [P105 第十四轮长稳回归、全量基线核对与最慢用例优化](docs/acceptance/p105-par-soak.md)：877 passed 基线核对、长稳回放 152 轮与重派/G-INT 136 轮、安装最慢用例优化及内存峰值
 - [P106 并行验收：CLI / HTTP / 协作请求与长稳外部走查](docs/acceptance/p106-par-acceptance.md)：116 项外部检查、远程审批与重派长稳、非 ASCII 令牌头与空目标/缺失选项值修复
+- [P107 从模板生成组织声明](docs/acceptance/p107-org-template.md)：`platoon template` 列出内置“软件小队”模板或生成可直接校验/启动的组织声明，支持 stdout/文件输出、已有文件保护与 `--force`、稳定 JSON 摘要及参数/IO 错误契约
 - [发布后监控指标](docs/OPS.md)：健康、审批积压、预算、任务失败与性能基线的采集方式、告警线与排查入口
 - [性能基准](docs/benchmarks.md)：启动/任务延迟、spec / 决策 / pipeline 分层基准与回归观察
 - [发布工程](docs/RELEASE.md)：版本校验、构建、一键安装、安装后 smoke 与一键验收
@@ -682,4 +686,15 @@ Platoon 采用 [Apache-2.0](LICENSE)。你可以闭源修改、再分发和商�
   webhook 与回放对比；长稳实测 40 轮任务 + 10 轮重派、8 轮远程 CLI 审批、12 轮 CLI
   run/replay/compare 全部通过且内存平稳（服务 RSS 约 27.2–27.8 MiB）。修复非 ASCII 令牌头
   返回 500 与空目标/缺失选项值静默写入录制两项 P2（新增 4 条回归测试）；全量
-  `901 passed, 6 skipped`（101.41s）。
+  `911 passed, 6 skipped`（101.41s）。
+
+## P107 验收记录（2026-12-21）
+
+- [P107 从模板生成组织声明](docs/acceptance/p107-org-template.md)：
+  新增 `platoon template` 子命令（F-ORG-005）：`--list` 列出内置模板（含“软件小队”
+  `software-team`：`pm` / `dev` / `qa`）；`template software-team` 生成确定性、可通过
+  `platoon validate` 并可直接 `platoon run` 的 YAML，支持 stdout 输出、`--output` 写文件、
+  已有文件默认拒绝且需 `--force` 覆盖、`--json` 稳定摘要；非法模板名/混用参数按参数错误
+  （退出码 2，指向 `platoon template --help`）拒绝，目录/已有文件/父目录缺失按 `cli_error`
+  + `提示：`（退出码 1）报告且无副作用、无 traceback；新增 10 条 CLI 用例，全量
+  `911 passed, 6 skipped`。

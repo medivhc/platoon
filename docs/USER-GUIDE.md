@@ -83,8 +83,8 @@ python tools/check_trace.py              # 可追溯性：每个 [MVP] 功能点
 在当前分支上的预期结果（与本指南编写时一致）：
 
 ```text
-901 passed, 6 skipped                   # 不设置 PLATOON_PENDING
-901 passed, 6 skipped                   # PLATOON_PENDING=xfail
+911 passed, 6 skipped                   # 不设置 PLATOON_PENDING
+911 passed, 6 skipped                   # PLATOON_PENDING=xfail
 功能点 89 个，其中 MVP 51 个；已有测试覆盖的 MVP：51/51
 ```
 
@@ -293,6 +293,10 @@ finally:
 `./scripts/clean.sh`（清理），详见[5 分钟快速上手](QUICKSTART.md)。
 
 ```bash
+# 列出内置模板，或从“软件小队”模板生成组织声明后按需修改
+platoon template --list
+platoon template software-team --output org.yaml
+
 # 校验组织声明（--json 输出机器可读摘要）
 platoon validate org.yaml --json
 
@@ -354,6 +358,13 @@ platoon errors --category member --json
   子命令的 `--help` 末尾也有可直接运行的示例。出错时 stderr 先给出稳定错误码与原因，再给出
   一行 `提示：...` 修复建议，例如非法声明会建议先运行 `platoon validate`。错误码的分类、退出码与
   HTTP 状态码可用 `platoon errors` 查询，完整表格见 [6.6](#66-错误码目录)。
+- `template --list [--json]` 列出内置模板；`template <模板名> [--output PATH] [--force] [--json]`
+  渲染可校验、可启动的组织声明（当前内置 `software-team`“软件小队”：`pm` / `dev` / `qa`，
+  `dev` 与 `qa` 向 `pm` 汇报并带常用工具白名单）。不带 `--output` 时只把 YAML 写到 stdout；
+  带 `--output` 时写入文件且不自动创建父目录，目标已存在默认拒绝并提示加 `--force` 覆盖；
+  `--json` 输出稳定摘要 `template` / `org` / `roles` / `output` / `content`。缺少模板名、未知模板名
+  或 `--list` 与模板名 / `--output` / `--force` 混用以退出码 `2` 拒绝并指向 `platoon template --help`；
+  目标为目录、已有文件冲突或父目录不存在以退出码 `1` 的 `cli_error` + `提示：` 报告，不产生副作用。
 - `--script`：给 `scripted` 角色预排回合的 YAML/JSON，格式是 `角色名: [回合, ...]`；不提供时所有角色保持 `wait`。
 - `--submit` 需要配合 `--to`；参数错误会在启动组织之前失败，不会留下录制目录或工作副本。
 - `--priority` 是任务优先级（整数，默认 `0`，数值越大越先执行）；`--deadline` 是 ISO 8601 截止时间（如
@@ -1131,7 +1142,7 @@ python tools/check_trace.py      # 确认你引用的功能点 ID 真实存在
 ## 10. 当前能力边界
 
 下表是当前代码的真实状态（1.2.0 正式发布）。完整测试全绿：
-**901 passed / 6 skipped**（不设置 `PLATOON_PENDING` 也全绿，没有 xfailed；跳过项为 Windows 专用脚本用例、无 PowerShell 时的语法解析用例与 API 已存在的自检）。
+**911 passed / 6 skipped**（不设置 `PLATOON_PENDING` 也全绿，没有 xfailed；跳过项为 Windows 专用脚本用例、无 PowerShell 时的语法解析用例与 API 已存在的自检）。
 
 ### 已实现
 
@@ -1172,7 +1183,10 @@ python tools/check_trace.py      # 确认你引用的功能点 ID 真实存在
   浏览器邀请接受页、成员列表分页与筛选、成员移除与角色变更、最后 owner 保护、按成员记录任务
   发起者，以及持久化审计日志（`record_dir/members.json` 快照 + `members.audit.jsonl` 追加日志，
   重启与并发命令安全；角色变更可按 `member.role` 查询）
-- CLI：`platoon validate`、`platoon run`、`platoon replay`、`platoon compare`、`platoon serve`、
+- 组织模板：`platoon template` 列出内置模板（“软件小队” `software-team`：`pm` / `dev` / `qa`），
+  或生成可直接 `platoon validate` / `platoon run` 的确定性组织声明；支持 stdout、`--output`
+  写文件、已有文件 `--force` 覆盖保护与 `--json` 稳定摘要（F-ORG-005）
+- CLI：`platoon template`、`platoon validate`、`platoon run`、`platoon replay`、`platoon compare`、`platoon serve`、
   `platoon approvals` / `platoon takeover` 远程审批、成员命令 `members` / `invitations` / `invite` /
   `accept` / `revoke` / `remove` / `role` / `audit` / `permissions`、交互式 shell、
   `--submit` / `--wait` / `--export` / `--json`，以及稳定退出码和 `Ctrl-C` 优雅收尾
@@ -1182,8 +1196,8 @@ python tools/check_trace.py      # 确认你引用的功能点 ID 真实存在
 - 具体真实模型服务的适配器：`LLMProvider` 接口与决策循环已就绪，但仓库内不绑定某家云服务；
   需要按负责人选定的模型服务实现 `check()` / `complete()`（含密钥管理），见阶段 5 的 W-50。
 - Zenoh 通信层替换：当前仍是进程内实现，替换前后 e2e 必须全绿（W-52）。
-- CLI 的模板生成、对话式建组织等更高级交互；现有 CLI 行为已收口为 F-CLI-001 ～ F-CLI-011（W-53、P33、P67），
-  新增 CLI 功能点仍需先改 `FEATURES.md` 确认。
+- CLI 的对话式建组织等更高级交互；模板生成已由 F-ORG-005（`platoon template`）实现，
+  现有 CLI 行为已收口为 F-CLI-001 ～ F-CLI-011（W-53、P33、P67），新增 CLI 功能点仍需先改 `FEATURES.md` 确认。
 - V2 / 后续功能点：部门广播与摘要汇总（F-COMM-002/003）、
   组织进化、自动回归门禁与模型分配等。回放对比（F-REC-003）已由阶段三实现；
   它只比较纯组织行为，工作区/工具副作用仍不重跑。

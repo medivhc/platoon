@@ -137,6 +137,7 @@ _MAIN_EPILOG = """\
 命令分组：
   组织与任务
     validate   校验组织声明
+    template   从内置模板生成组织声明
     run        启动组织，可选下发任务并等待
   录制与回放
     replay     确定性回放一份录制
@@ -161,6 +162,7 @@ _MAIN_EPILOG = """\
 
 示例：
   platoon validate examples/demo/org.yaml
+  platoon template software-team --output org.yaml
   platoon run examples/demo/org.yaml --script examples/demo/turns.yaml --submit "目标" --to pm --wait 10
   platoon replay examples/demo/run.json --json
   platoon compare examples/demo/run.json --org examples/demo/org.yaml
@@ -248,6 +250,28 @@ def _build_parser() -> tuple[argparse.ArgumentParser, argparse._SubParsersAction
     )
     validate.add_argument("spec", type=Path, help="组织声明 YAML 路径")
     validate.add_argument("--json", action="store_true", help="以 JSON 输出结果")
+
+    template = _add_command(
+        sub,
+        "template",
+        "从内置模板生成组织声明",
+        [
+            "platoon template --list",
+            "platoon template software-team --output org.yaml",
+        ],
+    )
+    template.add_argument("name", nargs="?", help="模板名；省略时必须使用 --list")
+    template.add_argument("--list", action="store_true", dest="list_templates", help="列出内置模板")
+    template.add_argument(
+        "--output",
+        type=Path,
+        metavar="PATH",
+        help="写入文件路径；省略时把声明输出到标准输出（不自动创建父目录）",
+    )
+    template.add_argument("--force", action="store_true", help="目标文件已存在时覆盖")
+    template.add_argument("--json", action="store_true", help="以 JSON 输出结果")
+    # 让命令实现能在参数组合校验失败时复用子解析器的统一参数错误契约。
+    template.set_defaults(_parser=template)
 
     run = _add_command(
         sub,

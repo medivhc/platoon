@@ -22,7 +22,7 @@ P91 补齐真实 tun-cake daemon / agent-runtime / agent-fleet 边界探针与 I
 P92 补齐真实 tracekit CLI 闭环探针并分离修复重放 trace id，
 P93 补齐八个 I5 链路跳逐一独立注入故障的故障注入矩阵，
 P94 补齐 I5 故障 trace 边界与主/修复重放/重派三类 trace 隔离校验；
-全量测试 `901 passed, 6 skipped`，MVP 功能点覆盖 `51/51`。
+全量测试 `911 passed, 6 skipped`，MVP 功能点覆盖 `51/51`。
 
 ## P46 · GA 打磨（`p46-ga-polish`）
 
@@ -1795,3 +1795,50 @@ webhook/redispatch、录制回放对比），记录并分级问题、修复可�
 - 全量测试（独占执行）：`901 passed, 6 skipped in 101.41s (0:01:41)`，EXIT=0，907 条收集
   （main 基线 903 + 本轮 4 条回归）；文档计数与验收矩阵/CLI 参考/健康度/可追溯性检查同步通过。
 - 验收记录：[`docs/acceptance/p106-par-acceptance.md`](acceptance/p106-par-acceptance.md)。
+## P107 · 从模板生成组织声明（`p106-next`）
+
+**主题**：补齐 `FEATURES.md` 中尚未实现的 `F-ORG-005`“从模板生成组织声明”。此前用户只能从
+文档示例手工复制组织声明；本轮新增 `platoon template` 子命令，用一条命令列出内置模板或从
+“软件小队”模板生成可直接校验、可直接启动的 YAML 声明，修改后再运行，并把模板元数据、
+输出路径保护、JSON 摘要与参数/IO 错误纳入稳定 CLI 契约。
+
+### 目标清单
+
+- [x] 基于最新 `origin/main@df10d65` 创建独立 worktree 分支 `p106-next`，不修改或推送 `main`。
+- [x] 内置“软件小队” `software-team` 模板：`pm`（无上级）/ `dev`（上级 `pm`，工具
+      `read_file` / `write_file` / `run_tests`）/ `qa`（上级 `pm`，工具 `read_file` /
+      `run_tests`），均为 `scripted` 模型与正整数预算。
+- [x] `platoon template --list [--json]` 列出内置模板，JSON 为 `{"templates": [...]}` 且按模板名
+      排序；人类可读输出显示模板名、“软件小队”、角色与用法。
+- [x] `platoon template <模板名>` 输出逐字节确定性的 YAML 声明，可被 `platoon validate` 接受并
+      配合 scripted 脚本直接 `platoon run --submit ... --wait ... --export ...` 运行与回放。
+- [x] `--output <路径>` 写入文件（不自动创建父目录），已有文件默认以退出码 `1` 的 `cli_error`
+      + `提示：` 拒绝并提示 `--force`，加 `--force` 才覆盖；目录目标与缺失父目录同样以可操作的
+      本地错误报告且无副作用。
+- [x] `--json` 输出稳定摘要：生成为 `template` / `org` / `roles` / `output` / `content`，其中
+      stdout 时 `output` 为 `null`；`--list` 为 `templates`。
+- [x] 参数错误（缺模板名、未知模板名、`--list` 与模板名 / `--output` / `--force` 混用、无
+      `--output` 时的 `--force`）以退出码 `2` 拒绝并指向 `platoon template --help`，不生成文件、
+      不打印 traceback。
+- [x] 更新顶层帮助命令分组与示例、README CLI 速查表与验收索引、用户指南 CLI/能力边界、
+      CHANGELOG、FEATURES 行为契约与场景文档；新增 10 条真实子进程 CLI 用例并做反向自查。
+- [x] 新增本 ROADMAP 分节与验收记录 [`docs/acceptance/p107-org-template.md`](acceptance/p107-org-template.md)。
+
+### 非目标
+
+- 不做对话式生成组织声明（F-ORG-006）、运行中增删角色（F-ORG-004）或在线拉取/用户自定义模板。
+- 生成模板不自动启动组织、不调用模型、不创建录制目录；`--output` 不自动创建父目录。
+- 不改既有 CLI 子命令语义、任务状态机、HTTP 路由、错误码目录、录制格式、依赖或版本号；不创建 tag。
+
+### 执行结果（2026-12-21）
+
+- `tests/cli/test_org_template.py`：`10 passed`（`F-ORG-005-a` ～ `g`）。
+- 全量测试（`PYTHONPATH=src uv run --no-sync -p 3.12 python -m pytest tests/ -q`）：
+  `911 passed, 6 skipped in 117.48s (0:01:57)`。
+- 反向自查一：移除 `template` 子命令注册后新增用例立即全部失败（未知命令参数错误），确认断言
+  打在真实命令路径上；实现后 10 条全绿。
+- 反向自查二：把已有文件保护分支改为直接覆盖后，`test_F_ORG_005_c` 立即在“原文件保持不变”断言
+  失败，确认 `--force` 保护真实生效（恢复后全绿）。
+- 文档检查：`tools/check_docs.py` 覆盖 18 个子命令；`tools/check_cli_examples.py` 通过
+  （18 个子命令、34 条子命令示例、9 条顶层示例）；README / USER-GUIDE / ROADMAP / CHANGELOG
+  当前基线计数统一为 `911 passed, 6 skipped`。

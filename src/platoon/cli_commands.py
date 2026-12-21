@@ -65,6 +65,81 @@ def _cmd_validate(args: argparse.Namespace) -> int:
     return EXIT_OK
 
 
+def _cmd_template(args: argparse.Namespace) -> int:
+    """列出内置模板或生成组织声明（F-ORG-005）。"""
+    from .templates import get_template, list_templates, template_names
+
+    parser = getattr(args, "_parser", None)
+    if parser is None:
+        raise RuntimeError("template 子命令缺少参数解析器")
+    if args.list_templates:
+        if args.name is not None or args.output is not None or args.force:
+            parser.error("--list 不能与模板名、--output 或 --force 一起使用")
+        entries = list_templates()
+        if args.json:
+            _emit({"templates": entries}, True)
+            return EXIT_OK
+        print(f"内置模板（{len(entries)} 个）")
+        for item in entries:
+            roles = ", ".join(str(role) for role in item["roles"])
+            print(f"{item['name']}  {item['title']}  角色：{roles}")
+            print(f"  {item['description']}")
+            print(f"  用法：platoon template {item['name']} --output org.yaml")
+        return EXIT_OK
+
+    if args.name is None:
+        parser.error("需要提供模板名，或使用 --list 查看全部内置模板")
+    if args.name not in template_names():
+        parser.error(f"未知模板：{args.name}；可用模板：{', '.join(template_names())}")
+    if args.force and args.output is None:
+        parser.error("--force 只能与 --output 一起使用")
+
+    template = get_template(args.name)
+    payload = {
+        "template": template.name,
+        "org": template.org,
+        "roles": list(template.roles),
+        "output": None if args.output is None else str(args.output),
+        "content": template.content,
+    }
+    if args.output is None:
+        if args.json:
+            _emit(payload, True)
+        else:
+            sys.stdout.write(template.content)
+        return EXIT_OK
+
+    target = Path(args.output)
+    if target.is_dir():
+        _print_error(
+            "cli_error",
+            f"目标路径是一个目录：{target}",
+            hint="--output 需要一个文件路径，例如 `--output org.yaml`。",
+        )
+        return EXIT_LOCAL_ERROR
+    if target.exists() and not args.force:
+        _print_error(
+            "cli_error",
+            f"目标文件已存在：{target}",
+            hint="换一个输出路径，或加 `--force` 覆盖现有文件；覆盖前请确认文件内容。",
+        )
+        return EXIT_LOCAL_ERROR
+    try:
+        target.write_text(template.content, encoding="utf-8")
+    except OSError as exc:
+        _print_error(
+            "cli_error",
+            f"无法写入组织声明：{exc}",
+            hint="检查 --output 的父目录是否存在、是否有写权限，以及目标路径不是目录。",
+        )
+        return EXIT_LOCAL_ERROR
+    if args.json:
+        _emit(payload, True)
+    else:
+        print(f"已生成组织声明：{target}（模板：{template.name}）")
+    return EXIT_OK
+
+
 def _cmd_serve(args: argparse.Namespace) -> int:
     from .api import launch
     from .httpapi import create_server

@@ -69,6 +69,7 @@ class FakeOrg:
             "failure_reason": extra.get("failure_reason"),
             "rejections": extra.get("rejections", 0),
             "children": extra.get("children", []),
+            "collaborations": extra.get("collaborations", []),
         }
 
     def approvals(self) -> list[dict[str, Any]]:

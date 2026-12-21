@@ -83,8 +83,8 @@ python tools/check_trace.py              # 可追溯性：每个 [MVP] 功能点
 在当前分支上的预期结果（与本指南编写时一致）：
 
 ```text
-929 passed, 6 skipped                   # 不设置 PLATOON_PENDING
-929 passed, 6 skipped                   # PLATOON_PENDING=xfail
+942 passed, 6 skipped                   # 不设置 PLATOON_PENDING
+942 passed, 6 skipped                   # PLATOON_PENDING=xfail
 功能点 89 个，其中 MVP 51 个；已有测试覆盖的 MVP：51/51
 ```
 
@@ -172,6 +172,7 @@ models:                     # 可选：具名模型档位（F-AGENT-002）
 | `supervision.max_rejections` | 否 | 打回上限，默认 `2` |
 | `supervision.max_violations` | 否 | 违规上限，默认 `2` |
 | `supervision.max_invalid_outputs` | 否 | 无效模型输出上限，默认 `2` |
+| `supervision.collab_timeout_s` | 否 | 平级协作请求超时秒数，正数，默认 `30.0`；超时未答复视为拒绝（F-COLLAB-001） |
 | `rate_limit.max_requests` | 否 | 每个窗口内允许的变更请求数，非负整数；`0` 或省略表示不限制 |
 | `rate_limit.window_s` | 否 | 限流窗口秒数，正数，默认 `60` |
 | `lifecycle.idle_timeout_s` | 否 | 空闲休眠秒数，非负有限数，默认 `0`（任务结束立即回到 `standby`）。正数时 agent 完成最后一个任务后保持 `active` 至多该秒数，到期回到 `standby` 并记录一条 `agent_slept` 监督事件；待命期间不调用模型、不消耗预算，新任务到达会自动激活 |
@@ -929,6 +930,8 @@ Agent 的回合来自模型。当前可执行的动作：
 | `write_kb` | `key, value, base_version?` | owner 写入，版本号 +1；非 owner 返回 `kb_not_owner`；带过期 `base_version` 返回 `kb_version_conflict` 与 `detail.current_version` |
 | `call_tool` | `tool, args` | 调用被授权的 `read_file` / `write_file` / `run_tests` |
 | `publish` | `channel, body` | 发布频道消息，不触发其他 agent 轮次 |
+| `collab_request` | `to, ask` | 向组织内任一其他 agent 发起不转移责任的平级协作请求（F-COLLAB-001）；成功不建子任务、不改执行方，请求进入发起任务快照的 `collaborations` 追溯列表；`to` 是自己返回 `invalid_request`、未知角色返回 `unknown_agent` |
+| `collab_respond` | `decision, response?` | 答复触发本轮的 `collab_requested`：`accept` 写 `accepted`，`reject` 写 `rejected`/`reason=declined`；没有待答复请求、已答复或已超时返回 `invalid_state`，非法参数返回 `invalid_request` |
 | `hang` | 无 | 停止存活信号，心跳超时后任务以 `assignee_lost` 失败 |
 | `spend` | `amount` | 从本 agent 预算扣费；扣完即判定耗尽 |
 
@@ -956,6 +959,10 @@ Agent 的回合来自模型。当前可执行的动作：
 | `invalid_recording` | 录制不是合法 JSON、缺少 `version`、版本不支持、缺少必需列表或元素字段/人类操作非法 |
 | `replay_diverged` | 回放结果与录制不一致（任务状态或人类操作位置分叉）；`compare` 的候选运行超时或异常也用它报告 |
 | `rate_limited` | `submit` / `cancel` / `takeover` / `publish` 超过组织声明的 `rate_limit` 阈值，请求未生效 |
+
+平级协作请求（F-COLLAB-001）里，未知目标返回 `unknown_agent`；请求自己、空白或非字符串 `ask`、
+非法 `decision` 或非字符串 `response` 返回 `invalid_request`；没有未结束当前任务、当前轮次没有
+待答复请求、请求已答复或已超时返回 `invalid_state`。被拒绝的动作不创建请求、不改变已有请求状态。
 
 CLI 命令层错误、对应的 `提示：...` 与排查建议见 [6.5 CLI 错误提示与排查](#65-cli-错误提示与排查)；
 每个错误码的分类、退出码与 HTTP 状态码见 [6.6 错误码目录](#66-错误码目录)。
@@ -1133,7 +1140,7 @@ def test_human_goal_reaches_success(launch, model):
 - 等待一律用 `org.wait_task` / `wait_child` / `wait_agent` / `wait_until`，不要写固定 `sleep`。
 - 断言"不会发生"用 `stays`。
 - `ScriptedModel.script(role, *turns)` 为每个角色排队回合；`WAIT` 表示结束本轮等待下一事件。
-- 每个回合的观察必然是带 `event` 字段的 dict（`task_assigned`、`task_delivered`、`task_rejected`、`task_failed`、`task_cancelled`、`instruction`、`action_result`）。完整协议见 [`tests/e2e/harness/scripted_model.py`](../tests/e2e/harness/scripted_model.py)。
+- 每个回合的观察必然是带 `event` 字段的 dict（`task_assigned`、`task_delivered`、`task_rejected`、`task_failed`、`task_cancelled`、`instruction`、`collab_requested`、`collab_answered`、`action_result`）。完整协议见 [`tests/e2e/harness/scripted_model.py`](../tests/e2e/harness/scripted_model.py)。
 
 运行它：
 
@@ -1147,7 +1154,7 @@ python tools/check_trace.py      # 确认你引用的功能点 ID 真实存在
 ## 10. 当前能力边界
 
 下表是当前代码的真实状态（1.2.0 正式发布）。完整测试全绿：
-**929 passed / 6 skipped**（不设置 `PLATOON_PENDING` 也全绿，没有 xfailed；跳过项为 Windows 专用脚本用例、无 PowerShell 时的语法解析用例与 API 已存在的自检）。
+**942 passed / 6 skipped**（不设置 `PLATOON_PENDING` 也全绿，没有 xfailed；跳过项为 Windows 专用脚本用例、无 PowerShell 时的语法解析用例与 API 已存在的自检）。
 
 ### 已实现
 
@@ -1156,6 +1163,9 @@ python tools/check_trace.py      # 确认你引用的功能点 ID 真实存在
 - 人类下发任务、查询任务、递归取消任务
 - 任务状态机与快照：委派、进度、交付、验收、打回、降级、等待人工接管；任务优先级与截止时间
   （`priority` / `deadline`，F-BUDGET-003）按优先级降序、同级真实截止时间升序、FIFO 调度排队任务
+- 平级协作请求（F-COLLAB-001）：`collab_request` / `collab_respond` 向任一其他 agent 请求协助，
+  不转移任务责任、不创建子任务；接受/拒绝/超时拒绝（`supervision.collab_timeout_s`）结果记录在
+  发起任务快照的 `collaborations` 追溯列表中，录制回放与旧录制兼容
 - scripted 模型与真实 LLM 决策循环：岗位职责、上下文构建、JSON 解析、无效输出重试、
   按调用计费、预算压线时丢弃本次输出；具名模型档位（`models`，F-AGENT-002）让多个角色
   共用一份模型配置，换档只改声明一处
@@ -1208,6 +1218,8 @@ python tools/check_trace.py      # 确认你引用的功能点 ID 真实存在
 - V2 / 后续功能点：部门广播与摘要汇总（F-COMM-002/003）、
   组织进化、自动回归门禁与模型分配等。回放对比（F-REC-003）已由阶段三实现；
   它只比较纯组织行为，工作区/工具副作用仍不重跑。
+- 平级协作请求（F-COLLAB-001）已由 P109 实现；按能力找人、临时小组、开放任务认领、
+  协作不越权（F-COLLAB-002..005）等其余协作能力仍待后续。
 
 ---
 

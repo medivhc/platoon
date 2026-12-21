@@ -25,6 +25,7 @@ _SUPERVISION_FIELDS = (
     "max_rejections",
     "max_violations",
     "max_invalid_outputs",
+    "collab_timeout_s",
 )
 
 
@@ -89,6 +90,7 @@ class SupervisionSpec:
     max_rejections: int = 2
     max_violations: int = 2
     max_invalid_outputs: int = 2
+    collab_timeout_s: float = 30.0
 
 
 @dataclass(frozen=True)
@@ -176,6 +178,7 @@ class OrgSpec:
                 "max_rejections": self.supervision.max_rejections,
                 "max_violations": self.supervision.max_violations,
                 "max_invalid_outputs": self.supervision.max_invalid_outputs,
+                "collab_timeout_s": self.supervision.collab_timeout_s,
             },
         }
         if self.lifecycle.idle_timeout_s != 0:
@@ -294,6 +297,9 @@ def parse_spec(data: Mapping[str, Any]) -> OrgSpec:
             max_violations=int(raw_supervision.get("max_violations", supervision.max_violations)),
             max_invalid_outputs=int(
                 raw_supervision.get("max_invalid_outputs", supervision.max_invalid_outputs)
+            ),
+            collab_timeout_s=float(
+                raw_supervision.get("collab_timeout_s", supervision.collab_timeout_s)
             ),
         )
 

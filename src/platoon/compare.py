@@ -14,7 +14,13 @@ from . import _timing
 from .errors import ERR_INVALID_RECORDING, ERR_REPLAY_DIVERGED, PlatoonError
 from .org import Org
 from .recorder import Recording, load_recording
-from .replay import ReplayModel, _reject_scheduler_panics, _spec_from_recording
+from .replay import (
+    ReplayModel,
+    _has_pending_replay_timeouts,
+    _reject_scheduler_panics,
+    _spec_from_recording,
+    _timeout_request_ids,
+)
 from .spec import OrgSpec, load_spec
 
 _TASK_FIELDS = ("state", "rejections", "result", "failure_reason")
@@ -52,6 +58,7 @@ def compare(
     record_dir = Path(tempfile.mkdtemp(prefix="platoon-compare-"))
     org = Org(candidate_spec, model=counting, llm=None, record_dir=record_dir, replay=True)
     org.set_replay_actions(list(recording.get("human_actions") or []))
+    org.set_replay_timeout_ids(_timeout_request_ids(recording))
     try:
         org.start()
         _drive_to_rest(org)
@@ -313,7 +320,7 @@ def _drive_to_rest(org: Org, *, timeout: float = 10.0) -> None:
         if signature != last_progress:
             guard.progress()
             last_progress = signature
-        if org.scheduler.is_idle() and not due:
+        if org.scheduler.is_idle() and not due and not _has_pending_replay_timeouts(org):
             if idle_since is None:
                 idle_since = _timing.now()
             elif _timing.now() - idle_since >= 0.02:

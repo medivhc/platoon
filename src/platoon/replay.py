@@ -68,6 +68,7 @@ class Replayer:
         record_dir = Path(tempfile.mkdtemp(prefix="platoon-replay-"))
         org = Org(spec, model=replay_model, llm=None, record_dir=record_dir, replay=True)
         org.set_replay_actions(list(self.recording.get("human_actions") or []))
+        org.set_replay_timeout_ids(_timeout_request_ids(self.recording))
         # 临时目录在调用方 stop() 后清理；返回的 Org 仍可读取任务/录制快照或再次导出，
         # 但不会把 ``platoon-replay-*`` 永久留在 /tmp（并发回放下尤其明显）。
         org.add_stop_hook(lambda: shutil.rmtree(record_dir, ignore_errors=True))
@@ -99,7 +100,7 @@ class Replayer:
                 last_progress = signature
             if org.scheduler.is_idle():
                 remaining = replay_model.remaining()
-                if org.replay_actions_done():
+                if org.replay_actions_done() and not _has_pending_replay_timeouts(org):
                     if remaining == 0:
                         return
                     raise _diverged(f"录制中还有 {remaining} 次模型调用，但回放已无事件可处理")
@@ -125,6 +126,28 @@ class Replayer:
         expected_actions = list(self.recording.get("human_actions") or [])
         actual_actions = list(actual["human_actions"])
         _compare_human_actions(expected_actions, actual_actions)
+
+
+def _has_pending_replay_timeouts(org: Org) -> bool:
+    """兼容只实现回放驱动最小接口的测试替身。"""
+    check = getattr(org, "has_pending_replay_timeouts", None)
+    return bool(check()) if callable(check) else False
+
+
+def _timeout_request_ids(recording: Recording) -> list[str]:
+    """按消息顺序提取录制中实际以 timeout 拒绝的协作请求 ID。"""
+    request_ids: list[str] = []
+    for message in recording.get("messages") or []:
+        if not isinstance(message, dict) or message.get("event") != "collab_answered":
+            continue
+        payload = message.get("payload")
+        request = payload.get("request") if isinstance(payload, dict) else None
+        if not isinstance(request, dict) or request.get("reason") != "timeout":
+            continue
+        request_id = request.get("id")
+        if isinstance(request_id, str) and request_id:
+            request_ids.append(request_id)
+    return request_ids
 
 
 def _reject_scheduler_panics(org: Org, phase: str) -> None:
@@ -184,6 +207,8 @@ def _canonical_message(message: Any) -> Any:
         task = payload["task"]
         task.setdefault("priority", 0)
         task.setdefault("deadline", None)
+        # 旧录制没有协作追溯列表；回放总有空列表，按空列表归一化再比较。
+        task.setdefault("collaborations", [])
     return normalized
 
 

@@ -47,6 +47,7 @@ TASK_FIELDS = {
     "failure_reason",
     "rejections",
     "children",
+    "collaborations",
 }
 
 # OrgHandle.agents() 每个条目的字段。
@@ -204,6 +205,7 @@ def test_contract_org_task_snapshot_has_exactly_the_documented_fields(launch):
     assert task["failure_reason"] is None
     assert task["rejections"] == 0
     assert isinstance(task["children"], list)
+    assert task["collaborations"] == []
 
 
 @pytest.mark.mvp

@@ -26,6 +26,7 @@ class Ids:
         self._tasks = IdGenerator("t")
         self._messages = IdGenerator("m")
         self._events = IdGenerator("e")
+        self._collabs = IdGenerator("c")
 
     def next_task(self) -> str:
         return self._tasks.next()
@@ -35,3 +36,6 @@ class Ids:
 
     def next_event(self) -> str:
         return self._events.next()
+
+    def next_collab(self) -> str:
+        return self._collabs.next()

@@ -296,6 +296,7 @@ def test_snapshot_rejects_field_and_enum_drift() -> None:
         "failure_reason": None,
         "rejections": 0,
         "children": [],
+        "collaborations": [],
     }
     enum_errors = SNAPSHOT.validate(task, {"ref": "task"})
     assert any("不在枚举 task_state" in error for error in enum_errors)

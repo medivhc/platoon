@@ -7,7 +7,7 @@
 
 ### 当前基线
 
-- 全量测试 `929 passed, 6 skipped`，MVP 功能点覆盖 `51/51`。
+- 全量测试 `942 passed, 6 skipped`，MVP 功能点覆盖 `51/51`。
 
 ### 新增
 
@@ -33,6 +33,17 @@
   `platoon template --help`，目录 / 已有文件 / 父目录缺失以退出码 `1` 的 `cli_error` + `提示：`
   报告，不打印 traceback 且不产生副作用。新增 10 条 CLI 用例。验收记录见
   [`docs/acceptance/p107-org-template.md`](docs/acceptance/p107-org-template.md)。
+- 平级协作请求（P109，F-COLLAB-001）：agent 在未结束的当前任务中可用 `collab_request {to, ask}`
+  向组织内任一其他 agent 发起不转移责任、不创建子任务的协作请求；被请求方收到
+  `collab_requested` 后用 `collab_respond {decision, response?}` 接受或拒绝，发起方收到
+  `collab_answered`。请求快照固定带 `id` / `task` / `from` / `to` / `ask` / `status` /
+  `response` / `reason` / `timeout_s`，并发起任务快照新增 `collaborations` 追溯列表。超时时长由
+  组织声明 `supervision.collab_timeout_s`（正数秒，默认 `30.0`）配置，超时未答复自动转为
+  `rejected` / `reason="timeout"` / `response=null`。未知目标返回 `unknown_agent`，非法参数返回
+  `invalid_request`，无当前任务/无待答复请求/重复答复返回 `invalid_state`，错误无副作用。
+  录制与回放按录制中的超时顺序确定性重放，不凭空超时，旧录制缺少 `collaborations` 时按空列表
+  归一化兼容，`compare` 不因新字段分叉。新增 13 条真实 e2e 用例并同步任务/HTTP 闭合 schema 快照。
+  验收记录见 [`docs/acceptance/p109-collab-request.md`](docs/acceptance/p109-collab-request.md)。
 - 任务优先级与截止时间调度（P104，F-BUDGET-003）：任务新增可选 `priority`（整数，默认 `0`，
   数值越大越先执行）与 `deadline`（ISO 8601 字符串或 `null`，默认 `null`，快照保留原始文本）。
   同一 agent 同时收到多个任务时按 `priority` 降序、`deadline` 升序（按真实时间比较，正确处理

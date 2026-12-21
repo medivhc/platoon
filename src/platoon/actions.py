@@ -11,14 +11,18 @@ from typing import Any
 
 from .budget import BudgetBook
 from .bus import ChannelBus
+from .collab import REASON_DECLINED, CollabTable
 from .errors import (
     ERR_INVALID_REQUEST,
+    ERR_INVALID_STATE,
     ERR_KB_VERSION_CONFLICT,
     ERR_NOT_DIRECT_SUBORDINATE,
     ERR_OUTSIDE_WORKSPACE,
     ERR_TASK_ALREADY_ENDED,
     ERR_TOOL_NOT_ALLOWED,
+    ERR_UNKNOWN_AGENT,
     ERR_WORKSPACE_NOT_CONFIGURED,
+    TERMINAL_TASK_STATES,
     InternalError,
     PlatoonError,
 )
@@ -55,6 +59,11 @@ class ActionContext:
     workspace: Workspace | None = None
     violate: Callable[[], bool] | None = None
     on_task_state: Callable[[Task], None] | None = None
+    # F-COLLAB-001：协作请求表、当前轮次触发它的请求 ID 与超时配置。
+    collabs: CollabTable | None = None
+    collab_request_id: str | None = None
+    collab_timeout_s: float = 30.0
+    clock: Any = None
 
 
 class ActionExecutor:
@@ -80,6 +89,10 @@ class ActionExecutor:
             return self._call_tool(turn, context)
         if action == "publish":
             return self._publish(turn, context)
+        if action == "collab_request":
+            return self._collab_request(turn, context)
+        if action == "collab_respond":
+            return self._collab_respond(turn, context)
         if action == "hang":
             return self._hang(turn, context)
         if action == "spend":
@@ -268,6 +281,79 @@ class ActionExecutor:
         channel = str(turn.get("channel", ""))
         context.bus.publish(channel, turn.get("body"))
         return _result("publish", result={"channel": channel})
+
+    def _collab_request(self, turn: Mapping[str, Any], context: ActionContext) -> ActionResult:
+        """向组织内任一其他 agent 发起不转移责任的协作请求（F-COLLAB-001）。"""
+        if context.collabs is None:
+            return _result("collab_request", ok=False, error=ERR_INVALID_STATE)
+        task = context.task
+        if task is None or task.state in TERMINAL_TASK_STATES:
+            return _result("collab_request", ok=False, error=ERR_INVALID_STATE)
+        target = turn.get("to")
+        if not isinstance(target, str) or not target.strip():
+            return _result("collab_request", ok=False, error=ERR_INVALID_REQUEST)
+        if target == context.actor:
+            return _result("collab_request", ok=False, error=ERR_INVALID_REQUEST)
+        if target not in context.agents:
+            return _result("collab_request", ok=False, error=ERR_UNKNOWN_AGENT)
+        ask = turn.get("ask")
+        if not isinstance(ask, str) or not ask.strip():
+            return _result("collab_request", ok=False, error=ERR_INVALID_REQUEST)
+        now = context.clock.now() if context.clock is not None else 0.0
+        request = context.collabs.create(
+            request_id=context.ids.next_collab(),
+            task=task.id,
+            requester=context.actor,
+            target=target,
+            ask=ask,
+            timeout_s=context.collab_timeout_s,
+            now=now,
+        )
+        snapshot = request.snapshot()
+        updated = context.tasks.add_collaboration(task.id, snapshot)
+        context.notify(
+            target,
+            {"event": "collab_requested", "task": updated.snapshot(), "request": snapshot},
+        )
+        return _result("collab_request", result={"request": snapshot})
+
+    def _collab_respond(self, turn: Mapping[str, Any], context: ActionContext) -> ActionResult:
+        """答复触发当前轮次的那条待处理协作请求。"""
+        if context.collabs is None:
+            return _result("collab_respond", ok=False, error=ERR_INVALID_STATE)
+        decision = turn.get("decision")
+        if decision not in {"accept", "reject"}:
+            return _result("collab_respond", ok=False, error=ERR_INVALID_REQUEST)
+        response = turn.get("response")
+        if response is not None and not isinstance(response, str):
+            return _result("collab_respond", ok=False, error=ERR_INVALID_REQUEST)
+        request_id = context.collab_request_id
+        request = context.collabs.find(request_id) if request_id is not None else None
+        if request is None or request.target != context.actor or request.status != "pending":
+            return _result("collab_respond", ok=False, error=ERR_INVALID_STATE)
+        if decision == "accept":
+            status, reason = "accepted", None
+        else:
+            status, reason = "rejected", REASON_DECLINED
+        answered = context.collabs.mark(
+            request.id,
+            status=status,
+            response=response,
+            reason=reason,
+        )
+        snapshot = answered.snapshot()
+        updated = context.tasks.update_collaboration(
+            request.task,
+            request.id,
+            status=status,
+            response=response,
+            reason=reason,
+        )
+        context.notify(
+            request.requester,
+            {"event": "collab_answered", "task": updated.snapshot(), "request": snapshot},
+        )
+        return _result("collab_respond", result={"request": snapshot})
 
     def _hang(self, turn: Mapping[str, Any], context: ActionContext) -> ActionResult:
         return _result("hang", result={})

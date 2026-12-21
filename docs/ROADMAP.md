@@ -22,7 +22,7 @@ P91 补齐真实 tun-cake daemon / agent-runtime / agent-fleet 边界探针与 I
 P92 补齐真实 tracekit CLI 闭环探针并分离修复重放 trace id，
 P93 补齐八个 I5 链路跳逐一独立注入故障的故障注入矩阵，
 P94 补齐 I5 故障 trace 边界与主/修复重放/重派三类 trace 隔离校验；
-全量测试 `929 passed, 6 skipped`，MVP 功能点覆盖 `51/51`。
+全量测试 `942 passed, 6 skipped`，MVP 功能点覆盖 `51/51`。
 
 ## P46 · GA 打磨（`p46-ga-polish`）
 
@@ -1891,3 +1891,49 @@ agent 可按声明保持一段激活窗口，到期自动休眠并留下监督�
 - 全量测试（独占执行）：`929 passed, 6 skipped`（935 条收集）；文档计数与验收矩阵/CLI 参考/
   健康度/可追溯性检查同步通过。
 - 验收记录：[`docs/acceptance/p108-agent-idle-sleep.md`](acceptance/p108-agent-idle-sleep.md)。
+## P109 · 平级协作请求（`p107-next`）
+
+**主题**：补齐 `FEATURES.md` 第 9 节 `F-COLLAB-001` 平级协作请求 [V2]。此前该功能点只有一句
+行为描述，没有动作、观察、超时、任务追溯或测试；本轮先写清外部契约并以失败 e2e 驱动实现，
+让 agent 可以向组织内任一其他 agent 请求协助，同时保持任务责任与状态机不变，并保证录制回放
+与旧录制兼容。
+
+### 目标清单
+
+- [x] 基于 `origin/main@786310e` 新建独立 worktree 分支 `p107-next`，rebase 到最新
+      `origin/main@92eb658` 后按 main 最大编号顺延文档编号为 P109，不修改或推送 `main`。
+- [x] 先补 `FEATURES.md` `F-COLLAB-001` 外部契约与 `docs/specs/collab-scenarios.md` 场景，
+      再扩展 `ScriptedModel` 动作词表/观察协议与 `OrgHarness` 任务快照契约并写失败 e2e（先红）。
+- [x] 新增 `collab_request {to, ask}` 与 `collab_respond {decision, response?}` 动作：
+      可跨部门向任一其他 agent 请求；不创建子任务、不转移任务责任与执行方；被请求方当前轮次
+      只可答复触发该轮次的请求；非法目标/参数/状态按 `unknown_agent` / `invalid_request` /
+      `invalid_state` 返回无副作用错误结果。
+- [x] 请求快照与发起任务快照 `collaborations` 追溯列表：按创建顺序 `c1`、`c2`… 记录最新
+      接受/拒绝/超时结果；关闭任务/HTTP 契约快照并与 `TASK_FIELDS` 夹具同步。
+- [x] 超时拒绝：组织声明新增正数 `supervision.collab_timeout_s`（默认 `30.0`），真实运行按
+      调度 tick 检查截止时间，超时自动 `rejected` / `reason="timeout"` / `response=null` 并通知
+      发起方；回放按录制中的超时请求顺序与逻辑时钟确定性触发，录制终点仍 `pending` 的请求
+      不会被凭空判超时。
+- [x] 录制与回放兼容：`collab_requested` / `collab_answered` 进入 `messages`；旧录制缺少任务
+      `collaborations` 字段时按空列表归一化比较，`compare` 不因新增字段分叉；畸形
+      `collaborations` 按 `invalid_recording` 拒绝并指出位置。
+- [x] 新增 13 条真实 e2e 用例并做两轮反向自查（绕过请求自身校验、停用回放超时分支），确认断言
+      打在真实分支上。
+- [x] 同步 ROADMAP、README 验收索引与分节、CHANGELOG、用户指南（配置字段/动作/观察/错误码/
+      能力边界）、验收矩阵与当前基线计数。
+
+### 非目标
+
+- 不做按能力找人、临时小组、开放任务认领或协作权限模型（F-COLLAB-002..005 仍待后续）。
+- 不转移任务责任、不改变任务状态机、不改变 HTTP 路由集合、依赖或版本号；不创建 tag。
+- 不定义协作请求/答复本身的模型预算归属，不授予任何一方额外工具。
+
+### 执行结果（2026-12-21）
+
+- `tests/e2e/test_collab.py`：`13 passed in 0.95s`；相关契约/录制/任务回归：
+  `156 passed in 23.96s`。
+- 反向自查：绕过“请求自己”校验后 `test_F_COLLAB_001_f...` 立即 `1 failed`；停用回放超时分支后
+  `test_F_COLLAB_001_h...` 立即 `1 failed`（`replay_diverged`），恢复源码后全部转绿。
+- 全量测试（串行独占）：`942 passed, 6 skipped`（948 条收集，main 基线 929 + 本轮 13 条）。
+- `python tools/check_trace.py --all`：`F-COLLAB-001` 不再是尚无测试的功能点；验收记录：
+  [`docs/acceptance/p109-collab-request.md`](acceptance/p109-collab-request.md)。

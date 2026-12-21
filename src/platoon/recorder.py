@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import Any, TypeAlias
 
 from ._jsonio import write_json_atomic
-from .errors import ACTION_NAMES, ERR_INVALID_RECORDING, TASK_STATES, PlatoonError
+from .errors import ACTION_NAMES, COLLAB_STATUSES, ERR_INVALID_RECORDING, TASK_STATES, PlatoonError
 from .task import normalize_deadline
 
 Recording: TypeAlias = dict[str, Any]
@@ -210,6 +210,12 @@ def load_recording(path: Path) -> Recording:
                     raise _invalid(target, f"tasks.{task_id}.priority 必须是整数")
             if "deadline" in snapshot:
                 _validate_deadline(snapshot["deadline"], target, f"tasks.{task_id}.deadline")
+            if "collaborations" in snapshot:
+                _validate_collaborations(
+                    snapshot["collaborations"],
+                    target,
+                    f"tasks.{task_id}.collaborations",
+                )
     if isinstance(data.get("budget"), dict):
         _validate_budget(data["budget"], target)
 
@@ -300,6 +306,33 @@ def _validate_deadline(value: Any, target: Path, location: str) -> None:
         normalize_deadline(value)
     except PlatoonError:
         raise _invalid(target, f"{location} 必须是合法的 ISO 8601 时间字符串或 null") from None
+
+
+def _validate_collaborations(value: Any, target: Path, location: str) -> None:
+    """校验任务快照里的协作请求追溯列表；字段缺失视为旧录制，由比较逻辑归一化。"""
+    if not isinstance(value, list):
+        raise _invalid(target, f"{location} 必须是列表")
+    for index, item in enumerate(value):
+        item_location = f"{location}[{index}]"
+        if not isinstance(item, dict):
+            raise _invalid(target, f"{item_location} 必须是对象")
+        for field in ("id", "task", "from", "to", "ask"):
+            if not isinstance(item.get(field), str) or not item.get(field):
+                raise _invalid(target, f"{item_location}.{field} 必须是非空字符串")
+        status = item.get("status")
+        if not isinstance(status, str) or status not in COLLAB_STATUSES:
+            raise _invalid(target, f"{item_location}.status 未知：{status!r}")
+        for field in ("response", "reason"):
+            if field in item and item[field] is not None and not isinstance(item[field], str):
+                raise _invalid(target, f"{item_location}.{field} 必须是字符串或 null")
+        if "timeout_s" in item:
+            timeout_s = item["timeout_s"]
+            if (
+                isinstance(timeout_s, bool)
+                or not isinstance(timeout_s, (int, float))
+                or timeout_s <= 0
+            ):
+                raise _invalid(target, f"{item_location}.timeout_s 必须是正数")
 
 
 

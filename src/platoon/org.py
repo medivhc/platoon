@@ -12,6 +12,7 @@ from .alerts import evaluate_alerts
 from .budget import BudgetBook
 from .bus import ChannelBus
 from .clock import Clock, LogicalClock, RealClock
+from .collab import REASON_TIMEOUT, CollabTable
 from .errors import (
     ERR_INVALID_RECORDING,
     ERR_INVALID_REQUEST,
@@ -82,6 +83,7 @@ class Org:
     agents_by_name: dict[str, AgentRunner]
     rate_limiter: RateLimiter | None
     membership: MemberRegistry
+    collabs: CollabTable
 
     def __init__(
         self,
@@ -108,6 +110,7 @@ class Org:
         self.membership.record_system("org.launch", spec.name, {"roles": len(spec.roles)})
         self.scheduler = Scheduler(self.clock)
         self.tasks = TaskTable(self.recorder)
+        self.collabs = CollabTable()
         self.kb = KnowledgeBase(
             {
                 entry.key: KnowledgeEntry(
@@ -141,6 +144,10 @@ class Org:
         # 回放时由 Replayer 预置录制中的人类操作；在录制记录的输入边界注入。
         self._replay_actions: list[dict[str, Any]] = []
         self._replay_action_index = 0
+        # 回放时按录制里实际发生的超时答复顺序触发，避免录制终点仍 pending 的请求
+        # 被回放凭空超时，或同一逻辑时刻批量超时打乱消息顺序。
+        self._replay_timeout_ids: list[str] = []
+        self._replay_timeout_index = 0
         # 每个任务只在其 revision 变化时重新生成快照；长会话/大量历史任务下，避免
         # 每条事件都深拷贝全部任务造成 O(任务数) 的重复开销。
         self._task_snapshots: dict[str, tuple[int, dict[str, Any]]] = {}
@@ -506,6 +513,19 @@ class Org:
         self._replay_actions = list(actions)
         self._replay_action_index = 0
 
+    def set_replay_timeout_ids(self, request_ids: list[str]) -> None:
+        """预置录制中按顺序发生超时拒绝的协作请求 ID；只允许在 start() 前调用。"""
+        self._replay_timeout_ids = list(request_ids)
+        self._replay_timeout_index = 0
+
+    def has_pending_replay_timeouts(self) -> bool:
+        """回放中是否还有按录制应当触发但尚未触发的超时请求。"""
+        for request_id in self._replay_timeout_ids[self._replay_timeout_index :]:
+            request = self.collabs.find(request_id)
+            if request is not None and request.status == "pending":
+                return True
+        return False
+
     def replay_actions_done(self) -> bool:
         return self._replay_action_index >= len(self._replay_actions)
 
@@ -561,11 +581,13 @@ class Org:
         self._apply_replay_actions()
         if self._stopped:
             return
+        if self.replay and self.collabs.pending() and not self.scheduler.has_pending_inputs():
+            self._fire_replay_timeout()
         now = self.clock.now()
         for runner in self.agents_by_name.values():
             runner.refresh_liveness(now)
+        changed = False if self.replay else self._expire_collaborations(now)
         lost = self.supervisor_impl.check_heartbeats(self.agents_by_name, now)
-        changed = False
         for name in lost:
             for task in list(self.tasks.all_tasks()):
                 if task.assignee != name or task.state not in {"accepted", "running"}:
@@ -586,6 +608,47 @@ class Org:
             self._recompute_agent_states()
         if changed or slept:
             self._publish_snapshot()
+
+    def _expire_collaborations(self, now: float) -> bool:
+        """超时未答复的协作请求自动转为拒绝，并通知发起方。"""
+        changed = False
+        for request in self.collabs.due(now):
+            self._expire_collaboration(request)
+            changed = True
+        return changed
+
+    def _fire_replay_timeout(self) -> None:
+        """按录制记录的顺序触发下一条确实发生过的协作超时，并推进逻辑时钟。"""
+        while self._replay_timeout_index < len(self._replay_timeout_ids):
+            request_id = self._replay_timeout_ids[self._replay_timeout_index]
+            self._replay_timeout_index += 1
+            request = self.collabs.find(request_id)
+            if request is None or request.status != "pending":
+                continue
+            if isinstance(self.clock, LogicalClock) and request.deadline > self.clock.now():
+                self.clock.set(request.deadline)
+            self._expire_collaboration(request)
+            return
+
+    def _expire_collaboration(self, request: Any) -> None:
+        answered = self.collabs.mark(
+            request.id,
+            status="rejected",
+            response=None,
+            reason=REASON_TIMEOUT,
+        )
+        snapshot = answered.snapshot()
+        updated = self.tasks.update_collaboration(
+            request.task,
+            request.id,
+            status="rejected",
+            response=None,
+            reason=REASON_TIMEOUT,
+        )
+        self._notify(
+            request.requester,
+            {"event": "collab_answered", "task": updated.snapshot(), "request": snapshot},
+        )
 
     def _apply_replay_actions(self) -> None:
         """在录制的 ``after_seq`` 边界注入人类操作；每个 tick 最多推进到当前序号。"""
@@ -734,6 +797,8 @@ class Org:
                 max_rejections=self.spec.supervision.max_rejections,
                 max_invalid_outputs=self.spec.supervision.max_invalid_outputs,
                 idle_timeout_s=self.spec.effective_idle_timeout_s(name),
+                collabs=self.collabs,
+                collab_timeout_s=self.spec.supervision.collab_timeout_s,
                 replay=self.replay,
             )
 
@@ -912,6 +977,14 @@ def _event_source(event: dict[str, Any]) -> str:
         return str(task.get("assignee") or "system")
     if kind in {"task_rejected", "instruction"}:
         return str(task.get("issuer") or HUMAN)
+    if kind in {"collab_requested", "collab_answered"}:
+        request = event.get("request")
+        if isinstance(request, dict):
+            if kind == "collab_requested":
+                return str(request.get("from") or "system")
+            if request.get("reason") == REASON_TIMEOUT:
+                return "system"
+            return str(request.get("to") or "system")
     return "system"
 
 

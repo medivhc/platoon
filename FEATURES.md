@@ -213,6 +213,33 @@ agent 试图执行其权限之外的操作（如调用未授权的工具）时�
 ### F-COLLAB-001 平级协作请求 [V2]
 agent 可以向组织内任一其他 agent 发起协作请求（请教、评审、代做一小部分）。对方可以接受或拒绝；超时未答复视为拒绝。任务责任仍在发起方，协作结果出现在该任务的追溯链里。
 
+外部契约如下：
+- 发起方在未结束的当前任务中执行 `collab_request {to, ask}`。`to` 必须是组织内已定义且不是自己的
+  其他 agent（可跨部门，不要求是直接下级）；`ask` 必须是非空字符串。成功返回
+  `action_result(ok=True, result={"request": <请求快照>})`，不创建子任务、不改变任务执行方与状态。
+- 请求快照字段固定为 `{"id", "task", "from", "to", "ask", "status", "response", "reason", "timeout_s"}`：
+  `id` 按创建顺序为 `c1`、`c2`…；`task` 是发起方当前任务 ID；`status` 为
+  `pending` / `accepted` / `rejected`；`response` 是答复文本或 `null`；`reason` 在对方拒绝时为
+  `declined`、超时为 `timeout`、接受时为 `null`；`timeout_s` 是该请求使用的超时秒数。
+- 发起任务的快照新增 `collaborations` 列表，按请求创建顺序记录该任务发出的全部协作请求及最新结果
+  （接受/拒绝/超时都在其中），作为任务追溯链的一部分。
+- 超时时长由组织声明的 `supervision.collab_timeout_s` 配置（正数秒，默认 `30.0`）；超时未答复自动
+  转为 `rejected`、`reason="timeout"`、`response=null`，并通知发起方。
+- 被请求方收到观察 `{"event": "collab_requested", "task": <发起方任务快照>, "request": <请求快照>}`。
+  它用 `collab_respond {decision, response?}` 答复：`decision` 必须是 `accept` 或 `reject`，
+  `response` 可选字符串或 `null`。成功返回 `action_result(ok=True, result={"request": <请求快照>})`；
+  接受写入 `status="accepted"`、`reason=null`，拒绝写入 `status="rejected"`、`reason="declined"`。
+- 发起方收到观察 `{"event": "collab_answered", "task": <发起方任务快照>, "request": <请求快照>}`；
+  超时拒绝也通过同一观察送达。`collab_respond` 只作用于触发当前轮次的那条 `collab_requested` 请求。
+- 校验：请求未知 agent 返回 `ok=False, error="unknown_agent"`；请求自己、空白或非字符串 `ask`、
+  非法 `decision` 或非字符串 `response` 返回 `ok=False, error="invalid_request"`；没有未结束当前任务、
+  当前轮次没有待答复请求、请求已被答复或已超时返回 `ok=False, error="invalid_state"`。被拒绝的动作
+  不创建请求、不改变已有请求状态，也不中断后续回合。
+- 录制与回放：`collab_requested` / `collab_answered` 进入录制 `messages`；录制中的超时答复按记录的
+  请求顺序确定性重放，不依赖墙钟；旧录制缺少任务快照 `collaborations` 字段时按空列表归一化兼容，
+  回放对比不因新增字段分叉。协作不转移任务责任，不改变任务状态机；协作不授予任何一方额外工具，
+  请求/答复本身的预算归属由后续协作能力另行定义。
+
 ### F-COLLAB-002 按能力找人 [V2]
 agent 可以按所需能力发起协作请求，而不必指定对象。系统返回当前可用且具备该能力的候选，按空闲程度和历史表现排序。
 

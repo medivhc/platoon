@@ -79,7 +79,8 @@
         "result",
         "failure_reason",
         "rejections",
-        "children"
+        "children",
+        "collaborations"
       ],
       "properties": {
         "id": {
@@ -142,6 +143,12 @@
           "items": {
             "kind": "string",
             "min_length": 1
+          }
+        },
+        "collaborations": {
+          "kind": "array",
+          "items": {
+            "ref": "collaboration"
           }
         }
       },
@@ -530,6 +537,67 @@
         "location": {
           "kind": "string",
           "min_length": 1
+        }
+      },
+      "closed": true
+    },
+    "collaboration": {
+      "kind": "object",
+      "required": [
+        "id",
+        "task",
+        "from",
+        "to",
+        "ask",
+        "status",
+        "response",
+        "reason",
+        "timeout_s"
+      ],
+      "properties": {
+        "id": {
+          "kind": "string",
+          "min_length": 1
+        },
+        "task": {
+          "kind": "string",
+          "min_length": 1
+        },
+        "from": {
+          "kind": "string",
+          "min_length": 1
+        },
+        "to": {
+          "kind": "string",
+          "min_length": 1
+        },
+        "ask": {
+          "kind": "string",
+          "min_length": 1
+        },
+        "status": {
+          "kind": "enum",
+          "enum": [
+            "pending",
+            "accepted",
+            "rejected"
+          ]
+        },
+        "response": {
+          "kind": "nullable",
+          "of": {
+            "kind": "string"
+          }
+        },
+        "reason": {
+          "kind": "nullable",
+          "of": {
+            "kind": "string"
+          }
+        },
+        "timeout_s": {
+          "kind": "number",
+          "minimum": 0
         }
       },
       "closed": true

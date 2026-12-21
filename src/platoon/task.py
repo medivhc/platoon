@@ -89,6 +89,8 @@ class Task:
     failure_reason: str | None = None
     rejections: int = 0
     children: list[str] = field(default_factory=list)
+    # F-COLLAB-001：该任务发出的平级协作请求及最新结果，按创建顺序；参与任务追溯链。
+    collaborations: list[dict[str, Any]] = field(default_factory=list)
     # 快照缓存版本号：只在任务内容变化时递增，避免每次发布快照都深拷贝全部历史任务。
     revision: int = 0
 
@@ -109,6 +111,7 @@ class Task:
                 "failure_reason": self.failure_reason,
                 "rejections": self.rejections,
                 "children": self.children,
+                "collaborations": self.collaborations,
             }
         )
 
@@ -232,6 +235,31 @@ class TaskTable:
         task = self.get(parent_id)
         task.children.append(child_id)
         task.revision += 1
+
+    def add_collaboration(self, task_id: str, snapshot: dict[str, Any]) -> Task:
+        task = self.get(task_id)
+        task.collaborations.append(copy.deepcopy(snapshot))
+        task.revision += 1
+        return task
+
+    def update_collaboration(
+        self,
+        task_id: str,
+        request_id: str,
+        *,
+        status: str,
+        response: str | None,
+        reason: str | None,
+    ) -> Task:
+        task = self.get(task_id)
+        for item in task.collaborations:
+            if item.get("id") == request_id:
+                item["status"] = status
+                item["response"] = response
+                item["reason"] = reason
+                task.revision += 1
+                return task
+        raise KeyError(f"任务 {task_id} 未记录协作请求 {request_id}")
 
     def children(self, task_id: str) -> list[str]:
         return list(self.get(task_id).children)

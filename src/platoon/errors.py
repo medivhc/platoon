@@ -222,6 +222,8 @@ TERMINAL_TASK_STATES = frozenset({"succeeded", "failed", "cancelled"})
 
 LIFE_STATES = frozenset({"unconfigured", "standby", "active", "suspended", "exited"})
 SUPERVISOR_STATES = frozenset({"normal", "degraded", "awaiting_human"})
+# 平级协作请求状态（F-COLLAB-001）。
+COLLAB_STATUSES = frozenset({"pending", "accepted", "rejected"})
 
 # ---- 动作与工具词表 -----------------------------------------------------
 ACTION_NAMES = frozenset(
@@ -235,6 +237,8 @@ ACTION_NAMES = frozenset(
         "read_kb",
         "write_kb",
         "publish",
+        "collab_request",
+        "collab_respond",
         "hang",
         "spend",
         "wait",

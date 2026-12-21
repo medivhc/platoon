@@ -59,6 +59,9 @@ ERR_INVALID_RECORDING = "invalid_recording"
 ERR_REPLAY_DIVERGED = "replay_diverged"
 # GA 加固：外部请求超过组织声明的限流阈值。
 ERR_RATE_LIMITED = "rate_limited"
+# F-COLLAB-001：协作请求对象未定义 / 当前没有可答复的待处理请求。
+ERR_UNKNOWN_AGENT = "unknown_agent"
+ERR_INVALID_STATE = "invalid_state"
 
 # 任务失败或取消的原因代码（task["failure_reason"]）
 REASON_BUDGET_EXHAUSTED = "budget_exhausted"
@@ -115,9 +118,12 @@ class OrgHandle(Protocol):
     #   {"id", "state", "issuer", "assignee", "goal", "acceptance",
     #    "priority": int, "deadline": str | None,
     #    "progress": [str, ...]（按时间顺序）, "result": {...} | None,
-    #    "failure_reason": str | None, "rejections": int, "children": [task_id, ...]}
+    #    "failure_reason": str | None, "rejections": int, "children": [task_id, ...],
+    #    "collaborations": [{"id", "task", "from", "to", "ask", "status",
+    #                        "response", "reason", "timeout_s"}, ...]}
     #   有工作区时，执行方交付成功的 result 还带 "change"：一份可以用 git apply
     #   合并进工作区的统一 diff（F-AGENT-005）。
+    #   collaborations 按请求创建顺序记录该任务的平级协作请求与最新结果（F-COLLAB-001）。
     def cancel(self, task_id: str) -> None: ...
 
     # 监督与人工接管

@@ -128,6 +128,13 @@ class Scheduler:
         """当前没有正在处理的命令/事件，且入站队列为空（用于同步回放）。"""
         return not self._busy and self._commands.empty() and self._events.empty()
 
+    def has_pending_inputs(self) -> bool:
+        """是否仍有排队中的外部命令、事件或定时器（不包含正在处理的回调）。"""
+        if not self._commands.empty() or not self._events.empty():
+            return True
+        with self._timers_lock:
+            return bool(self._timers)
+
     def join(self, *, timeout: float = 1.0) -> None:
         thread = self._thread
         if thread is not None and thread is not threading.current_thread():

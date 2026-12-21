@@ -13,6 +13,8 @@
   read_kb    读取共享知识                F-STATE-001
   write_kb   写入共享知识                F-STATE-002
   publish    向频道发布消息              F-COMM-001
+  collab_request  向组织内任一其他 agent 发起不转移责任的协作请求  F-COLLAB-001
+  collab_respond  接受或拒绝收到的协作请求                    F-COLLAB-001
   hang       停止发出存活信号（模拟失联）  F-SUP-001
   spend      消耗指定数量的预算           F-BUDGET-001
   wait       结束本轮，等待下一个事件（不是动作，不产生 action_result）
@@ -27,6 +29,8 @@
   read_kb    key
   write_kb   key, value, base_version?   —— 可选基准版本，过期时返回 kb_version_conflict
   publish    channel, body
+  collab_request  to, ask    —— to 是任一其他角色，ask 是非空请求描述
+  collab_respond  decision, response?   —— decision ∈ {accept, reject}，作用于触发本轮的那条请求
   hang                       —— 此后不再发出存活信号，也不再取回合
   spend      amount          —— 只有 spend 消耗预算
 
@@ -41,6 +45,8 @@
       task_failed     {"task": 子任务}          —— 下级的任务失败（含失败原因）
       task_cancelled  {"task": 任务}
       instruction     {"task": 任务, "text"}    —— 人工接管后给出的指示
+      collab_requested {"task": 发起方任务, "request": 协作请求}  —— 收到平级协作请求
+      collab_answered  {"task": 发起方任务, "request": 协作请求}  —— 我的协作请求已获答复（含超时拒绝）
       action_result   {"action", "ok", "result", "error"}  —— 上一个动作的结果
   - 被拒绝的动作也会产生 action_result（ok=False，error 为错误代码）。
 """
@@ -61,6 +67,8 @@ ACTIONS = {
     "read_kb",
     "write_kb",
     "publish",
+    "collab_request",
+    "collab_respond",
     "hang",
     "spend",
     "wait",

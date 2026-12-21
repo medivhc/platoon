@@ -9,6 +9,7 @@ from .actions import ActionContext, execute_action
 from .budget import BudgetBook
 from .bus import ChannelBus
 from .clock import Clock
+from .collab import CollabTable
 from .errors import (
     ERR_MODEL_UNAVAILABLE,
     REASON_AGENT_SUSPENDED,
@@ -53,6 +54,8 @@ class AgentRunner:
         max_rejections: int = 2,
         max_invalid_outputs: int = 2,
         idle_timeout_s: float = 0.0,
+        collabs: CollabTable | None = None,
+        collab_timeout_s: float = 30.0,
         replay: bool = False,
     ) -> None:
         self._name = name
@@ -74,6 +77,8 @@ class AgentRunner:
         self._max_rejections = max_rejections
         self._max_invalid_outputs = max_invalid_outputs
         self._idle_timeout_s = idle_timeout_s
+        self._collabs = collabs
+        self._collab_timeout_s = collab_timeout_s
         self._replay = replay
         self._state = "standby"
         self._busy = False
@@ -114,6 +119,7 @@ class AgentRunner:
 
         event_task, current_task = self._tasks_for_event(event)
         target_task = current_task or event_task
+        collab_request_id = _collab_request_id(event)
         if self._budget.is_exhausted(self._name):
             self._fail_tasks(REASON_BUDGET_EXHAUSTED)
             return
@@ -146,7 +152,14 @@ class AgentRunner:
                 break
 
             action_task = event_task if action in {"accept", "reject"} else current_task
-            result = execute_action(turn, self._action_context(action_task, observation))
+            result = execute_action(
+                turn,
+                self._action_context(
+                    action_task,
+                    observation,
+                    collab_request_id=collab_request_id,
+                ),
+            )
             observation = result
             if action == "hang":
                 self.hang()
@@ -259,6 +272,9 @@ class AgentRunner:
         """由事件推导（事件任务，当前任务）；accept/reject 作用于事件任务，其余作用于当前任务。"""
         if self._tasks is None:
             return None, None
+        # 协作请求不把发起方任务变成被请求方的当前任务，也不改变任何一方的任务状态。
+        if event.get("event") == "collab_requested":
+            return None, None
         payload = event.get("task")
         if not isinstance(payload, dict) or "id" not in payload:
             return None, None
@@ -275,7 +291,13 @@ class AgentRunner:
                     current_task = parent
         return event_task, current_task
 
-    def _action_context(self, task: Task | None, event: dict[str, Any]) -> ActionContext:
+    def _action_context(
+        self,
+        task: Task | None,
+        event: dict[str, Any],
+        *,
+        collab_request_id: str | None = None,
+    ) -> ActionContext:
         return ActionContext(
             actor=self._name,
             task=task,
@@ -294,6 +316,10 @@ class AgentRunner:
             workspace=self._workspace,
             violate=self._on_violation,
             on_task_state=self._supervisor.on_task_state,
+            collabs=self._collabs,
+            collab_request_id=collab_request_id,
+            collab_timeout_s=self._collab_timeout_s,
+            clock=self._clock,
         )
 
     def _mark_busy(self) -> None:
@@ -409,3 +435,12 @@ class AgentRunner:
                 max_invalid_outputs=self._max_invalid_outputs,
             )
         return self._decision_loop_impl
+
+
+def _collab_request_id(event: dict[str, Any]) -> str | None:
+    """从触发本轮的事件里取出待答复协作请求 ID；只在 ``collab_requested`` 轮次有效。"""
+    if event.get("event") != "collab_requested":
+        return None
+    request = event.get("request")
+    request_id = request.get("id") if isinstance(request, dict) else None
+    return str(request_id) if request_id is not None else None

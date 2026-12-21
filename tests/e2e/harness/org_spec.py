@@ -50,6 +50,7 @@ class OrgSpec:
         model: str = "scripted",
         duty: str | None = None,
         idle_timeout_s: float | None = None,
+        capabilities: list[str] | None = None,
     ) -> OrgSpec:
         self.roles[name] = {
             "reports_to": reports_to,
@@ -62,6 +63,8 @@ class OrgSpec:
             self.roles[name]["duty"] = duty
         if idle_timeout_s is not None:
             self.roles[name]["idle_timeout_s"] = idle_timeout_s
+        if capabilities is not None:
+            self.roles[name]["capabilities"] = capabilities
         return self
 
     def member(

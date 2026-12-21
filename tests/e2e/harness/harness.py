@@ -62,6 +62,8 @@ ERR_RATE_LIMITED = "rate_limited"
 # F-COLLAB-001：协作请求对象未定义 / 当前没有可答复的待处理请求。
 ERR_UNKNOWN_AGENT = "unknown_agent"
 ERR_INVALID_STATE = "invalid_state"
+# F-COLLAB-002：按能力找人时组织里没有可用且具备该能力的其他 agent。
+ERR_NO_CAPABLE_AGENT = "no_capable_agent"
 
 # 任务失败或取消的原因代码（task["failure_reason"]）
 REASON_BUDGET_EXHAUSTED = "budget_exhausted"

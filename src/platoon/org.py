@@ -785,8 +785,7 @@ class Org:
             # 看到的是当前生效的模型，换档位只改声明里的 models 一处。
             effective = replace(role, model=self.spec.model_for(name))
             self.agents_by_name[name] = AgentRunner(
-                name=name,
-                role=effective,
+                name=name, role=effective,
                 model=self.model,
                 llm=self.llm,
                 budget=self.budgets,
@@ -795,8 +794,7 @@ class Org:
                 supervisor=self.supervisor_impl,
                 recorder=self.recorder,
                 tasks=self.tasks,
-                ids=self.ids,
-                bus=self.bus,
+                ids=self.ids, bus=self.bus,
                 kb=self.kb,
                 experience=self.experience_book,
                 subordinates=frozenset(self.spec.subordinates(name)),
@@ -808,6 +806,8 @@ class Org:
                 collabs=self.collabs,
                 collab_timeout_s=self.spec.supervision.collab_timeout_s,
                 replay=self.replay,
+                role_capabilities={n: r.capabilities for n, r in self.spec.roles.items()},
+                agent_runners=self.agents_by_name,
             )
 
     def _require_running(self) -> None:

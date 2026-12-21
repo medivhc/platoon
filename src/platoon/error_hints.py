@@ -28,6 +28,7 @@ from .errors import (
     ERR_MEMBER_NOT_FOUND,
     ERR_METHOD_NOT_ALLOWED,
     ERR_MODEL_UNAVAILABLE,
+    ERR_NO_CAPABLE_AGENT,
     ERR_NOT_DIRECT_SUBORDINATE,
     ERR_NOT_FOUND,
     ERR_OUTSIDE_WORKSPACE,
@@ -56,6 +57,9 @@ _ERROR_HINTS: dict[str, str] = {
         "共享知识已被他人更新；重新读取 `kb <key>` 拿到最新 version，再带上新的 base_version 重试写入。"
     ),
     ERR_INVALID_STATE: "在 shell 中执行 `task <id>` 查看当前状态，再选择允许的操作。",
+    ERR_NO_CAPABLE_AGENT: (
+        "检查组织声明中是否有其他角色声明了该 capabilities 标签，并确认其未处于暂停、失联状态。"
+    ),
     ERR_TASK_ALREADY_ENDED: "终态任务不能再操作；如需继续，请重新提交任务。",
     ERR_TOOL_NOT_ALLOWED: "把该工具加入组织声明的 tools 白名单，然后重启组织。",
     ERR_NOT_DIRECT_SUBORDINATE: "只能委派给自己的直接下级；检查组织声明里的 reports_to 层级。",

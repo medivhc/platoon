@@ -397,7 +397,7 @@ platoon validate SPEC [选项]
 | --- | --- | --- |
 | `0` | 成功 | — |
 | `1` | 本地 / IO 错误（`cli_error`、`file_not_found`） | 2 |
-| `2` | 契约错误或参数错误（`invalid_*`、`permission_denied` 等） | 32 |
+| `2` | 契约错误或参数错误（`invalid_*`、`permission_denied` 等） | 33 |
 | `3` | `--wait` 等待超时（`timeout`） | 1 |
 | `130` | 人工中断（`interrupted`） | 1 |
 

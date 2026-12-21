@@ -42,7 +42,7 @@ _PROTOCOL = (
     "  read_kb   {key}                   读取共享知识\n"
     "  write_kb  {key, value, base_version?}  写入共享知识（必须是 owner；带 base_version 时检测并发冲突）\n"
     "  publish   {channel, body}         向频道发布\n"
-    "  collab_request {to, ask}          向任一其他 agent 发起平级协作请求（不转移责任）\n"
+    "  collab_request {to, ask} 或 {capability, ask}  向任一其他 agent 或按能力发起平级协作请求（不转移责任）\n"
     "  collab_respond {decision, response?}  接受/拒绝触发本轮协作请求（accept/reject）\n"
     "  hang      {}                      停止存活信号\n"
     "  spend     {amount}                消耗预算\n"
@@ -58,7 +58,7 @@ _REQUIRED: dict[str, tuple[str, ...]] = {
     "read_kb": ("key",),
     "write_kb": ("key",),
     "publish": ("channel",),
-    "collab_request": ("to", "ask"),
+    "collab_request": ("ask",),
     "collab_respond": ("decision",),
     "spend": ("amount",),
 }

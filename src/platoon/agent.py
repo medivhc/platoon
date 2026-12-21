@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from typing import Any
 
 from .actions import ActionContext, execute_action
@@ -59,6 +59,8 @@ class AgentRunner:
         collabs: CollabTable | None = None,
         collab_timeout_s: float = 30.0,
         replay: bool = False,
+        role_capabilities: Mapping[str, tuple[str, ...]] | None = None,
+        agent_runners: Mapping[str, "AgentRunner"] | None = None,
     ) -> None:
         self._name = name
         self._role = role
@@ -83,6 +85,9 @@ class AgentRunner:
         self._collabs = collabs
         self._collab_timeout_s = collab_timeout_s
         self._replay = replay
+        self._role_capabilities = role_capabilities or {}
+        # 保留 Org 传入的字典引用：运行时它会被逐个角色填充。
+        self._agent_runners = agent_runners if agent_runners is not None else {}
         self._state = "standby"
         self._busy = False
         self._idle_since: float | None = None
@@ -307,6 +312,12 @@ class AgentRunner:
         *,
         collab_request_id: str | None = None,
     ) -> ActionContext:
+        agent_states = {name: runner.state for name, runner in self._agent_runners.items()}
+        unavailable = frozenset(
+            name
+            for name, runner in self._agent_runners.items()
+            if runner.is_hung() or self._supervisor.is_lost(name)
+        )
         return ActionContext(
             actor=self._name,
             task=task,
@@ -329,6 +340,9 @@ class AgentRunner:
             collab_request_id=collab_request_id,
             collab_timeout_s=self._collab_timeout_s,
             clock=self._clock,
+            role_capabilities=self._role_capabilities,
+            agent_states=agent_states,
+            unavailable_agents=unavailable,
         )
 
     def _mark_busy(self) -> None:

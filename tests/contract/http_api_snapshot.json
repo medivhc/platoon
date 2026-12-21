@@ -49,6 +49,7 @@
       "member_not_found",
       "method_not_allowed",
       "model_unavailable",
+      "no_capable_agent",
       "not_direct_subordinate",
       "not_found",
       "outside_workspace",

@@ -6,7 +6,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any
 
 from .budget import BudgetBook
@@ -16,6 +16,7 @@ from .errors import (
     ERR_INVALID_REQUEST,
     ERR_INVALID_STATE,
     ERR_KB_VERSION_CONFLICT,
+    ERR_NO_CAPABLE_AGENT,
     ERR_NOT_DIRECT_SUBORDINATE,
     ERR_OUTSIDE_WORKSPACE,
     ERR_TASK_ALREADY_ENDED,
@@ -64,6 +65,10 @@ class ActionContext:
     collab_request_id: str | None = None
     collab_timeout_s: float = 30.0
     clock: Any = None
+    # F-COLLAB-002：角色能力声明与按能力找人时的运行期视图。
+    role_capabilities: Mapping[str, tuple[str, ...]] = field(default_factory=dict)
+    agent_states: Mapping[str, str] = field(default_factory=dict)
+    unavailable_agents: frozenset[str] = frozenset()
 
 
 class ActionExecutor:
@@ -283,19 +288,40 @@ class ActionExecutor:
         return _result("publish", result={"channel": channel})
 
     def _collab_request(self, turn: Mapping[str, Any], context: ActionContext) -> ActionResult:
-        """向组织内任一其他 agent 发起不转移责任的协作请求（F-COLLAB-001）。"""
+        """发起不转移责任的协作请求（F-COLLAB-001 / 按能力找人 F-COLLAB-002）。"""
         if context.collabs is None:
             return _result("collab_request", ok=False, error=ERR_INVALID_STATE)
         task = context.task
         if task is None or task.state in TERMINAL_TASK_STATES:
             return _result("collab_request", ok=False, error=ERR_INVALID_STATE)
-        target = turn.get("to")
-        if not isinstance(target, str) or not target.strip():
+        has_to = "to" in turn and turn.get("to") is not None
+        has_capability = "capability" in turn and turn.get("capability") is not None
+        if has_to and has_capability:
             return _result("collab_request", ok=False, error=ERR_INVALID_REQUEST)
-        if target == context.actor:
+        if not has_to and not has_capability:
             return _result("collab_request", ok=False, error=ERR_INVALID_REQUEST)
-        if target not in context.agents:
-            return _result("collab_request", ok=False, error=ERR_UNKNOWN_AGENT)
+
+        capability: str | None = None
+        candidates: list[str] | None = None
+        if has_to:
+            target = turn.get("to")
+            if not isinstance(target, str) or not target.strip():
+                return _result("collab_request", ok=False, error=ERR_INVALID_REQUEST)
+            if target == context.actor:
+                return _result("collab_request", ok=False, error=ERR_INVALID_REQUEST)
+            if target not in context.agents:
+                return _result("collab_request", ok=False, error=ERR_UNKNOWN_AGENT)
+        else:
+            capability = turn.get("capability")
+            if not isinstance(capability, str) or not capability.strip():
+                return _result("collab_request", ok=False, error=ERR_INVALID_REQUEST)
+            if not isinstance(turn.get("ask"), str) or not turn.get("ask", "").strip():
+                return _result("collab_request", ok=False, error=ERR_INVALID_REQUEST)
+            candidates = _rank_capable_agents(context, capability)
+            if not candidates:
+                return _result("collab_request", ok=False, error=ERR_NO_CAPABLE_AGENT)
+            target = candidates[0]
+
         ask = turn.get("ask")
         if not isinstance(ask, str) or not ask.strip():
             return _result("collab_request", ok=False, error=ERR_INVALID_REQUEST)
@@ -315,6 +341,15 @@ class ActionExecutor:
             target,
             {"event": "collab_requested", "task": updated.snapshot(), "request": snapshot},
         )
+        if candidates is not None:
+            return _result(
+                "collab_request",
+                result={
+                    "request": snapshot,
+                    "capability": capability,
+                    "candidates": candidates,
+                },
+            )
         return _result("collab_request", result={"request": snapshot})
 
     def _collab_respond(self, turn: Mapping[str, Any], context: ActionContext) -> ActionResult:
@@ -372,6 +407,40 @@ def _violate(context: ActionContext) -> bool:
     if context.violate is None:
         return False
     return context.violate()
+
+
+def _rank_capable_agents(context: ActionContext, capability: str) -> list[str]:
+    """按空闲程度、历史表现与角色名升序返回可用候选（F-COLLAB-002）。"""
+    stats: dict[str, list[int]] = {}
+    for task in context.tasks.all_tasks():
+        # [active_tasks, completed, rejections, failed]
+        record = stats.setdefault(task.assignee, [0, 0, 0, 0])
+        if task.state in {"accepted", "running"}:
+            record[0] += 1
+        if task.state == "succeeded":
+            record[1] += 1
+        elif task.state == "failed":
+            record[3] += 1
+        record[2] += task.rejections
+
+    eligible: list[str] = []
+    for name, capabilities in context.role_capabilities.items():
+        if name == context.actor or name in context.unavailable_agents:
+            continue
+        state = context.agent_states.get(name, "standby")
+        if state in {"suspended", "exited"}:
+            continue
+        if capability not in capabilities:
+            continue
+        eligible.append(name)
+
+    def sort_key(name: str) -> tuple[int, int, int, int, int, str]:
+        active, completed, rejections, failed = stats.get(name, (0, 0, 0, 0))
+        state = context.agent_states.get(name, "standby")
+        standby = 0 if state == "standby" else 1
+        return (active, standby, -completed, rejections, failed, name)
+
+    return sorted(eligible, key=sort_key)
 
 
 def _require_task(context: ActionContext) -> Task:

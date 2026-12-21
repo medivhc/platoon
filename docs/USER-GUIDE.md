@@ -83,8 +83,8 @@ python tools/check_trace.py              # 可追溯性：每个 [MVP] 功能点
 在当前分支上的预期结果（与本指南编写时一致）：
 
 ```text
-952 passed, 6 skipped                   # 不设置 PLATOON_PENDING
-952 passed, 6 skipped                   # PLATOON_PENDING=xfail
+974 passed, 6 skipped                   # 不设置 PLATOON_PENDING
+974 passed, 6 skipped                   # PLATOON_PENDING=xfail
 功能点 89 个，其中 MVP 51 个；已有测试覆盖的 MVP：51/51
 ```
 
@@ -121,6 +121,7 @@ roles:
     tools: [read_file, run_tests]
     budget: 10000
     model: scripted
+    capabilities: ["review"]   # 可选：能力标签，用于按能力找人（F-COLLAB-002）
 
 knowledge:
   policy/code-style:
@@ -166,6 +167,7 @@ models:                     # 可选：具名模型档位（F-AGENT-002）
 | `roles.<name>.subscribe` | 否 | 频道 key 表达式列表，默认 `[]` |
 | `roles.<name>.tools` | 否 | 工具名列表，默认 `[]`；只接受 `read_file` / `write_file` / `run_tests` |
 | `roles.<name>.duty` | 否 | 职责描述，字符串或 `null` |
+| `roles.<name>.capabilities` | 否 | 能力标签列表，默认 `[]`；每个标签必须是非空字符串且不重复，否则 `invalid_org_spec`（指出 `roles.<name>.capabilities`）。按能力发起协作请求时只匹配声明了对应标签的其他角色（F-COLLAB-002） |
 | `members` | 否 | 人类成员映射；每项含 `role`（`owner` / `admin` / `member`）与可选的 `display_name`；省略时补一个 `human` owner |
 | `knowledge` | 否 | 共享知识映射，每项含 `owner`（必须是已定义角色）与 `value`（任意 YAML 值） |
 | `supervision.heartbeat_timeout_s` | 否 | 心跳超时秒数，正数，默认 `0.5` |
@@ -818,6 +820,7 @@ $ platoon errors --json          # 机器可读：{"version", "total", "errors":
 | `invalid_org_spec` | `spec` | 2 | - |
 | `model_unavailable` | `model` | 2 | - |
 | `invalid_state` | `task` | 2 | - |
+| `no_capable_agent` | `task` | 2 | - |
 | `not_direct_subordinate` | `task` | 2 | - |
 | `rate_limited` | `task` | 2 | 429 |
 | `task_already_ended` | `task` | 2 | - |
@@ -931,7 +934,7 @@ Agent 的回合来自模型。当前可执行的动作：
 | `write_kb` | `key, value, base_version?` | owner 写入，版本号 +1；非 owner 返回 `kb_not_owner`；带过期 `base_version` 返回 `kb_version_conflict` 与 `detail.current_version` |
 | `call_tool` | `tool, args` | 调用被授权的 `read_file` / `write_file` / `run_tests` |
 | `publish` | `channel, body` | 发布频道消息，不触发其他 agent 轮次 |
-| `collab_request` | `to, ask` | 向组织内任一其他 agent 发起不转移责任的平级协作请求（F-COLLAB-001）；成功不建子任务、不改执行方，请求进入发起任务快照的 `collaborations` 追溯列表；`to` 是自己返回 `invalid_request`、未知角色返回 `unknown_agent` |
+| `collab_request` | `to, ask` 或 `capability, ask` | 向组织内任一其他 agent 或按能力发起不转移责任的平级协作请求（F-COLLAB-001 / F-COLLAB-002）；成功不建子任务、不改执行方，请求进入发起任务快照的 `collaborations` 追溯列表。指定 `to` 时：`to` 是自己返回 `invalid_request`、未知角色返回 `unknown_agent`；按能力时：`to` 与 `capability` 互斥，系统按空闲程度（未结束的 `accepted`/`running` 任务更少优先，数量相同时待命优先）、历史表现（成功数多、累计打回少、失败数少）与角色名升序选出候选，返回 `{"request", "capability", "candidates"}` 并只通知第一候选；`capability` 为空或非字符串、非法 `ask` 返回 `invalid_request`，没有可用候选返回 `no_capable_agent` |
 | `collab_respond` | `decision, response?` | 答复触发本轮的 `collab_requested`：`accept` 写 `accepted`，`reject` 写 `rejected`/`reason=declined`；没有待答复请求、已答复或已超时返回 `invalid_state`，非法参数返回 `invalid_request` |
 | `hang` | 无 | 停止存活信号，心跳超时后任务以 `assignee_lost` 失败 |
 | `spend` | `amount` | 从本 agent 预算扣费；扣完即判定耗尽 |
@@ -948,7 +951,8 @@ Agent 的回合来自模型。当前可执行的动作：
 | --- | --- |
 | `invalid_org_spec` | 组织声明非法 |
 | `not_direct_subordinate` | 委派给非直接下级（同级或上级） |
-| `invalid_request` | `submit` / `delegate` / HTTP / CLI 的 `priority` 不是整数（含布尔、浮点、字符串）或 `deadline` 不是合法 ISO 8601 时间字符串 |
+| `invalid_request` | `submit` / `delegate` / HTTP / CLI 的 `priority` 不是整数（含布尔、浮点、字符串）或 `deadline` 不是合法 ISO 8601 时间字符串；或协作请求参数非法 |
+| `no_capable_agent` | 按能力发起协作请求时，组织里没有声明该能力且当前可用的其他 agent |
 | `kb_not_found` | 读取不存在的共享知识 |
 | `kb_not_owner` | 非 owner 写入共享知识 |
 | `task_already_ended` | 取消已进入终态的任务 |
@@ -964,6 +968,13 @@ Agent 的回合来自模型。当前可执行的动作：
 平级协作请求（F-COLLAB-001）里，未知目标返回 `unknown_agent`；请求自己、空白或非字符串 `ask`、
 非法 `decision` 或非字符串 `response` 返回 `invalid_request`；没有未结束当前任务、当前轮次没有
 待答复请求、请求已答复或已超时返回 `invalid_state`。被拒绝的动作不创建请求、不改变已有请求状态。
+
+按能力找人（F-COLLAB-002）里，`to` 与 `capability` 同时给出、两者都未给出、`capability` 为空或
+非字符串、非法 `ask` 返回 `invalid_request`；没有声明该能力且当前可用（非 `suspended` /
+`exited`、未失联）的其他 agent 时返回 `no_capable_agent`。候选排除发起方自己，按当前
+`accepted`/`running` 任务数升序、待命优先于激活、成功任务数降序、累计打回次数升序、失败任务数
+升序、角色名升序排序；请求快照字段与 F-COLLAB-001 相同，`to` 为选中候选。角色声明的
+`capabilities` 会写入录制，缺少该字段的旧录制按空能力兼容。
 
 CLI 命令层错误、对应的 `提示：...` 与排查建议见 [6.5 CLI 错误提示与排查](#65-cli-错误提示与排查)；
 每个错误码的分类、退出码与 HTTP 状态码见 [6.6 错误码目录](#66-错误码目录)。
@@ -1172,7 +1183,7 @@ python tools/check_trace.py      # 确认你引用的功能点 ID 真实存在
 ## 10. 当前能力边界
 
 下表是当前代码的真实状态（1.2.0 正式发布）。完整测试全绿：
-**952 passed / 6 skipped**（不设置 `PLATOON_PENDING` 也全绿，没有 xfailed；跳过项为 Windows 专用脚本用例、无 PowerShell 时的语法解析用例与 API 已存在的自检）。
+**974 passed / 6 skipped**（不设置 `PLATOON_PENDING` 也全绿，没有 xfailed；跳过项为 Windows 专用脚本用例、无 PowerShell 时的语法解析用例与 API 已存在的自检）。
 
 ### 已实现
 
@@ -1184,6 +1195,9 @@ python tools/check_trace.py      # 确认你引用的功能点 ID 真实存在
 - 平级协作请求（F-COLLAB-001）：`collab_request` / `collab_respond` 向任一其他 agent 请求协助，
   不转移任务责任、不创建子任务；接受/拒绝/超时拒绝（`supervision.collab_timeout_s`）结果记录在
   发起任务快照的 `collaborations` 追溯列表中，录制回放与旧录制兼容
+- 按能力找人（F-COLLAB-002）：角色可声明可选 `capabilities` 标签，`collab_request {capability, ask}`
+  按空闲程度、历史表现与角色名确定性排序可用候选并只通知第一候选，返回候选列表；无候选返回
+  `no_capable_agent`，录制保留能力声明并确定性重放，旧录制按空能力兼容
 - scripted 模型与真实 LLM 决策循环：岗位职责、上下文构建、JSON 解析、无效输出重试、
   按调用计费、预算压线时丢弃本次输出；具名模型档位（`models`，F-AGENT-002）让多个角色
   共用一份模型配置，换档只改声明一处

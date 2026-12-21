@@ -48,6 +48,8 @@ class RoleSpec:
     duty: str | None = None
     # 单角色空闲休眠覆盖（F-LIFE-002）；None 表示沿用顶层 lifecycle 配置。
     idle_timeout_s: float | None = None
+    # 可选能力标签（F-COLLAB-002）；按能力找人时用于匹配候选。
+    capabilities: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -157,6 +159,8 @@ class OrgSpec:
                 item["duty"] = role.duty
             if role.idle_timeout_s is not None:
                 item["idle_timeout_s"] = role.idle_timeout_s
+            if role.capabilities:
+                item["capabilities"] = list(role.capabilities)
             roles[name] = item
 
         members = {
@@ -270,6 +274,7 @@ def parse_spec(data: Mapping[str, Any]) -> OrgSpec:
             idle_timeout_s=(
                 float(raw["idle_timeout_s"]) if "idle_timeout_s" in raw else None
             ),
+            capabilities=tuple(raw.get("capabilities") or ()),
         )
 
     members = {
@@ -416,6 +421,9 @@ def validate_spec(data: Mapping[str, Any]) -> None:
         if "idle_timeout_s" in raw:
             _validate_idle_timeout(raw["idle_timeout_s"], f"{location}.idle_timeout_s")
 
+        if "capabilities" in raw:
+            _validate_capabilities(raw["capabilities"], f"{location}.capabilities")
+
     cycle = _find_reporting_cycle(roles)
     if cycle is not None:
         start = cycle[0]
@@ -538,6 +546,19 @@ def validate_spec(data: Mapping[str, Any]) -> None:
             _invalid("engine.timeout_s", "timeout_s 必须是正数")
 
     _validate_models(data)
+
+
+def _validate_capabilities(value: Any, location: str) -> None:
+    """F-COLLAB-002：能力标签必须是非空字符串组成的列表且不重复。"""
+    if isinstance(value, (str, bytes)) or not isinstance(value, Sequence):
+        _invalid(location, "capabilities 必须是非空字符串列表")
+    seen: set[str] = set()
+    for item in value:
+        if not isinstance(item, str) or not item.strip():
+            _invalid(location, "capabilities 必须是非空字符串列表")
+        if item in seen:
+            _invalid(location, f"capabilities 不能包含重复标签 {item}")
+        seen.add(item)
 
 
 def _validate_idle_timeout(value: Any, location: str) -> None:

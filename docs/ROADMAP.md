@@ -22,7 +22,7 @@ P91 补齐真实 tun-cake daemon / agent-runtime / agent-fleet 边界探针与 I
 P92 补齐真实 tracekit CLI 闭环探针并分离修复重放 trace id，
 P93 补齐八个 I5 链路跳逐一独立注入故障的故障注入矩阵，
 P94 补齐 I5 故障 trace 边界与主/修复重放/重派三类 trace 隔离校验；
-全量测试 `952 passed, 6 skipped`，MVP 功能点覆盖 `51/51`。
+全量测试 `974 passed, 6 skipped`，MVP 功能点覆盖 `51/51`。
 
 ## P46 · GA 打磨（`p46-ga-polish`）
 
@@ -1968,7 +1968,7 @@ agent 可按声明保持一段激活窗口，到期自动休眠并留下监督�
       形状契约与 `tests/cli/test_cli_features.py` shell 查询用例，共 10 条新用例并完成三轮反向
       自查（禁用沉淀 / 禁用注入 / 禁用匹配）。
 - [x] 更新 `FEATURES.md`、`docs/specs/evo-scenarios.md`、`docs/specs/cli-scenarios.md`、README、
-      USER-GUIDE、CHANGELOG、验收矩阵与当前基线计数（`952 passed, 6 skipped`），新增验收记录
+      USER-GUIDE、CHANGELOG、验收矩阵与当前基线计数（`974 passed, 6 skipped`），新增验收记录
       [`docs/acceptance/p110-experience-deposition.md`](acceptance/p110-experience-deposition.md)。
 
 ### 非目标
@@ -1996,3 +1996,48 @@ agent 可按声明保持一段激活窗口，到期自动休眠并留下监督�
   CLI 示例/参考、验收矩阵与健康度检查同步通过；`check_trace.py --all` 显示 `F-EVO-001` 已从
   “尚无测试的功能点”列表消失（MVP `51/51`，其余 25 个 `[V2]` / `[后续]` 功能点按既有基线未覆盖）。
 - 验收记录：[`docs/acceptance/p110-experience-deposition.md`](acceptance/p110-experience-deposition.md)。
+## P110 · 按能力找人（`p110-next`）
+
+**主题**：补齐 `FEATURES.md` 第 9 节 `F-COLLAB-002` 按能力找人 [V2]。此前 `collab_request`
+只能显式指定 `to`；本轮新增角色可选 `capabilities` 声明与按能力发起协作，由系统按确定顺序
+选出可用候选并把候选列表交给发起方，同时保持任务责任、状态机与录制回放确定性不变。
+
+### 目标清单
+
+- [x] 基于最新 `origin/main@3370c8d` 在独立 worktree 分支 `p110-next` 实现，不修改或推送 `main`。
+- [x] 先补 `FEATURES.md` `F-COLLAB-002` 外部契约与 `docs/specs/collab-scenarios.md` 场景。
+- [x] `RoleSpec` 新增可选 `capabilities` 元组；校验为非空字符串列表且不重复，非法值按
+      `invalid_org_spec` 拒绝并指出 `roles.<name>.capabilities`；`OrgSpec.to_dict()` 仅在非空时
+      写出该字段，旧录制缺少时按空能力兼容。
+- [x] `collab_request` 支持 `{capability, ask}` 与 `{to, ask}` 二选一：同时给出、都未给出、
+      `capability` 为空/非字符串或非法 `ask` 返回 `invalid_request`，没有未结束当前任务返回
+      `invalid_state`，无候选返回新稳定错误码 `no_capable_agent`；被拒绝动作无副作用。
+- [x] 候选排序：排除自己、`suspended` / `exited` 与失联/挂起 agent；按当前
+      `accepted` / `running` 任务数升序、待命优先于激活、成功任务数降序、累计打回次数升序、
+      失败任务数升序、角色名升序；成功返回 `{"request", "capability", "candidates"}` 且只通知
+      第一候选，请求快照字段与 F-COLLAB-001 相同。
+- [x] 新增错误码 `no_capable_agent` 同步 `errors.py` 目录、`error_hints.py` 提示、用户指南 6.6
+      与两份 HTTP/CLI 契约快照；`llm.py` 动作协议与必填字段同步支持 `capability`。
+- [x] 录制、回放与对比：录制保留已声明 `capabilities`，回放确定性重放同一候选选择，`compare`
+      无差异；缺少 `capabilities` 的旧录制兼容；畸形 `capabilities` 录制按 `invalid_recording` 拒绝。
+- [x] 新增 `tests/e2e/test_collab_capability.py` 22 条真实 e2e 用例并完成两轮反向自查。
+- [x] 同步 ROADMAP、README 验收索引与分节、CHANGELOG、用户指南、验收矩阵与当前基线计数
+      （`974 passed, 6 skipped`），新增验收记录
+      [`docs/acceptance/p110-capability-discovery.md`](acceptance/p110-capability-discovery.md)。
+
+### 非目标
+
+- 不做临时小组、开放任务认领、协作不越权或协作预算归属（F-COLLAB-003..005 仍待后续）。
+- 不改任务状态机、`agents()` 快照字段、HTTP 路由、录制版本号、依赖或版本号；不创建 tag。
+- 不引入按能力自动重试/改派；无候选项直接返回 `no_capable_agent`。
+
+### 执行结果（2026-12-21）
+
+- `tests/e2e/test_collab_capability.py`：`22 passed`（F-COLLAB-002-a ～ f 及参数化非法能力声明）。
+- 反向自查一：把历史排序分量置零后，`test_F_COLLAB_002_c_more_successful_tasks_rank_higher`、
+  `..._c_fewer_rejections_rank_higher`、`..._c_fewer_failed_tasks_rank_higher` 3 条失败；恢复后全绿。
+- 反向自查二：绕过 `suspended` / 失联候选排除后，`..._d_suspended_candidate_is_excluded` 与
+  `..._d_lost_candidate_is_excluded` 2 条失败；恢复后全绿。
+- 全量测试（串行独占）：`974 passed, 6 skipped`（970 条收集；main 基线 942 + 本轮 22）。
+- `python tools/check_trace.py --all`：`F-COLLAB-002` 不再是尚无测试的功能点；验收记录：
+  [`docs/acceptance/p110-capability-discovery.md`](acceptance/p110-capability-discovery.md)。

@@ -58,6 +58,8 @@ ERR_KB_NOT_FOUND = "kb_not_found"
 ERR_KB_NOT_OWNER = "kb_not_owner"
 # F-STATE-003：写入声明的基准版本已过期，条目已被他人更新。
 ERR_KB_VERSION_CONFLICT = "kb_version_conflict"
+# F-COLLAB-002：按能力找人时没有可用且具备该能力的其他 agent。
+ERR_NO_CAPABLE_AGENT = "no_capable_agent"
 ERR_TOOL_NOT_ALLOWED = "tool_not_allowed"
 ERR_TASK_ALREADY_ENDED = "task_already_ended"
 ERR_OUTSIDE_WORKSPACE = "outside_workspace"
@@ -139,6 +141,7 @@ ERROR_CATALOG: tuple[ErrorSpec, ...] = (
     ErrorSpec("invalid_org_spec", "spec", "组织声明字段缺失、类型错误或角色引用非法"),
     ErrorSpec("model_unavailable", "model", "非 scripted 模型缺少 provider，或运行期模型调用失败"),
     ErrorSpec("invalid_state", "task", "当前任务状态不允许该操作"),
+    ErrorSpec("no_capable_agent", "task", "按能力找不到可用的其他 agent"),
     ErrorSpec("not_direct_subordinate", "task", "委派对象不是直接下级"),
     ErrorSpec("rate_limited", "task", "外部请求超过组织声明的限流阈值", http_status=429),
     ErrorSpec("task_already_ended", "task", "任务已进入终态，不能再操作"),

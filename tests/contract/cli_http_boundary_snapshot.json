@@ -81,6 +81,13 @@
       "http_status": null
     },
     {
+      "code": "no_capable_agent",
+      "category": "task",
+      "scope": "contract",
+      "exit_code": 2,
+      "http_status": null
+    },
+    {
       "code": "not_direct_subordinate",
       "category": "task",
       "scope": "contract",

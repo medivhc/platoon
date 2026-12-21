@@ -47,6 +47,9 @@ class Supervisor:
     def violations(self, agent: str) -> int:
         return self._violations.get(agent, 0)
 
+    def is_lost(self, agent: str) -> bool:
+        return agent in self._lost
+
     def check_heartbeats(self, agents: Mapping[str, Any], now: float) -> list[str]:
         """返回本轮判定为失联的 agent（按角色名排序，保证确定性）。"""
         lost: list[str] = []

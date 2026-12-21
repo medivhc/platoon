@@ -7,7 +7,7 @@
 
 ### 当前基线
 
-- 全量测试 `952 passed, 6 skipped`，MVP 功能点覆盖 `51/51`。
+- 全量测试 `974 passed, 6 skipped`，MVP 功能点覆盖 `51/51`。
 
 ### 新增
 
@@ -20,6 +20,19 @@
   不消耗预算，回放与对比从任务状态转换确定性重建同一份经验库，录制格式保持 `version=1`
   且无需新增字段。新增 10 条 e2e / 契约 / CLI 用例。验收记录见
   [`docs/acceptance/p110-experience-deposition.md`](docs/acceptance/p110-experience-deposition.md)。
+- 按能力找人（P110，F-COLLAB-002）：角色声明新增可选 `capabilities` 标签列表（默认空；
+  非列表、空字符串、非字符串或重复标签按 `invalid_org_spec` 拒绝并指出
+  `roles.<name>.capabilities`）。`collab_request {capability, ask}` 不必指定对象，系统在声明
+  该能力、不是发起方自己且当前可用（非 `suspended` / `exited`、未失联）的 agent 中，按当前
+  `accepted` / `running` 任务数升序、待命优先于激活、成功任务数降序、累计打回次数升序、
+  失败任务数升序、角色名升序确定性排序，返回 `{"request", "capability", "candidates"}` 并只向
+  第一候选发送 `collab_requested`，请求快照字段与 F-COLLAB-001 一致并进入发起任务
+  `collaborations`；没有可用候选返回新错误码 `no_capable_agent`（同步错误码目录、提示、
+  用户指南 6.6 与两份契约快照），`to` 与 `capability` 互斥、非法 `capability` / `ask` 返回
+  `invalid_request`、无未结束当前任务返回 `invalid_state`，错误均无副作用。录制保留已声明的
+  `capabilities`（空能力不写字段），回放与对比确定性地重放同一候选选择，旧录制缺少该字段时
+  按空能力兼容。新增 22 条真实 e2e 用例。验收记录见
+  [`docs/acceptance/p110-capability-discovery.md`](docs/acceptance/p110-capability-discovery.md)。
 - 按需激活与休眠（P108，F-LIFE-002）：组织声明新增可选顶层 `lifecycle.idle_timeout_s`
   （非负有限数，默认 `0` 保持任务结束后立即回到待命）与角色级覆盖
   `roles.<name>.idle_timeout_s`。正数时 agent 在完成最后一个任务且无接受中/执行中任务后

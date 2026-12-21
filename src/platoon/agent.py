@@ -52,6 +52,7 @@ class AgentRunner:
         notify: Callable[[str, dict[str, Any]], None] | None = None,
         max_rejections: int = 2,
         max_invalid_outputs: int = 2,
+        idle_timeout_s: float = 0.0,
         replay: bool = False,
     ) -> None:
         self._name = name
@@ -72,8 +73,11 @@ class AgentRunner:
         self._notify = notify
         self._max_rejections = max_rejections
         self._max_invalid_outputs = max_invalid_outputs
+        self._idle_timeout_s = idle_timeout_s
         self._replay = replay
         self._state = "standby"
+        self._busy = False
+        self._idle_since: float | None = None
         self._last_seen = clock.now()
         self._hung = False
         self._invalid_count = 0
@@ -113,7 +117,7 @@ class AgentRunner:
         if self._budget.is_exhausted(self._name):
             self._fail_tasks(REASON_BUDGET_EXHAUSTED)
             return
-        self._state = "active"
+        self._mark_busy()
         observation = event
         while True:
             turn: dict[str, Any] | None
@@ -292,6 +296,59 @@ class AgentRunner:
             on_task_state=self._supervisor.on_task_state,
         )
 
+    def _mark_busy(self) -> None:
+        """本轮有实际工作：置为激活并重置空闲计时（F-LIFE-002）。"""
+        self._state = "active"
+        self._busy = True
+        self._idle_since = None
+
+    def sync_activity(self, has_active_task: bool, now: float) -> None:
+        """按“是否仍有接受中/执行中任务”同步生命周期状态。
+
+        - 有任务：保持 ``active`` 并重置空闲计时；
+        - 刚从忙碌变为空闲：从当前时刻开始计时；阈值为 0 时立即回到 ``standby``；
+        - 正阈值：保持 ``active``，由 ``check_idle`` 在到期后转入 ``standby``；
+        - 从未激活或已休眠的 agent 保持 ``standby``，不会被状态重算误唤醒。
+        """
+        if self._state in {"suspended", "exited"}:
+            self._busy = False
+            self._idle_since = None
+            return
+        if has_active_task:
+            self._mark_busy()
+            return
+        if self._busy:
+            self._busy = False
+            self._idle_since = now
+        elif self._state == "active":
+            if self._idle_since is None:
+                self._idle_since = now
+        else:
+            self._state = "standby"
+            self._idle_since = None
+            return
+        if self._idle_timeout_s <= 0:
+            self._state = "standby"
+            self._idle_since = None
+            return
+        self._state = "active"
+
+    def check_idle(self, now: float) -> bool:
+        """空闲到期时转 `待命` 并返回 True；每个空闲段最多触发一次休眠事件。"""
+        if (
+            self._state != "active"
+            or self._busy
+            or self._hung
+            or self._idle_timeout_s <= 0
+            or self._idle_since is None
+        ):
+            return False
+        if now - self._idle_since < self._idle_timeout_s:
+            return False
+        self._state = "standby"
+        self._idle_since = None
+        return True
+
     def refresh_liveness(self, now: float) -> None:
         if self._hung or self._state == "exited":
             return
@@ -299,6 +356,9 @@ class AgentRunner:
 
     def set_state(self, state: str) -> None:
         self._state = state
+        if state != "active":
+            self._busy = False
+            self._idle_since = None
 
     def hang(self) -> None:
         self._hung = True
@@ -314,6 +374,8 @@ class AgentRunner:
         self._last_seen = self._clock.now()
         if self._state not in {"suspended", "exited"}:
             self._state = "standby"
+            self._busy = False
+            self._idle_since = None
 
     def is_active(self) -> bool:
         return self._state == "active"
@@ -329,6 +391,8 @@ class AgentRunner:
 
     def close(self) -> None:
         self._state = "exited"
+        self._busy = False
+        self._idle_since = None
 
     def _decision_loop(self) -> DecisionLoop:
         if self._decision_loop_impl is None:

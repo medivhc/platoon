@@ -22,7 +22,7 @@ P91 补齐真实 tun-cake daemon / agent-runtime / agent-fleet 边界探针与 I
 P92 补齐真实 tracekit CLI 闭环探针并分离修复重放 trace id，
 P93 补齐八个 I5 链路跳逐一独立注入故障的故障注入矩阵，
 P94 补齐 I5 故障 trace 边界与主/修复重放/重派三类 trace 隔离校验；
-全量测试 `911 passed, 6 skipped`，MVP 功能点覆盖 `51/51`。
+全量测试 `929 passed, 6 skipped`，MVP 功能点覆盖 `51/51`。
 
 ## P46 · GA 打磨（`p46-ga-polish`）
 
@@ -1842,3 +1842,52 @@ webhook/redispatch、录制回放对比），记录并分级问题、修复可�
 - 文档检查：`tools/check_docs.py` 覆盖 18 个子命令；`tools/check_cli_examples.py` 通过
   （18 个子命令、34 条子命令示例、9 条顶层示例）；README / USER-GUIDE / ROADMAP / CHANGELOG
   当前基线计数统一为 `911 passed, 6 skipped`。
+
+## P108 · 按需激活与休眠（`p108-next`）
+
+**主题**：补齐 `FEATURES.md` 中 `[后续]` 的 `F-LIFE-002`“按需激活与休眠”。此前 agent 只有
+`active` / `standby` 二态且任务一结束立即回待命；本轮新增可选空闲休眠配置，让刚完成任务的
+agent 可按声明保持一段激活窗口，到期自动休眠并留下监督事件，同时保证待命期间不触发模型调用
+或预算消耗、新任务可自动唤醒、暂停/退出状态不被改写，并保持既有录制与回放兼容。
+
+### 目标清单
+
+- [x] 基于最新 `origin/main@ca1eb95` 在独立 worktree 分支 `p108-next` 实现，不修改或推送 `main`。
+- [x] `OrgSpec` 新增可选 `LifecycleSpec.idle_timeout_s` 与角色级 `RoleSpec.idle_timeout_s`
+      覆盖；默认 `0` 保持旧“任务结束立即待命”行为，角色覆盖优先于全局值。
+- [x] 校验：`lifecycle` 必须为映射，`idle_timeout_s` 必须为非负有限数；负数、布尔、字符串、
+      `nan` / `inf` 以 `invalid_org_spec` 拒绝并给出 `location`（`lifecycle.idle_timeout_s` /
+      `roles.<name>.idle_timeout_s`）。
+- [x] 运行时：完成任务且无接受中/执行中任务后按阈值保持 `active`，到期转 `standby` 并在监督
+      事件追加一次 `agent_slept`（`agent` 为角色、`task` 为 `null`）；同一空闲段不重复记录；
+      待命期间不产生回合、模型调用与预算消耗；新任务自动激活；`suspended` / `exited` 不被改写。
+- [x] `platoon validate --json` 增加 `lifecycle.idle_timeout_s` 与
+      `lifecycle.effective_idle_timeout_s` 报告全局及各角色生效值。
+- [x] 录制 `org` 保留已配置的 `lifecycle` 与角色覆盖；缺省旧录制按 `0` 兼容回放与对比；回放
+      使用逻辑时钟，不凭空触发休眠事件。
+- [x] 新增 `tests/e2e/test_life_idle.py` 18 条真实 e2e 用例并完成两轮反向自查。
+- [x] 更新 `FEATURES.md`、`docs/specs/life-scenarios.md`、README、USER-GUIDE、CHANGELOG、
+      验收矩阵与当前基线计数（`929 passed, 6 skipped`），新增验收记录
+      [`docs/acceptance/p108-agent-idle-sleep.md`](acceptance/p108-agent-idle-sleep.md)。
+
+### 非目标
+
+- 不实现部门广播/摘要、平级协作、组织进化、对话式生成声明等其它 `[后续]` / `[V2]` 功能点。
+- 不改变任务状态机、调度优先级、HTTP 路由、错误码目录、录制版本、依赖或版本号；不创建 tag。
+- 不引入真实墙钟等待到回放/对比；回放保持确定性逻辑时钟语义，不生成 `agent_slept` 事件。
+
+### 执行结果（2026-12-21）
+
+- `tests/e2e/test_life_idle.py`：`18 passed`（F-LIFE-002-a ～ g，覆盖默认 0、正阈值休眠、
+  休眠期间零调用/零预算、角色级覆盖、暂停/退出保护、非法配置拒绝与旧录制兼容）。
+- 定向回归：`tests/e2e/test_life_idle.py tests/e2e/test_life.py tests/e2e/test_contract.py
+  tests/e2e/test_sup.py tests/cli/test_cli_features.py tests/cli/test_cli_exit_contract.py
+  tests/cli/test_org_template.py tests/tools/test_check_docs.py tests/acceptance/test_e2e_release.py`：
+  `133 passed in 10.27s`。
+- 反向自查一：禁用 `check_idle` 的到期转待命分支后，`test_F_LIFE_002_b/c/d` 3 条失败
+  （`3 failed, 15 passed in 30.80s`），确认时序与事件断言打在真实状态转换上；恢复后全绿。
+- 反向自查二：跳过 `_validate_idle_timeout` 校验后，非法配置相关 11 条失败（1 条非映射
+  `lifecycle` 仍被映射校验拦住），确认配置校验真实生效；恢复后全绿。
+- 全量测试（独占执行）：`929 passed, 6 skipped`（935 条收集）；文档计数与验收矩阵/CLI 参考/
+  健康度/可追溯性检查同步通过。
+- 验收记录：[`docs/acceptance/p108-agent-idle-sleep.md`](acceptance/p108-agent-idle-sleep.md)。

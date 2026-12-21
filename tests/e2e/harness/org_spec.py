@@ -34,6 +34,7 @@ class OrgSpec:
         }
     )
     rate_limit: dict[str, Any] | None = None
+    lifecycle: dict[str, Any] | None = None
     engine: dict[str, Any] | None = None
     models: dict[str, str] = field(default_factory=dict)
 
@@ -48,6 +49,7 @@ class OrgSpec:
         budget: int = 10_000,
         model: str = "scripted",
         duty: str | None = None,
+        idle_timeout_s: float | None = None,
     ) -> OrgSpec:
         self.roles[name] = {
             "reports_to": reports_to,
@@ -58,6 +60,8 @@ class OrgSpec:
         }
         if duty is not None:
             self.roles[name]["duty"] = duty
+        if idle_timeout_s is not None:
+            self.roles[name]["idle_timeout_s"] = idle_timeout_s
         return self
 
     def member(
@@ -89,6 +93,11 @@ class OrgSpec:
     def with_rate_limit(self, *, max_requests: int, window_s: float) -> OrgSpec:
         """外部请求限流（F-SUP-006）：在 window_s 秒窗口内最多接受 max_requests 次。"""
         self.rate_limit = {"max_requests": max_requests, "window_s": window_s}
+        return self
+
+    def with_lifecycle(self, **values: Any) -> OrgSpec:
+        """生命周期配置（F-LIFE-002）：例如 idle_timeout_s 空闲休眠阈值。"""
+        self.lifecycle = {**(self.lifecycle or {}), **values}
         return self
 
     def model_tier(self, name: str, model: str) -> OrgSpec:
@@ -132,6 +141,7 @@ class OrgSpec:
                 "supervision": self.supervision,
                 **({"workspace": self.workspace} if self.workspace else {}),
                 **({"rate_limit": self.rate_limit} if self.rate_limit else {}),
+                **({"lifecycle": self.lifecycle} if self.lifecycle else {}),
                 **({"engine": self.engine} if self.engine else {}),
                 **({"models": self.models} if self.models else {}),
             }

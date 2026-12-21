@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import copy
+import math
 import subprocess
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
@@ -44,6 +45,8 @@ class RoleSpec:
     budget: int = 0
     model: str = "scripted"
     duty: str | None = None
+    # 单角色空闲休眠覆盖（F-LIFE-002）；None 表示沿用顶层 lifecycle 配置。
+    idle_timeout_s: float | None = None
 
 
 @dataclass(frozen=True)
@@ -89,12 +92,20 @@ class SupervisionSpec:
 
 
 @dataclass(frozen=True)
+class LifecycleSpec:
+    """空闲休眠配置（F-LIFE-002）；0 表示任务结束后立即回到待命。"""
+
+    idle_timeout_s: float = 0.0
+
+
+@dataclass(frozen=True)
 class OrgSpec:
     name: str
     roles: Mapping[str, RoleSpec]
     members: Mapping[str, MemberSpec] = field(default_factory=dict)
     knowledge: Mapping[str, KnowledgeSpec] = field(default_factory=dict)
     supervision: SupervisionSpec = field(default_factory=SupervisionSpec)
+    lifecycle: LifecycleSpec = field(default_factory=LifecycleSpec)
     rate_limit: RateLimitSpec = field(default_factory=RateLimitSpec)
     workspace: WorkspaceSpec | None = None
     engine: EngineSpec | None = None
@@ -116,6 +127,13 @@ class OrgSpec:
         """把角色声明里的 ``model`` 解析成实际模型名；不是档位名则原样返回。"""
         return self.models.get(declared, declared)
 
+    def effective_idle_timeout_s(self, name: str) -> float:
+        """角色生效的空闲休眠秒数：角色覆盖优先，其次顶层 lifecycle，默认 0。"""
+        role = self.role(name)
+        if role.idle_timeout_s is not None:
+            return role.idle_timeout_s
+        return self.lifecycle.idle_timeout_s
+
     def top_level_roles(self) -> tuple[str, ...]:
         return tuple(name for name, role in self.roles.items() if role.reports_to is None)
 
@@ -135,6 +153,8 @@ class OrgSpec:
             }
             if role.duty is not None:
                 item["duty"] = role.duty
+            if role.idle_timeout_s is not None:
+                item["idle_timeout_s"] = role.idle_timeout_s
             roles[name] = item
 
         members = {
@@ -158,6 +178,8 @@ class OrgSpec:
                 "max_invalid_outputs": self.supervision.max_invalid_outputs,
             },
         }
+        if self.lifecycle.idle_timeout_s != 0:
+            result["lifecycle"] = {"idle_timeout_s": self.lifecycle.idle_timeout_s}
         if self.rate_limit.enabled:
             result["rate_limit"] = {
                 "max_requests": self.rate_limit.max_requests,
@@ -242,6 +264,9 @@ def parse_spec(data: Mapping[str, Any]) -> OrgSpec:
             budget=int(raw["budget"]),
             model=raw["model"],
             duty=duty,
+            idle_timeout_s=(
+                float(raw["idle_timeout_s"]) if "idle_timeout_s" in raw else None
+            ),
         )
 
     members = {
@@ -272,7 +297,21 @@ def parse_spec(data: Mapping[str, Any]) -> OrgSpec:
             ),
         )
 
+    raw_lifecycle = data.get("lifecycle")
+    lifecycle = LifecycleSpec()
+    if raw_lifecycle is not None:
+        lifecycle = LifecycleSpec(
+            idle_timeout_s=float(raw_lifecycle.get("idle_timeout_s", lifecycle.idle_timeout_s))
+        )
+
     rate_limit = RateLimitSpec()
+    raw_lifecycle = data.get("lifecycle")
+    if raw_lifecycle is not None:
+        if not isinstance(raw_lifecycle, Mapping):
+            _invalid("lifecycle", "lifecycle 必须是映射")
+        if "idle_timeout_s" in raw_lifecycle:
+            _validate_idle_timeout(raw_lifecycle["idle_timeout_s"], "lifecycle.idle_timeout_s")
+
     raw_rate_limit = data.get("rate_limit")
     if raw_rate_limit is not None:
         rate_limit = RateLimitSpec(
@@ -310,6 +349,7 @@ def parse_spec(data: Mapping[str, Any]) -> OrgSpec:
         members=members,
         knowledge=knowledge,
         supervision=supervision,
+        lifecycle=lifecycle,
         rate_limit=rate_limit,
         workspace=workspace,
         engine=engine,
@@ -367,6 +407,9 @@ def validate_spec(data: Mapping[str, Any]) -> None:
         if duty is not None and not isinstance(duty, str):
             _invalid(f"{location}.duty", "duty 必须是字符串或 null")
 
+        if "idle_timeout_s" in raw:
+            _validate_idle_timeout(raw["idle_timeout_s"], f"{location}.idle_timeout_s")
+
     cycle = _find_reporting_cycle(roles)
     if cycle is not None:
         start = cycle[0]
@@ -421,6 +464,13 @@ def validate_spec(data: Mapping[str, Any]) -> None:
             value = raw_supervision[field_name]
             if isinstance(value, bool) or not isinstance(value, (int, float)) or value <= 0:
                 _invalid(f"supervision.{field_name}", f"{field_name} 必须是正数")
+
+    raw_lifecycle = data.get("lifecycle")
+    if raw_lifecycle is not None:
+        if not isinstance(raw_lifecycle, Mapping):
+            _invalid("lifecycle", "lifecycle 必须是映射")
+        if "idle_timeout_s" in raw_lifecycle:
+            _validate_idle_timeout(raw_lifecycle["idle_timeout_s"], "lifecycle.idle_timeout_s")
 
     raw_rate_limit = data.get("rate_limit")
     if raw_rate_limit is not None:
@@ -482,6 +532,17 @@ def validate_spec(data: Mapping[str, Any]) -> None:
             _invalid("engine.timeout_s", "timeout_s 必须是正数")
 
     _validate_models(data)
+
+
+def _validate_idle_timeout(value: Any, location: str) -> None:
+    """F-LIFE-002：空闲休眠秒数必须是非负有限数（拒绝 bool、字符串、nan/inf）。"""
+    if (
+        isinstance(value, bool)
+        or not isinstance(value, (int, float))
+        or not math.isfinite(value)
+        or value < 0
+    ):
+        _invalid(location, "idle_timeout_s 必须是非负有限数")
 
 
 def _validate_models(data: Mapping[str, Any]) -> None:

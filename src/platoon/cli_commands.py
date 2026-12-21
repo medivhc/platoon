@@ -60,6 +60,12 @@ def _cmd_validate(args: argparse.Namespace) -> int:
         # F-AGENT-002：档位名 -> 实际模型名；角色写档位名时这里能看到真正生效的模型。
         "models": dict(spec.models),
         "effective_models": {name: spec.model_for(name) for name in spec.roles},
+        "lifecycle": {
+            "idle_timeout_s": spec.lifecycle.idle_timeout_s,
+            "effective_idle_timeout_s": {
+                name: spec.effective_idle_timeout_s(name) for name in spec.roles
+            },
+        },
     }
     _emit(summary, as_json=args.json)
     return EXIT_OK

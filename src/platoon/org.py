@@ -565,8 +565,6 @@ class Org:
         for runner in self.agents_by_name.values():
             runner.refresh_liveness(now)
         lost = self.supervisor_impl.check_heartbeats(self.agents_by_name, now)
-        if not lost:
-            return
         changed = False
         for name in lost:
             for task in list(self.tasks.all_tasks()):
@@ -578,6 +576,15 @@ class Org:
                 changed = True
         if changed:
             self._recompute_agent_states()
+        # F-LIFE-002：空闲到期回待命，并在监督事件里记录一次 agent_slept。
+        slept = False
+        for runner in self.agents_by_name.values():
+            if runner.check_idle(now):
+                self.supervisor_impl.add_event("agent_slept", agent=runner.name)
+                slept = True
+        if slept:
+            self._recompute_agent_states()
+        if changed or slept:
             self._publish_snapshot()
 
     def _apply_replay_actions(self) -> None:
@@ -684,11 +691,12 @@ class Org:
 
     def _recompute_agent_states(self) -> None:
         tasks = self.tasks.all_tasks()
+        now = self.clock.now()
         for name, runner in self.agents_by_name.items():
             if runner.state in {"suspended", "exited"}:
                 continue
             active = any(task.assignee == name and task.state in {"accepted", "running"} for task in tasks)
-            runner.set_state("active" if active else "standby")
+            runner.sync_activity(active, now)
 
     def _build_runtime(self) -> None:
         for name, role in self.spec.roles.items():
@@ -725,6 +733,7 @@ class Org:
                 notify=self._notify,
                 max_rejections=self.spec.supervision.max_rejections,
                 max_invalid_outputs=self.spec.supervision.max_invalid_outputs,
+                idle_timeout_s=self.spec.effective_idle_timeout_s(name),
                 replay=self.replay,
             )
 

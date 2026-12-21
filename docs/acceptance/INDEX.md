@@ -3,7 +3,7 @@
 本文件由 `python tools/acceptance_matrix.py --write` 从 `docs/acceptance/*.md`
 生成，`python tools/acceptance_matrix.py --check` 在 CI 中校验，请勿手改。
 
-当前共 **143** 篇记录，其中 **118** 篇带日期字段。
+当前共 **144** 篇记录，其中 **119** 篇带日期字段。
 新增记录后重新生成，矩阵会按文件名排序并逐篇链接。
 
 | 记录 | 分支 | 基线 | 日期 | 摘要 |
@@ -20,6 +20,7 @@
 | [`p106-par-acceptance.md`](p106-par-acceptance.md) | `p106-par-acceptance` | `ee30aa0` | 2026-12-21 | CLI/HTTP/协作请求路径外部走查、长稳与资源实测、问题分级及 P2 修复 |
 | [`p106-par-docs.md`](p106-par-docs.md) | `p101-par-docs` | `b911059` | 2026-12-20 | CLI/UX 文档刷新、自动生成参考文档、验收矩阵与文档一致性测试 |
 | [`p107-org-template.md`](p107-org-template.md) | `p106-next` | `df10d65` | 2026-12-21 | 组织模板生成子命令契约、错误路径、TDD 与文档同步 |
+| [`p108-agent-idle-sleep.md`](p108-agent-idle-sleep.md) | `p108-next` | `ca1eb95` | 2026-12-21 | 能力补齐（FEATURES.md `F-LIFE-002`，此前标记为 `[后续]` 且无实现、无测试） |
 | [`p11-python-matrix.md`](p11-python-matrix.md) | `p11-release-e2e` | `4905f81` | 2026-12-12 | — |
 | [`p11-release-e2e.md`](p11-release-e2e.md) | `p58-ga-acceptance` | — | — | — |
 | [`p13-onboarding.md`](p13-onboarding.md) | `p13-onboarding` | `51fa587` | — | — |

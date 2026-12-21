@@ -7,10 +7,22 @@
 
 ### 当前基线
 
-- 全量测试 `911 passed, 6 skipped`，MVP 功能点覆盖 `51/51`。
+- 全量测试 `929 passed, 6 skipped`，MVP 功能点覆盖 `51/51`。
 
 ### 新增
 
+- 按需激活与休眠（P108，F-LIFE-002）：组织声明新增可选顶层 `lifecycle.idle_timeout_s`
+  （非负有限数，默认 `0` 保持任务结束后立即回到待命）与角色级覆盖
+  `roles.<name>.idle_timeout_s`。正数时 agent 在完成最后一个任务且无接受中/执行中任务后
+  保持 `active` 至多该秒数，到期转入 `standby` 并在监督事件追加一条 `agent_slept`
+  （`agent` 为角色、`task` 为 `null`，同一空闲段只记录一次）；待命与休眠期间不触发回合、
+  不调用模型、不消耗预算，新任务会自动激活并正常执行；`suspended` / `exited` 不会被空闲
+  计时改写。`platoon validate --json` 增加 `lifecycle.idle_timeout_s` 与
+  `lifecycle.effective_idle_timeout_s`；负数、布尔、字符串、`nan` / `inf` 按
+  `invalid_org_spec` 拒绝并指出字段位置。录制保留已配置的 `lifecycle` 与角色覆盖字段，
+  缺少这些字段的旧录制按 `0` 兼容回放与对比；回放使用逻辑时钟，不凭空触发休眠事件。新增
+  18 条真实 e2e 用例。验收记录见
+  [`docs/acceptance/p108-agent-idle-sleep.md`](docs/acceptance/p108-agent-idle-sleep.md)。
 - 组织模板生成（P107，F-ORG-005）：新增 `platoon template` 子命令。`template --list [--json]`
   列出内置模板（含“软件小队” `software-team`：`pm` / `dev` / `qa`，`dev` 与 `qa` 向 `pm`
   汇报）；`template software-team [--output PATH] [--force] [--json]` 输出可通过

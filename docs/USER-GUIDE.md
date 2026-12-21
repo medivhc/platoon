@@ -83,8 +83,8 @@ python tools/check_trace.py              # 可追溯性：每个 [MVP] 功能点
 在当前分支上的预期结果（与本指南编写时一致）：
 
 ```text
-911 passed, 6 skipped                   # 不设置 PLATOON_PENDING
-911 passed, 6 skipped                   # PLATOON_PENDING=xfail
+929 passed, 6 skipped                   # 不设置 PLATOON_PENDING
+929 passed, 6 skipped                   # PLATOON_PENDING=xfail
 功能点 89 个，其中 MVP 51 个；已有测试覆盖的 MVP：51/51
 ```
 
@@ -137,6 +137,9 @@ rate_limit:                 # 可选：60 秒内最多 60 次变更请求
   max_requests: 60
   window_s: 60
 
+lifecycle:                  # 可选：空闲休眠（F-LIFE-002）
+  idle_timeout_s: 30        # 非负有限数，默认 0 表示任务结束立即回到待命
+
 engine:                     # 可选：非 scripted 角色的决策交给外部执行引擎
   type: agent-runtime
   url: http://127.0.0.1:7419
@@ -171,6 +174,8 @@ models:                     # 可选：具名模型档位（F-AGENT-002）
 | `supervision.max_invalid_outputs` | 否 | 无效模型输出上限，默认 `2` |
 | `rate_limit.max_requests` | 否 | 每个窗口内允许的变更请求数，非负整数；`0` 或省略表示不限制 |
 | `rate_limit.window_s` | 否 | 限流窗口秒数，正数，默认 `60` |
+| `lifecycle.idle_timeout_s` | 否 | 空闲休眠秒数，非负有限数，默认 `0`（任务结束立即回到 `standby`）。正数时 agent 完成最后一个任务后保持 `active` 至多该秒数，到期回到 `standby` 并记录一条 `agent_slept` 监督事件；待命期间不调用模型、不消耗预算，新任务到达会自动激活 |
+| `roles.<name>.idle_timeout_s` | 否 | 单角色覆盖全局空闲休眠秒数，非负有限数；省略时沿用 `lifecycle.idle_timeout_s`。`platoon validate --json` 的 `lifecycle.idle_timeout_s` 与 `lifecycle.effective_idle_timeout_s` 分别报告全局值与各角色生效值 |
 | `workspace.repo` | 否 | 工作区仓库路径；相对路径按声明文件所在目录解析，支持 `~` |
 | `workspace.test` | 否 | 测试命令字符串 |
 | `engine.type` | 否 | 执行引擎类型，当前只支持 `agent-runtime`，默认 `agent-runtime` |
@@ -1142,7 +1147,7 @@ python tools/check_trace.py      # 确认你引用的功能点 ID 真实存在
 ## 10. 当前能力边界
 
 下表是当前代码的真实状态（1.2.0 正式发布）。完整测试全绿：
-**911 passed / 6 skipped**（不设置 `PLATOON_PENDING` 也全绿，没有 xfailed；跳过项为 Windows 专用脚本用例、无 PowerShell 时的语法解析用例与 API 已存在的自检）。
+**929 passed / 6 skipped**（不设置 `PLATOON_PENDING` 也全绿，没有 xfailed；跳过项为 Windows 专用脚本用例、无 PowerShell 时的语法解析用例与 API 已存在的自检）。
 
 ### 已实现
 
@@ -1178,7 +1183,9 @@ python tools/check_trace.py      # 确认你引用的功能点 ID 真实存在
   保留输出尾部，POSIX 超时会终止整个子进程组，`scripts/rolling_upgrade.py` 逐节点升级、
   健康检查、失败自动回滚与手动回滚；发布后的健康、审批积压、预算与任务失败可通过内置
   `/metrics` 与 `/dashboard` 直接查看，完整指标与告警线见 [发布后监控指标](OPS.md)
-- agent 生命周期：`standby` ↔ `active`，暂停 `suspended`，停止后 `exited`
+- agent 生命周期：`standby` ↔ `active`，暂停 `suspended`，停止后 `exited`；可选
+  `lifecycle.idle_timeout_s` / 角色级 `idle_timeout_s` 控制任务结束后保持 `active` 的空闲
+  时长，到期转入 `standby` 并记录 `agent_slept`，休眠不消耗模型调用与预算（F-LIFE-002）
 - 多成员组织：`members` 声明、owner/admin/member 权限矩阵、`inv_...` token 邀请/接受/撤销、
   浏览器邀请接受页、成员列表分页与筛选、成员移除与角色变更、最后 owner 保护、按成员记录任务
   发起者，以及持久化审计日志（`record_dir/members.json` 快照 + `members.audit.jsonl` 追加日志，

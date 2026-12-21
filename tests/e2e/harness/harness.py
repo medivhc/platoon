@@ -144,6 +144,12 @@ class OrgHandle(Protocol):
 
     #   {"used", "limit", "remaining", "model_calls", "model_cost", "spend", "utilization"}
 
+    # 经验库（F-EVO-001）
+    def experiences(self, agent: str | None = None) -> list[dict[str, Any]]: ...
+    #   [{"id", "agent", "task", "kind", "goal", "acceptance", "reason", "summary"}]
+    #   kind ∈ {"success", "rejection", "failure"}；按沉淀顺序返回，每条经验都带来源
+    #   任务 ID（task）；不传 agent 返回全部，未知 agent 抛 unknown_agent。
+
     # 录制
     def export_recording(self, path: Path) -> Path: ...
 

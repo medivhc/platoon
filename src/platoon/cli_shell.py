@@ -169,6 +169,8 @@ def _dispatch(
             _emit({"published": rest[0]}, as_json)
         elif command == "received":
             _emit(org.received(_need(rest, "received <agent>")), as_json)
+        elif command == "experiences":
+            _emit(org.experiences(_need(rest, "experiences <agent>")), as_json)
         elif command == "kb":
             _emit(org.kb_get(_need(rest, "kb <key>")), as_json)
         elif command == "budget":

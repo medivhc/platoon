@@ -22,7 +22,7 @@ P91 补齐真实 tun-cake daemon / agent-runtime / agent-fleet 边界探针与 I
 P92 补齐真实 tracekit CLI 闭环探针并分离修复重放 trace id，
 P93 补齐八个 I5 链路跳逐一独立注入故障的故障注入矩阵，
 P94 补齐 I5 故障 trace 边界与主/修复重放/重派三类 trace 隔离校验；
-全量测试 `942 passed, 6 skipped`，MVP 功能点覆盖 `51/51`。
+全量测试 `952 passed, 6 skipped`，MVP 功能点覆盖 `51/51`。
 
 ## P46 · GA 打磨（`p46-ga-polish`）
 
@@ -1937,3 +1937,62 @@ agent 可按声明保持一段激活窗口，到期自动休眠并留下监督�
 - 全量测试（串行独占）：`942 passed, 6 skipped`（948 条收集，main 基线 929 + 本轮 13 条）。
 - `python tools/check_trace.py --all`：`F-COLLAB-001` 不再是尚无测试的功能点；验收记录：
   [`docs/acceptance/p109-collab-request.md`](acceptance/p109-collab-request.md)。
+
+## P110 · 经验沉淀（`p109-next`）
+
+**主题**：补齐 `FEATURES.md` 中 `[V2]` 的 `F-EVO-001`“经验沉淀”。此前 agent 执行任务结束后
+不留下任何可复用经验，人类也无法查看历史成败原因；本轮让任务状态机确定性地把成功、打回与
+失败沉淀到执行方 agent 自己的经验库，并让非脚本模型在同类任务决策时参考最近经验，同时保证
+不新增模型调用、不改录制格式并支持回放/对比重建。
+
+### 目标清单
+
+- [x] 基于最新 `origin/main@92eb658` 在独立 worktree 分支 `p109-next` 实现并 rebase 到
+      `origin/main@3370c8d`，顺延文档编号为 P110，不修改或推送 `main`。
+- [x] 新增 `src/platoon/experience.py` 的 `ExperienceBook`：按全局沉淀顺序生成 `e1`、`e2`…
+      条目，字段固定为 `id` / `agent` / `task` / `kind` / `goal` / `acceptance` / `reason` /
+      `summary`（确定性中文摘要）；经验写入任务执行方（`assignee`）。
+- [x] 在 `TaskTable` 状态转换集中挂钩：`transition(..., "succeeded")` 记 `success`（`reason=null`）、
+      `reject` 记 `rejection`（带打回原因）、`fail` 记 `failure`（带 `failure_reason`）；取消（含
+      组织停止时的被动取消）不沉淀；覆盖交付失败、预算耗尽、失联、违规暂停、崩溃、模型不可用等
+      所有失败路径；不新增模型调用、不消耗预算。
+- [x] `org.experiences(agent=None)` 返回按沉淀顺序排列的深拷贝列表；不传 agent 返回全部，未知角色
+      抛 `unknown_agent`；经验库随 `_publish_snapshot` 发布，保证查询线程安全；不新增 HTTP 路由。
+- [x] 非脚本模型每次决策由 `AgentRunner._llm_turn` 取该 agent 与当前任务目标关键词相交的最近最多
+      3 条经验，经 `DecisionLoop.build_messages(experiences=...)` 以“历史经验：”段落注入（含
+      种类、摘要与来源任务 ID）；无匹配经验时不添加段落；关键词为小写 ASCII 字母数字词（长度至少
+      2）与汉字二元组（单字取本身）；脚本模型不读取上下文但同样沉淀经验。
+- [x] 交互式 shell 新增 `experiences <agent>` 查询（`--json` 输出机器可读 JSON，缺参输出
+      `cli_error` 用法提示且不退出），同步 `_HELP`。
+- [x] 新增 `tests/e2e/test_evo_experience.py`（8 条 e2e）、`tests/e2e/test_contract.py` 经验条目
+      形状契约与 `tests/cli/test_cli_features.py` shell 查询用例，共 10 条新用例并完成三轮反向
+      自查（禁用沉淀 / 禁用注入 / 禁用匹配）。
+- [x] 更新 `FEATURES.md`、`docs/specs/evo-scenarios.md`、`docs/specs/cli-scenarios.md`、README、
+      USER-GUIDE、CHANGELOG、验收矩阵与当前基线计数（`952 passed, 6 skipped`），新增验收记录
+      [`docs/acceptance/p110-experience-deposition.md`](acceptance/p110-experience-deposition.md)。
+
+### 非目标
+
+- 不实现 `F-EVO-002` ～ `F-EVO-006` 的进化提案、回归门禁、边界、版本回滚与冻结进化。
+- 不新增模型调用、不改变录制格式/版本（保持 `version=1` 且无新字段）、不新增 HTTP 路由或错误码，
+  不改任务状态机既有语义、依赖或版本号；不创建 tag。
+- 不引入真实墙钟时间戳或随机内容到经验条目，确保回放与对比确定性重建同一份经验库。
+
+### 执行结果（2026-12-21）
+
+- 新增用例：`tests/e2e/test_evo_experience.py` 8 条（`F-EVO-001-a` ～ `h`）、
+  `tests/e2e/test_contract.py::test_contract_org_experiences_have_the_documented_shape`、
+  `tests/cli/test_cli_features.py::test_shell_experiences_query_delegates_to_the_api`（`i`）。
+- 定向回归：`tests/e2e/test_agent.py tests/e2e/test_rec.py tests/e2e/test_rec_stability.py
+  tests/e2e/test_life_idle.py tests/e2e/test_comm_state_budget.py tests/cli`：
+  `386 passed, 1 skipped in 26.78s`。
+- 反向自查一：将 `TaskTable` 的经验钩子临时置空后，经验相关 e2e 8 条与契约形状用例全部失败
+  （`9 failed in 0.09s`）；恢复后全绿。
+- 反向自查二：将 `AgentRunner._llm_turn` 的经验注入临时置空后，`test_F_EVO_001_f/g` 2 条失败
+  （`2 failed, 6 passed in 0.12s`），确认决策上下文引用断言打在真实注入路径；恢复后全绿。
+- 反向自查三：让 `ExperienceBook.matching` 直接返回空列表后，`test_F_EVO_001_f/g` 同样 2 条失败
+  （`2 failed, 6 passed in 0.11s`），确认关键词匹配真实生效；恢复后全绿。
+- 全量测试（独占执行）：`952 passed, 6 skipped in 105.18s (0:01:45)`（958 条收集）；文档计数、
+  CLI 示例/参考、验收矩阵与健康度检查同步通过；`check_trace.py --all` 显示 `F-EVO-001` 已从
+  “尚无测试的功能点”列表消失（MVP `51/51`，其余 25 个 `[V2]` / `[后续]` 功能点按既有基线未覆盖）。
+- 验收记录：[`docs/acceptance/p110-experience-deposition.md`](acceptance/p110-experience-deposition.md)。

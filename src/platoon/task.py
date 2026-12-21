@@ -15,6 +15,7 @@ from .errors import (
     InvalidTransition,
     PlatoonError,
 )
+from .experience import ExperienceBook
 
 _ALLOWED_TRANSITIONS = {
     ("accepted", "running"),
@@ -123,8 +124,13 @@ class Task:
 class TaskTable:
     """按创建顺序保存任务，并把所有状态转换收口到这里。"""
 
-    def __init__(self, recorder: Any | None = None) -> None:
+    def __init__(
+        self,
+        recorder: Any | None = None,
+        experience: ExperienceBook | None = None,
+    ) -> None:
         self._recorder = recorder
+        self._experience = experience
         self._tasks: dict[str, Task] = {}
 
     def create(
@@ -177,6 +183,8 @@ class TaskTable:
         task.state = new_state
         task.revision += 1
         self._record_state(task)
+        if task.state == "succeeded" and self._experience is not None:
+            self._experience.record_success(task)
         return task
 
     def add_progress(self, task_id: str, text: str) -> None:
@@ -200,6 +208,8 @@ class TaskTable:
             raise InvalidTransition(f"任务 {task_id} 不在 delivered 状态，不能打回")
         task.rejections += 1
         task.rejection_reasons.append(reason)
+        if self._experience is not None:
+            self._experience.record_rejection(task, reason)
         if task.rejections > max_rejections:
             task = self.transition(task_id, "degraded")
             return self.transition(task_id, "awaiting_human")
@@ -211,7 +221,10 @@ class TaskTable:
             task = self.transition(task_id, "running")
         task.failure_reason = reason
         task.result = None
-        return self.transition(task_id, "failed")
+        failed = self.transition(task_id, "failed")
+        if self._experience is not None:
+            self._experience.record_failure(failed, reason)
+        return failed
 
     def cancel(self, task_id: str, *, reason: str | None = None) -> list[Task]:
         """递归取消任务，返回本次被取消的任务（子任务在前）。"""

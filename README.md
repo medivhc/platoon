@@ -8,7 +8,7 @@
 > token 邀请与浏览器接受页、成员分页筛选、移除/角色变更与可查询审计日志；
 > HTTP 渠道提供 `/metrics`（JSON/Prometheus）与 `/dashboard` 发布后监控视图。
 
-> 仓库按 spec-driven TDD 推进，当前 `942 passed, 6 skipped`，MVP 功能点覆盖 `51/51`。
+> 仓库按 spec-driven TDD 推进，当前 `952 passed, 6 skipped`，MVP 功能点覆盖 `51/51`。
 
 **第一次使用按这个顺序走：**
 
@@ -560,6 +560,7 @@ python scripts/rolling_upgrade.py status --root /srv/platoon --json  # 升级/�
 - [P107 从模板生成组织声明](docs/acceptance/p107-org-template.md)：`platoon template` 列出内置“软件小队”模板或生成可直接校验/启动的组织声明，支持 stdout/文件输出、已有文件保护与 `--force`、稳定 JSON 摘要及参数/IO 错误契约
 - [P108 按需激活与休眠](docs/acceptance/p108-agent-idle-sleep.md)：可选 `lifecycle.idle_timeout_s` 与单角色覆盖控制 agent 空闲后从 `active` 回到 `standby` 并记录 `agent_slept`，休眠期间不调用模型、不消耗预算，新任务可自动唤醒，旧录制按默认 0 兼容
 - [P109 平级协作请求](docs/acceptance/p109-collab-request.md)：`collab_request` / `collab_respond` 不转移责任的协作、接受/拒绝/超时拒绝、任务 `collaborations` 追溯、`supervision.collab_timeout_s`、录制回放/对比与旧录制兼容
+- [P110 经验沉淀](docs/acceptance/p110-experience-deposition.md)：任务成功、被打回或失败时向执行方经验库确定性追加带来源任务 ID 的条目；同类任务在非脚本模型决策上下文中引用最近三条匹配经验；`org.experiences()` 与 CLI `experiences <agent>` 可查询任一角色经验库；不新增模型调用、不改录制格式并支持回放/对比重建
 - [发布后监控指标](docs/OPS.md)：健康、审批积压、预算、任务失败与性能基线的采集方式、告警线与排查入口
 - [性能基准](docs/benchmarks.md)：启动/任务延迟、spec / 决策 / pipeline 分层基准与回归观察
 - [发布工程](docs/RELEASE.md)：版本校验、构建、一键安装、安装后 smoke 与一键验收
@@ -688,7 +689,7 @@ Platoon 采用 [Apache-2.0](LICENSE)。你可以闭源修改、再分发和商�
   webhook 与回放对比；长稳实测 40 轮任务 + 10 轮重派、8 轮远程 CLI 审批、12 轮 CLI
   run/replay/compare 全部通过且内存平稳（服务 RSS 约 27.2–27.8 MiB）。修复非 ASCII 令牌头
   返回 500 与空目标/缺失选项值静默写入录制两项 P2（新增 4 条回归测试）；全量
-  `942 passed, 6 skipped`（101.41s）。
+  `952 passed, 6 skipped`（101.41s）。
 
 ## P107 验收记录（2026-12-21）
 
@@ -699,7 +700,7 @@ Platoon 采用 [Apache-2.0](LICENSE)。你可以闭源修改、再分发和商�
   已有文件默认拒绝且需 `--force` 覆盖、`--json` 稳定摘要；非法模板名/混用参数按参数错误
   （退出码 2，指向 `platoon template --help`）拒绝，目录/已有文件/父目录缺失按 `cli_error`
   + `提示：`（退出码 1）报告且无副作用、无 traceback；新增 10 条 CLI 用例，全量
-  `942 passed, 6 skipped`。
+  `952 passed, 6 skipped`。
 
 ## P108 验收记录（2026-12-21）
 
@@ -711,7 +712,7 @@ Platoon 采用 [Apache-2.0](LICENSE)。你可以闭源修改、再分发和商�
   `suspended` / `exited` 不被空闲计时改写。`platoon validate --json` 报告全局与各角色生效
   阈值；非法配置按 `invalid_org_spec` 拒绝并指出字段位置。录制保留已配置的 `lifecycle`
   与角色覆盖字段，旧录制缺省按 `0` 兼容回放与对比；新增 18 条真实 e2e 用例，全量
-  `942 passed, 6 skipped`。
+  `952 passed, 6 skipped`。
 
 ## P109 验收记录（2026-12-21）
 
@@ -721,4 +722,16 @@ Platoon 采用 [Apache-2.0](LICENSE)。你可以闭源修改、再分发和商�
   或拒绝，超时未答复由 `supervision.collab_timeout_s` 自动转为 `rejected` / `reason="timeout"`；
   请求与最新结果出现在发起任务快照的 `collaborations` 追溯列表里。被拒绝的动作返回稳定错误
   且无副作用，回放按录制顺序确定性重放超时、不凭空超时，旧录制缺少新字段时按空列表归一化兼容。
-  新增 13 条真实 e2e 用例 + 契约快照同步 + 两轮反向自查；全量 `942 passed, 6 skipped`（948 条收集）。
+  新增 13 条真实 e2e 用例 + 契约快照同步 + 两轮反向自查；全量 `952 passed, 6 skipped`（958 条收集）。
+
+## P110 验收记录（2026-12-21）
+
+- [P110 经验沉淀](docs/acceptance/p110-experience-deposition.md)：
+  任务成功完成、交付被打回或失败时，任务状态机确定性地向执行方 agent 的经验库追加一条
+  带来源任务 ID 的经验（`id` / `agent` / `task` / `kind` / `goal` / `acceptance` /
+  `reason` / `summary`）；取消不沉淀。`org.experiences(agent)` 与交互式 shell
+  `experiences <agent>` 可查询任一角色经验库，未知角色返回 `unknown_agent`。非脚本模型
+  决策上下文按目标关键词匹配最近最多 3 条同类经验并以“历史经验：”段落注入，无匹配时
+  不添加段落；经验沉淀不新增模型调用、不消耗预算，回放与对比从任务状态转换确定性重建
+  同一份经验库且录制格式保持 `version=1`；新增 10 条 e2e/契约/CLI 用例，全量
+  `952 passed, 6 skipped`。

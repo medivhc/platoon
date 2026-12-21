@@ -72,6 +72,19 @@ USAGE_FIELDS = {
     "utilization",
 }
 
+# OrgHandle.experiences() 每个条目的字段（F-EVO-001）。
+EXPERIENCE_FIELDS = {
+    "id",
+    "agent",
+    "task",
+    "kind",
+    "goal",
+    "acceptance",
+    "reason",
+    "summary",
+}
+EXPERIENCE_KINDS = {"success", "rejection", "failure"}
+
 
 def _run_minimal_loop(launch, model):
     """pm 委派 → dev 交付 → pm 验收并交付给人类，产生消息/任务事件/模型调用。"""
@@ -304,6 +317,35 @@ def test_contract_org_cancel_reports_stable_error_codes(launch, model):
 
     expect_error(lambda: org.cancel(root), "task_already_ended")
     expect_error(lambda: org.cancel("t-does-not-exist"), "unknown_task")
+
+
+@pytest.mark.later
+@pytest.mark.feature("F-EVO-001")
+def test_contract_org_experiences_have_the_documented_shape(launch, model):
+    org = launch()
+    assert org.experiences() == []
+    for name in org.agents():
+        assert org.experiences(name) == []
+    expect_error(lambda: org.experiences("nobody"), "unknown_agent")
+
+    model.script("dev", turn("deliver", status="failure", reason="缺少错误处理"))
+    tid = org.submit("实现登录接口", "单测全部通过", to="dev")
+    org.wait_task(tid, "failed")
+
+    entries = org.experiences("dev")
+    assert len(entries) == 1
+    entry = entries[0]
+    assert set(entry) == EXPERIENCE_FIELDS, f"经验条目字段漂移：{sorted(entry)}"
+    assert entry["id"] == "e1"
+    assert entry["agent"] == "dev"
+    assert entry["task"] == tid
+    assert entry["kind"] in EXPERIENCE_KINDS
+    assert entry["goal"] == "实现登录接口"
+    assert entry["acceptance"] == "单测全部通过"
+    assert entry["reason"] == "缺少错误处理"
+    assert isinstance(entry["summary"], str) and entry["summary"]
+    assert org.experiences("pm") == []
+    assert org.experiences() == [entry]
 
 
 # ---------------------------------------------------------------- REC ----

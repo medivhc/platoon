@@ -7,6 +7,7 @@ from dataclasses import dataclass, field
 from typing import Any, Protocol
 
 from .errors import ACTION_NAMES
+from .experience import KIND_LABELS
 
 
 class LLMProvider(Protocol):
@@ -92,6 +93,7 @@ class DecisionLoop:
         progress: list[str] | None = None,
         rejection_reasons: list[str] | None = None,
         knowledge: list[dict[str, Any]] | None = None,
+        experiences: list[dict[str, Any]] | None = None,
         last_action_result: dict[str, Any] | None = None,
         instruction: str | None = None,
     ) -> list[dict[str, str]]:
@@ -125,6 +127,12 @@ class DecisionLoop:
             lines.extend(
                 f"- {item['key']} = {item['value']} (version {item['version']})" for item in knowledge
             )
+
+        if experiences:
+            lines.append("历史经验：")
+            for item in experiences:
+                label = KIND_LABELS.get(str(item.get("kind")), str(item.get("kind")))
+                lines.append(f"- [{label}] {item.get('summary', '')}（来自任务 {item.get('task', '')}）")
 
         if last_action_result is not None:
             lines.append(f"上一个动作结果：{_dump(last_action_result)}")

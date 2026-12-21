@@ -27,6 +27,7 @@ from .errors import (
     TERMINAL_TASK_STATES,
     PlatoonError,
 )
+from .experience import ExperienceBook, select_experiences
 from .ids import Ids
 from .kb import KnowledgeBase, KnowledgeEntry
 from .llm import LLMProvider
@@ -75,6 +76,7 @@ class Org:
     recorder: Recorder
     scheduler: Scheduler
     tasks: TaskTable
+    experience_book: ExperienceBook
     bus: ChannelBus
     kb: KnowledgeBase
     budgets: BudgetBook
@@ -109,8 +111,9 @@ class Org:
         self.membership = MemberRegistry(seed, store=self.record_dir / "members.json")
         self.membership.record_system("org.launch", spec.name, {"roles": len(spec.roles)})
         self.scheduler = Scheduler(self.clock)
-        self.tasks = TaskTable(self.recorder)
         self.collabs = CollabTable()
+        self.experience_book = ExperienceBook()
+        self.tasks = TaskTable(self.recorder, self.experience_book)
         self.kb = KnowledgeBase(
             {
                 entry.key: KnowledgeEntry(
@@ -138,8 +141,7 @@ class Org:
                 root=self.record_dir / "workspaces" / _safe_name(spec.name),
             )
         self.agents_by_name = {}
-        self._started = False
-        self._stopped = False
+        self._started = self._stopped = False
         self._stop_hooks: list[Any] = []
         # 回放时由 Replayer 预置录制中的人类操作；在录制记录的输入边界注入。
         self._replay_actions: list[dict[str, Any]] = []
@@ -164,6 +166,7 @@ class Org:
             },
             "supervisor": {"state": "normal", "reason": None, "task": None, "events": []},
             "violations": {},
+            "experiences": [],
         }
         self.scheduler.event_handler = self._handle_event
         self.scheduler.tick_handler = self._on_tick
@@ -355,6 +358,9 @@ class Org:
             return copy.deepcopy(snapshot["agents"][agent])
         except KeyError:
             raise PlatoonError(ERR_UNKNOWN_AGENT, reason=f"未定义角色 {agent}") from None
+
+    def experiences(self, agent: str | None = None) -> list[dict[str, Any]]:
+        return select_experiences(self._snapshot.get("experiences", []), agent, self.spec.roles)
 
     def metrics(self) -> dict[str, Any]:
         """聚合任务、审批、角色、预算与监督状态，供 HTTP UI/API 和外部采集器读取。
@@ -742,6 +748,7 @@ class Org:
             },
             "supervisor": self.supervisor_impl.snapshot(all_tasks),
             "violations": {name: self.supervisor_impl.violations(name) for name in self.spec.roles},
+            "experiences": self.experience_book.snapshot(),
         }
 
     def _task_snapshot(self, task: Any) -> dict[str, Any]:
@@ -791,6 +798,7 @@ class Org:
                 ids=self.ids,
                 bus=self.bus,
                 kb=self.kb,
+                experience=self.experience_book,
                 subordinates=frozenset(self.spec.subordinates(name)),
                 agents=frozenset(self.spec.roles),
                 notify=self._notify,

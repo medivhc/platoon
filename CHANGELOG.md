@@ -7,10 +7,19 @@
 
 ### 当前基线
 
-- 全量测试 `942 passed, 6 skipped`，MVP 功能点覆盖 `51/51`。
+- 全量测试 `952 passed, 6 skipped`，MVP 功能点覆盖 `51/51`。
 
 ### 新增
 
+- 经验沉淀（P110，F-EVO-001）：任务成功完成、交付被打回或失败时，任务状态机确定性地向
+  执行方 agent 的经验库追加一条带来源任务 ID 的条目（`id` / `agent` / `task` / `kind` /
+  `goal` / `acceptance` / `reason` / `summary`），取消不沉淀；`org.experiences(agent)` 与
+  交互式 shell `experiences <agent>` 可查询任一角色经验库，未知角色返回 `unknown_agent`。
+  非脚本模型决策上下文按任务目标关键词匹配该 agent 最近最多 3 条同类经验，以“历史经验：”
+  段落注入（含种类、摘要与来源任务 ID），无匹配时不添加段落；经验沉淀不新增模型调用、
+  不消耗预算，回放与对比从任务状态转换确定性重建同一份经验库，录制格式保持 `version=1`
+  且无需新增字段。新增 10 条 e2e / 契约 / CLI 用例。验收记录见
+  [`docs/acceptance/p110-experience-deposition.md`](docs/acceptance/p110-experience-deposition.md)。
 - 按需激活与休眠（P108，F-LIFE-002）：组织声明新增可选顶层 `lifecycle.idle_timeout_s`
   （非负有限数，默认 `0` 保持任务结束后立即回到待命）与角色级覆盖
   `roles.<name>.idle_timeout_s`。正数时 agent 在完成最后一个任务且无接受中/执行中任务后

@@ -78,6 +78,20 @@ class FakeOrg:
     def received(self, agent: str) -> list[dict[str, Any]]:
         return [{"channel": "org/eng", "payload": "hi", "agent": agent}]
 
+    def experiences(self, agent: str | None = None) -> list[dict[str, Any]]:
+        return [
+            {
+                "id": "e1",
+                "agent": agent or "pm",
+                "task": "t1",
+                "kind": "failure",
+                "goal": "实现登录接口",
+                "acceptance": "单测通过",
+                "reason": "缺少错误处理",
+                "summary": "任务 t1 失败（缺少错误处理）：实现登录接口",
+            }
+        ]
+
     def kb_get(self, key: str) -> str:
         return f"value:{key}"
 
@@ -153,10 +167,42 @@ def test_shell_queries_emit_machine_readable_state(
         "violations pm": {"agent": "pm", "violations": 0},
         "kb policy/code-style": "value:policy/code-style",
         "received pm": [{"channel": "org/eng", "payload": "hi", "agent": "pm"}],
+        "experiences pm": [
+            {
+                "id": "e1",
+                "agent": "pm",
+                "task": "t1",
+                "kind": "failure",
+                "goal": "实现登录接口",
+                "acceptance": "单测通过",
+                "reason": "缺少错误处理",
+                "summary": "任务 t1 失败（缺少错误处理）：实现登录接口",
+            }
+        ],
     }
     for line, expected in cases.items():
         _dispatch(org, line)
         assert json.loads(capsys.readouterr().out) == expected
+
+
+@pytest.mark.feature("F-EVO-001")
+def test_shell_experiences_query_delegates_to_the_api(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    org = FakeOrg(tmp_path)
+
+    _dispatch(org, "experiences dev")
+    [entry] = json.loads(capsys.readouterr().out)
+    assert entry["agent"] == "dev"
+    assert entry["task"] == "t1"
+    assert entry["kind"] == "failure"
+
+    assert cli._dispatch(org, "experiences", as_json=True) is True
+    captured = capsys.readouterr()
+    assert "cli_error" in captured.err
+    assert "experiences <agent>" in captured.err
+    assert cli._dispatch(org, "agents", as_json=True) is True
+    assert json.loads(capsys.readouterr().out) == [{"role": "pm", "state": "active"}]
 
 
 @pytest.mark.feature("F-CLI-005")

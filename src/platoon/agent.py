@@ -20,6 +20,7 @@ from .errors import (
     InternalError,
     PlatoonError,
 )
+from .experience import ExperienceBook
 from .ids import Ids
 from .kb import KnowledgeBase
 from .llm import DecisionLoop, LLMProvider
@@ -48,6 +49,7 @@ class AgentRunner:
         ids: Ids | None = None,
         bus: ChannelBus | None = None,
         kb: KnowledgeBase | None = None,
+        experience: ExperienceBook | None = None,
         subordinates: frozenset[str] = frozenset(),
         agents: frozenset[str] = frozenset(),
         notify: Callable[[str, dict[str, Any]], None] | None = None,
@@ -71,6 +73,7 @@ class AgentRunner:
         self._ids = ids
         self._bus = bus
         self._kb = kb
+        self._experience = experience
         self._subordinates = subordinates
         self._agents = agents
         self._notify = notify
@@ -175,12 +178,18 @@ class AgentRunner:
     def _llm_turn(self, task: Task | None, observation: dict[str, Any]) -> tuple[str, dict[str, Any] | None]:
         """走一次 LLM 决策；返回（状态，回合），状态为 ``turn`` / ``retry`` / ``stop``。"""
         loop = self._decision_loop()
+        experiences = (
+            self._experience.matching(self._name, task.goal)
+            if self._experience is not None and task is not None
+            else None
+        )
         messages = loop.build_messages(
             task=task,
             observation=observation,
             progress=list(task.progress) if task is not None else None,
             rejection_reasons=list(task.rejection_reasons) if task is not None else None,
             knowledge=self._kb.read_history(self._name) if self._kb is not None else None,
+            experiences=experiences,
             last_action_result=observation if observation.get("event") == "action_result" else None,
             instruction=observation.get("text") if observation.get("event") == "instruction" else None,
         )

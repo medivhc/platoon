@@ -259,6 +259,23 @@ agent 可以按所需能力发起协作请求，而不必指定对象。系统�
 ### F-EVO-001 经验沉淀 [V2]
 每个 agent 在任务结束后，尤其是被打回或失败后，会总结经验写入自己的经验库，之后执行同类任务时参考这些经验。用户可以查看任一 agent 的经验库，以及每条经验来自哪个任务。
 
+沉淀由任务状态转换确定性触发，不新增模型调用、不消耗预算，也不改变录制格式与版本：
+任务成功完成（验收通过或成功交付给人类）记为 `success`；交付被打回记为 `rejection`
+并记录打回原因；任务失败记为 `failure` 并记录 `failure_reason`（含交付失败、预算耗尽、
+无效输出、执行方失联、违规暂停、崩溃、模型不可用等）；取消（含组织停止时的被动取消）不沉淀。
+经验写入任务执行方（`assignee`）自己的经验库，每条经验包含：`id`（全组织按沉淀顺序递增，
+`e1`、`e2`…）、`agent`、`task`（来源任务 ID）、`kind`（`success` / `rejection` / `failure`）、
+`goal`、`acceptance`、`reason`（成功为 `null`）与 `summary`（确定性中文摘要）。
+`org.experiences(agent)` 返回该 agent 的经验列表（按沉淀顺序，深拷贝，未知角色抛
+`unknown_agent`），不传 `agent` 返回全部经验；交互式 shell 提供 `experiences <agent>` 查询
+（`--json` 输出机器可读 JSON）。
+
+非脚本模型每次决策时，系统按当前任务目标与经验目标的关键词匹配历史经验：关键词为小写
+ASCII 字母数字词（长度至少 2）与连续汉字的二元组（单个汉字取该字本身），共享至少一个
+关键词即视为同类任务；按最近沉淀优先最多取 3 条，以“历史经验：”段落注入决策上下文
+（含种类、摘要与来源任务 ID）。没有匹配经验时不添加该段落；脚本模型不读取上下文，但同样
+沉淀经验。回放与对比由任务状态转换确定性地重建同一份经验库，旧录制无需新增字段即可兼容。
+
 ### F-EVO-002 自我改进提案 [V2]
 agent 可以基于经验，提出对自身工作方式（工作说明、工具使用习惯）的修改，形成一份带版本号的进化提案。
 
@@ -402,7 +419,7 @@ agent 每次决策时都能看到：当前任务的目标与验收标准、此�
 
 ### F-CLI-004 查询组织、任务与监督状态 [MVP]
 交互式 shell 可以查询 `agents`、`tree`、`tasks`、`task <id>`、`budget`、`usage`、`supervisor`、
-`violations`、`approvals`、`kb` 与 `received`。查询不改变组织状态；`--json` 让所有查询输出机器可读 JSON。
+`violations`、`approvals`、`kb`、`received` 与 `experiences <agent>`。查询不改变组织状态；`--json` 让所有查询输出机器可读 JSON。
 
 ### F-CLI-005 人工接管、取消与发布 [MVP]
 交互式 shell 可以执行 `submit`、`cancel`、`takeover` 与 `publish`，语义与 `platoon.api` 的人类操作一致。

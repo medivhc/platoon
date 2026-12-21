@@ -73,7 +73,7 @@
 
 **Given** 已启动的组织  
 **When** 在 shell 中依次执行 `agents`、`tree`、`tasks`、`task <id>`、`budget`、`usage`、
-`supervisor`、`violations <agent>`、`kb <key>`、`received <agent>`  
+`supervisor`、`violations <agent>`、`kb <key>`、`received <agent>`、`experiences <agent>`  
 **Then** 每条命令都有输出，且不改变组织状态；带 `--json` 时输出可被脚本解析。
 
 ## F-CLI-005 人工接管、取消与发布

@@ -83,8 +83,8 @@ python tools/check_trace.py              # 可追溯性：每个 [MVP] 功能点
 在当前分支上的预期结果（与本指南编写时一致）：
 
 ```text
-942 passed, 6 skipped                   # 不设置 PLATOON_PENDING
-942 passed, 6 skipped                   # PLATOON_PENDING=xfail
+952 passed, 6 skipped                   # 不设置 PLATOON_PENDING
+952 passed, 6 skipped                   # PLATOON_PENDING=xfail
 功能点 89 个，其中 MVP 51 个；已有测试覆盖的 MVP：51/51
 ```
 
@@ -258,6 +258,7 @@ finally:
 | `cancel(task_id, *, actor=None)` | 可用 | 递归取消任务及其未结束子任务；member 只能取消自己发起的任务 |
 | `publish(channel, body, *, actor=None)` | 可用 | 成员向频道发布消息 |
 | `received(agent)` | 可用 | 返回该 agent 收到过的 `[{channel, body}]` |
+| `experiences(agent=None)` | 可用 | 返回经验库条目 `[{id, agent, task, kind, goal, acceptance, reason, summary}]`，按沉淀顺序排列；不传 agent 返回全部；未知 agent 抛 `unknown_agent`（F-EVO-001） |
 | `kb_get(key)` | 可用 | 返回 `{value, version, owner}`；不存在抛 `kb_not_found` |
 | `budget(agent=None)` | 可用 | 返回 `{used, limit}`；不传 agent 返回全组织合计；未知 agent 抛 `unknown_agent` |
 | `usage(agent=None)` | 可用 | 预算与用量明细：`used/limit/remaining/model_calls/model_cost/spend/utilization` |
@@ -393,7 +394,7 @@ platoon errors --category member --json
   提供候选声明或脚本后，输出任务状态、打回次数、结果、失败原因、预算与模型调用次数差异。
   有差异仍以退出码 `0` 返回，便于脚本读取；录制非法才是 `invalid_recording`（退出码 2）。
 - 交互式 shell 提供 `agents`、`tree`、`tasks`、`task <id>`、`submit`、`cancel`、`takeover`、
-  `publish`、`received`、`kb`、`budget`、`usage`、`supervisor`、`violations`、`approvals`、
+  `publish`、`received`、`experiences`、`kb`、`budget`、`usage`、`supervisor`、`violations`、`approvals`、
   `export`、`recording`、`stop`；以及成员命令 `whoami`、`members`、`member`、`invite`、`invitations`、
   `accept`、`revoke`、`remove`、`role`、`permissions`、`audit` 和切换身份的 `su <member>`。
   `approvals` 直接列出等待人工接管的任务，在 `reason` 中给出连续打回次数与最近一次打回原因，
@@ -1098,6 +1099,23 @@ HTTP 端点的请求/响应结构与字段枚举由
   值和版本都不变，重读后带上新的 `base_version` 重试即可。不带 `base_version` 时保持原有覆盖语义。
 - 实现见 [`src/platoon/kb.py`](../src/platoon/kb.py)。
 
+### 8.4 经验沉淀（F-EVO-001，已实现）
+
+- 任务状态转换确定性地向执行方（`assignee`）自己的经验库追加一条经验，不调用模型、
+  不消耗预算：验收通过或成功交付给人类记 `kind="success"`；交付被打回记 `kind="rejection"`
+  并带打回原因；任务失败记 `kind="failure"` 并带 `failure_reason`（交付失败、预算耗尽、
+  无效输出、执行方失联、违规暂停、崩溃、模型不可用等）；取消（含组织停止时的被动取消）不沉淀。
+- 每条经验包含 `id`（全组织按沉淀顺序递增，`e1`、`e2`…）、`agent`、`task`（来源任务 ID）、
+  `kind`、`goal`、`acceptance`、`reason`（成功为 `null`）与确定性中文 `summary`。
+- `org.experiences(agent=None)` 返回深拷贝列表；不传 agent 返回全部，未知角色抛 `unknown_agent`。
+  交互式 shell 用 `experiences <agent>` 查询，加 `--json` 输出机器可读 JSON。
+- 非脚本模型每次决策时，系统按当前任务目标与经验目标的关键词匹配（小写 ASCII 字母数字词
+  长度至少 2，汉字取二元组、单字取本身；共享至少一个关键词即同类），按最近沉淀优先最多取
+  3 条，以“历史经验：”段落注入决策上下文（含种类、摘要与来源任务 ID）；没有匹配经验时不添加
+  该段落。脚本模型不读取上下文，但同样沉淀经验。
+- 回放与对比由任务状态转换确定性地重建同一份经验库，录制格式保持 `version=1` 且无需新增字段；
+  实现见 [`src/platoon/experience.py`](../src/platoon/experience.py)。
+
 ---
 
 ## 9. 编写一条 scripted e2e 用例（当前推荐的试用方式）
@@ -1154,7 +1172,7 @@ python tools/check_trace.py      # 确认你引用的功能点 ID 真实存在
 ## 10. 当前能力边界
 
 下表是当前代码的真实状态（1.2.0 正式发布）。完整测试全绿：
-**942 passed / 6 skipped**（不设置 `PLATOON_PENDING` 也全绿，没有 xfailed；跳过项为 Windows 专用脚本用例、无 PowerShell 时的语法解析用例与 API 已存在的自检）。
+**952 passed / 6 skipped**（不设置 `PLATOON_PENDING` 也全绿，没有 xfailed；跳过项为 Windows 专用脚本用例、无 PowerShell 时的语法解析用例与 API 已存在的自检）。
 
 ### 已实现
 
@@ -1200,6 +1218,9 @@ python tools/check_trace.py      # 确认你引用的功能点 ID 真实存在
   浏览器邀请接受页、成员列表分页与筛选、成员移除与角色变更、最后 owner 保护、按成员记录任务
   发起者，以及持久化审计日志（`record_dir/members.json` 快照 + `members.audit.jsonl` 追加日志，
   重启与并发命令安全；角色变更可按 `member.role` 查询）
+- 经验沉淀（F-EVO-001）：任务成功、被打回或失败时向执行方经验库追加带来源任务 ID 的确定性
+  条目，取消不沉淀；`org.experiences(agent)` 与 shell `experiences <agent>` 可查询任一角色；
+  同类任务在非脚本模型决策上下文中引用最近最多 3 条匹配经验，回放/对比可确定性重建
 - 组织模板：`platoon template` 列出内置模板（“软件小队” `software-team`：`pm` / `dev` / `qa`），
   或生成可直接 `platoon validate` / `platoon run` 的确定性组织声明；支持 stdout、`--output`
   写文件、已有文件 `--force` 覆盖保护与 `--json` 稳定摘要（F-ORG-005）

@@ -83,8 +83,10 @@ python tools/check_trace.py              # 可追溯性：每个 [MVP] 功能点
 在当前分支上的预期结果（与本指南编写时一致）：
 
 ```text
-974 passed, 6 skipped                   # 不设置 PLATOON_PENDING
-974 passed, 6 skipped                   # PLATOON_PENDING=xfail
+975 passed, 6 skipped                   # 不设置 PLATOON_PENDING
+975 passed, 6 skipped                   # PLATOON_PENDING=xfail
+975 passed, 6 skipped                   # 不设置 PLATOON_PENDING
+975 passed, 6 skipped                   # PLATOON_PENDING=xfail
 功能点 89 个，其中 MVP 51 个；已有测试覆盖的 MVP：51/51
 ```
 
@@ -174,7 +176,7 @@ models:                     # 可选：具名模型档位（F-AGENT-002）
 | `supervision.max_rejections` | 否 | 打回上限，默认 `2` |
 | `supervision.max_violations` | 否 | 违规上限，默认 `2` |
 | `supervision.max_invalid_outputs` | 否 | 无效模型输出上限，默认 `2` |
-| `supervision.collab_timeout_s` | 否 | 平级协作请求超时秒数，正数，默认 `30.0`；超时未答复视为拒绝（F-COLLAB-001） |
+| `supervision.collab_timeout_s` | 否 | 平级协作请求超时秒数，有限正数，默认 `30.0`；`0`、负数、布尔、非数值或 `nan` / `inf` 按 `invalid_org_spec` 拒绝；超时未答复视为拒绝（F-COLLAB-001） |
 | `rate_limit.max_requests` | 否 | 每个窗口内允许的变更请求数，非负整数；`0` 或省略表示不限制 |
 | `rate_limit.window_s` | 否 | 限流窗口秒数，正数，默认 `60` |
 | `lifecycle.idle_timeout_s` | 否 | 空闲休眠秒数，非负有限数，默认 `0`（任务结束立即回到 `standby`）。正数时 agent 完成最后一个任务后保持 `active` 至多该秒数，到期回到 `standby` 并记录一条 `agent_slept` 监督事件；待命期间不调用模型、不消耗预算，新任务到达会自动激活 |
@@ -1183,7 +1185,8 @@ python tools/check_trace.py      # 确认你引用的功能点 ID 真实存在
 ## 10. 当前能力边界
 
 下表是当前代码的真实状态（1.2.0 正式发布）。完整测试全绿：
-**974 passed / 6 skipped**（不设置 `PLATOON_PENDING` 也全绿，没有 xfailed；跳过项为 Windows 专用脚本用例、无 PowerShell 时的语法解析用例与 API 已存在的自检）。
+**975 passed / 6 skipped**（不设置 `PLATOON_PENDING` 也全绿，没有 xfailed；跳过项为 Windows 专用脚本用例、无 PowerShell 时的语法解析用例与 API 已存在的自检）。
+**975 passed / 6 skipped**（不设置 `PLATOON_PENDING` 也全绿，没有 xfailed；跳过项为 Windows 专用脚本用例、无 PowerShell 时的语法解析用例与 API 已存在的自检）。
 
 ### 已实现
 

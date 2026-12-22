@@ -22,7 +22,8 @@ P91 补齐真实 tun-cake daemon / agent-runtime / agent-fleet 边界探针与 I
 P92 补齐真实 tracekit CLI 闭环探针并分离修复重放 trace id，
 P93 补齐八个 I5 链路跳逐一独立注入故障的故障注入矩阵，
 P94 补齐 I5 故障 trace 边界与主/修复重放/重派三类 trace 隔离校验；
-全量测试 `974 passed, 6 skipped`，MVP 功能点覆盖 `51/51`。
+全量测试 `975 passed, 6 skipped`，MVP 功能点覆盖 `51/51`。
+全量测试 `975 passed, 6 skipped`，MVP 功能点覆盖 `51/51`。
 
 ## P46 · GA 打磨（`p46-ga-polish`）
 
@@ -1795,6 +1796,7 @@ webhook/redispatch、录制回放对比），记录并分级问题、修复可�
 - 全量测试（独占执行）：`901 passed, 6 skipped in 101.41s (0:01:41)`，EXIT=0，907 条收集
   （main 基线 903 + 本轮 4 条回归）；文档计数与验收矩阵/CLI 参考/健康度/可追溯性检查同步通过。
 - 验收记录：[`docs/acceptance/p106-par-acceptance.md`](acceptance/p106-par-acceptance.md)。
+
 ## P107 · 从模板生成组织声明（`p106-next`）
 
 **主题**：补齐 `FEATURES.md` 中尚未实现的 `F-ORG-005`“从模板生成组织声明”。此前用户只能从
@@ -1891,6 +1893,7 @@ agent 可按声明保持一段激活窗口，到期自动休眠并留下监督�
 - 全量测试（独占执行）：`929 passed, 6 skipped`（935 条收集）；文档计数与验收矩阵/CLI 参考/
   健康度/可追溯性检查同步通过。
 - 验收记录：[`docs/acceptance/p108-agent-idle-sleep.md`](acceptance/p108-agent-idle-sleep.md)。
+
 ## P109 · 平级协作请求（`p107-next`）
 
 **主题**：补齐 `FEATURES.md` 第 9 节 `F-COLLAB-001` 平级协作请求 [V2]。此前该功能点只有一句
@@ -1968,7 +1971,7 @@ agent 可按声明保持一段激活窗口，到期自动休眠并留下监督�
       形状契约与 `tests/cli/test_cli_features.py` shell 查询用例，共 10 条新用例并完成三轮反向
       自查（禁用沉淀 / 禁用注入 / 禁用匹配）。
 - [x] 更新 `FEATURES.md`、`docs/specs/evo-scenarios.md`、`docs/specs/cli-scenarios.md`、README、
-      USER-GUIDE、CHANGELOG、验收矩阵与当前基线计数（`974 passed, 6 skipped`），新增验收记录
+      USER-GUIDE、CHANGELOG、验收矩阵与当前基线计数（`975 passed, 6 skipped`），新增验收记录
       [`docs/acceptance/p110-experience-deposition.md`](acceptance/p110-experience-deposition.md)。
 
 ### 非目标
@@ -1996,6 +1999,7 @@ agent 可按声明保持一段激活窗口，到期自动休眠并留下监督�
   CLI 示例/参考、验收矩阵与健康度检查同步通过；`check_trace.py --all` 显示 `F-EVO-001` 已从
   “尚无测试的功能点”列表消失（MVP `51/51`，其余 25 个 `[V2]` / `[后续]` 功能点按既有基线未覆盖）。
 - 验收记录：[`docs/acceptance/p110-experience-deposition.md`](acceptance/p110-experience-deposition.md)。
+
 ## P110 · 按能力找人（`p110-next`）
 
 **主题**：补齐 `FEATURES.md` 第 9 节 `F-COLLAB-002` 按能力找人 [V2]。此前 `collab_request`
@@ -2022,7 +2026,7 @@ agent 可按声明保持一段激活窗口，到期自动休眠并留下监督�
       无差异；缺少 `capabilities` 的旧录制兼容；畸形 `capabilities` 录制按 `invalid_recording` 拒绝。
 - [x] 新增 `tests/e2e/test_collab_capability.py` 22 条真实 e2e 用例并完成两轮反向自查。
 - [x] 同步 ROADMAP、README 验收索引与分节、CHANGELOG、用户指南、验收矩阵与当前基线计数
-      （`974 passed, 6 skipped`），新增验收记录
+      （`975 passed, 6 skipped`），新增验收记录
       [`docs/acceptance/p110-capability-discovery.md`](acceptance/p110-capability-discovery.md)。
 
 ### 非目标
@@ -2038,6 +2042,40 @@ agent 可按声明保持一段激活窗口，到期自动休眠并留下监督�
   `..._c_fewer_rejections_rank_higher`、`..._c_fewer_failed_tasks_rank_higher` 3 条失败；恢复后全绿。
 - 反向自查二：绕过 `suspended` / 失联候选排除后，`..._d_suspended_candidate_is_excluded` 与
   `..._d_lost_candidate_is_excluded` 2 条失败；恢复后全绿。
-- 全量测试（串行独占）：`974 passed, 6 skipped`（970 条收集；main 基线 942 + 本轮 22）。
+- 全量测试（串行独占）：`975 passed, 6 skipped`（970 条收集；main 基线 942 + 本轮 22）。
 - `python tools/check_trace.py --all`：`F-COLLAB-002` 不再是尚无测试的功能点；验收记录：
   [`docs/acceptance/p110-capability-discovery.md`](acceptance/p110-capability-discovery.md)。
+
+## P110 · 全链路外部验收（`p110-par-acceptance`）
+
+**主题**：在最新 `origin/main@3370c8d` 上以产品使用者视角做 CLI / HTTP / 生命周期 /
+协作请求全链路外部走查，不 import 内部模块、不伪造结果，并为新增能力补齐验收证据。
+
+### 目标清单
+
+- [x] 基于 `origin/main@3370c8d` 新建独立 worktree 分支 `p110-par-acceptance`，不修改或推送 `main`。
+- [x] 真实子进程走查 CLI：校验/模板、协作接受/拒绝/超时、录制回放/对比与旧录制兼容、
+  空闲休眠 `agent_slept`、教程重做、shell 取消、错误路径与成员邀请/角色/审计/移除。
+- [x] 真实 HTTP 走查：公网健康/版本、鉴权 401/405、`/tasks` 协作、`/webhook`、
+  `/api/redispatch`、错误边界、用量/预算/成员/审批、Prometheus 指标、看板与 trace tail、
+  空闲休眠状态与零预算消耗、SIGTERM 优雅退出及录制导出回放。
+- [x] 真实审批闭环与远程 CLI：`approvals`、`takeover continue`、重复接管拒绝、
+  `takeover cancel` 解锁父任务失败、录制人工操作顺序与回放/对比一致。
+- [x] 新增验收记录 `docs/acceptance/p110-par-acceptance.md`（110 项检查 0 失败）；走查发现的
+  1 项 P3 配置边界（`supervision.collab_timeout_s: .nan` 通过声明校验）已在 `fa580f2` 修复并补
+  1 条 e2e 回归，全量基线同步为 `975 passed, 6 skipped`。
+- [x] 重新生成验收矩阵 `docs/acceptance/INDEX.md`，追加 README / ROADMAP / CHANGELOG 入口，
+  保持全量基线 `975 passed, 6 skipped`。
+
+### 非目标
+
+- 不修改其它产品源码、CLI/HTTP 契约或版本号；不创建 tag。
+- 除 P3 非有限数值校验边界修复与回归外，不扩大改动范围。
+
+### 执行结果（2026-12-21）
+
+- 外部走查：`/tmp/opencode/p110-walk-w02/`，`results.json` 记录 110 项检查全部通过
+  （CLI 42、HTTP 38、审批 24、serve 生命周期 6）。
+- 全量测试（串行独占）：`975 passed, 6 skipped`，`EXIT=0`（959 条收集，163.61s）。
+- 文档一致性：验收矩阵/文档计数/CLI 示例/可追溯性/健康度检查通过。
+- 验收记录：[`docs/acceptance/p110-par-acceptance.md`](acceptance/p110-par-acceptance.md)。

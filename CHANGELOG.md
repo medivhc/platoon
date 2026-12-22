@@ -7,7 +7,8 @@
 
 ### 当前基线
 
-- 全量测试 `974 passed, 6 skipped`，MVP 功能点覆盖 `51/51`。
+- 全量测试 `975 passed, 6 skipped`，MVP 功能点覆盖 `51/51`。
+- 全量测试 `975 passed, 6 skipped`，MVP 功能点覆盖 `51/51`。
 
 ### 新增
 
@@ -66,6 +67,12 @@
   录制与回放按录制中的超时顺序确定性重放，不凭空超时，旧录制缺少 `collaborations` 时按空列表
   归一化兼容，`compare` 不因新字段分叉。新增 13 条真实 e2e 用例并同步任务/HTTP 闭合 schema 快照。
   验收记录见 [`docs/acceptance/p109-collab-request.md`](docs/acceptance/p109-collab-request.md)。
+- 全链路外部验收记录（P110，`p110-par-acceptance`）：在 `origin/main@3370c8d` 上用真实子进程与
+  HTTP 走查 110 项检查 0 失败，覆盖协作接受/拒绝/超时、录制回放与旧录制兼容、空闲休眠、
+  重做/取消/成员、审批接管继续与取消、指标及 SIGTERM 导出回放；走查发现的 P3
+  `supervision.collab_timeout_s: .nan` 非有限数值校验边界已在同一分支修复并补 1 条 e2e 回归，
+  全量基线同步为 `975 passed, 6 skipped`（959 条收集）。验收记录见
+  [`docs/acceptance/p110-par-acceptance.md`](docs/acceptance/p110-par-acceptance.md)。
 - 任务优先级与截止时间调度（P104，F-BUDGET-003）：任务新增可选 `priority`（整数，默认 `0`，
   数值越大越先执行）与 `deadline`（ISO 8601 字符串或 `null`，默认 `null`，快照保留原始文本）。
   同一 agent 同时收到多个任务时按 `priority` 降序、`deadline` 升序（按真实时间比较，正确处理

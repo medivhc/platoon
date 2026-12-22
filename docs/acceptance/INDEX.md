@@ -3,7 +3,7 @@
 本文件由 `python tools/acceptance_matrix.py --write` 从 `docs/acceptance/*.md`
 生成，`python tools/acceptance_matrix.py --check` 在 CI 中校验，请勿手改。
 
-当前共 **147** 篇记录，其中 **122** 篇带日期字段。
+当前共 **148** 篇记录，其中 **123** 篇带日期字段。
 新增记录后重新生成，矩阵会按文件名排序并逐篇链接。
 
 | 记录 | 分支 | 基线 | 日期 | 摘要 |
@@ -26,6 +26,7 @@
 | [`p11-release-e2e.md`](p11-release-e2e.md) | `p58-ga-acceptance` | — | — | — |
 | [`p110-capability-discovery.md`](p110-capability-discovery.md) | `p110-next` | `3370c8d` | 2026-12-21 | V2 能力补齐（`FEATURES.md` `F-COLLAB-002` 按能力找人） |
 | [`p110-experience-deposition.md`](p110-experience-deposition.md) | `p109-next` | `3370c8d` | 2026-12-21 | 能力补齐（FEATURES.md `F-EVO-001`，此前标记为 `[V2]` 且无实现、无测试） |
+| [`p110-par-acceptance.md`](p110-par-acceptance.md) | `p110-par-acceptance` | `3370c8d` | 2026-12-21 | 外部产品验收（CLI/HTTP/生命周期/协作请求全链路走查、边界分级与全量回归） |
 | [`p13-onboarding.md`](p13-onboarding.md) | `p13-onboarding` | `51fa587` | — | — |
 | [`p13-test-infra.md`](p13-test-infra.md) | `p13-test-infra` | — | 2026-12-12 | — |
 | [`p14-p3-loop.md`](p14-p3-loop.md) | `p14-p3-loop` | `330e812` | 2026-12-12 | — |

@@ -223,7 +223,8 @@ agent 可以向组织内任一其他 agent 发起协作请求（请教、评审�
   `declined`、超时为 `timeout`、接受时为 `null`；`timeout_s` 是该请求使用的超时秒数。
 - 发起任务的快照新增 `collaborations` 列表，按请求创建顺序记录该任务发出的全部协作请求及最新结果
   （接受/拒绝/超时都在其中），作为任务追溯链的一部分。
-- 超时时长由组织声明的 `supervision.collab_timeout_s` 配置（正数秒，默认 `30.0`）；超时未答复自动
+- 超时时长由组织声明的 `supervision.collab_timeout_s` 配置（有限正数秒，默认 `30.0`；`0`、负数、布尔、
+  非数值或 `nan` / `inf` 按 `invalid_org_spec` 拒绝）；超时未答复自动
   转为 `rejected`、`reason="timeout"`、`response=null`，并通知发起方。
 - 被请求方收到观察 `{"event": "collab_requested", "task": <发起方任务快照>, "request": <请求快照>}`。
   它用 `collab_respond {decision, response?}` 答复：`decision` 必须是 `accept` 或 `reject`，

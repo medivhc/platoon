@@ -426,3 +426,12 @@ def test_F_COLLAB_001_l_non_positive_collab_timeout_in_spec_is_rejected(launch, 
             lambda value=value: launch(spec.with_supervision(collab_timeout_s=value)),
             ERR_INVALID_ORG_SPEC,
         )
+
+
+@pytest.mark.feature("F-COLLAB-001")
+def test_F_COLLAB_001_l_non_finite_collab_timeout_in_spec_is_rejected(launch, spec):
+    for value in (float("nan"), float("inf"), float("-inf")):
+        expect_error(
+            lambda value=value: launch(spec.with_supervision(collab_timeout_s=value)),
+            ERR_INVALID_ORG_SPEC,
+        )

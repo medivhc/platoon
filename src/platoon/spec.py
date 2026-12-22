@@ -476,8 +476,13 @@ def validate_spec(data: Mapping[str, Any]) -> None:
             if field_name not in raw_supervision:
                 continue
             value = raw_supervision[field_name]
-            if isinstance(value, bool) or not isinstance(value, (int, float)) or value <= 0:
-                _invalid(f"supervision.{field_name}", f"{field_name} 必须是正数")
+            if (
+                isinstance(value, bool)
+                or not isinstance(value, (int, float))
+                or not math.isfinite(value)
+                or value <= 0
+            ):
+                _invalid(f"supervision.{field_name}", f"{field_name} 必须是正有限数")
 
     raw_lifecycle = data.get("lifecycle")
     if raw_lifecycle is not None:

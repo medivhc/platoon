@@ -260,6 +260,7 @@ _HELP = """\
   查询
     received <agent>           查看 agent 收到的频道消息
     experiences <agent>        查看 agent 的经验库
+    evolutions <agent>         查看 agent 的进化提案
     kb <key>                   读取共享知识
     budget [agent]             查询预算
     usage [agent]              查询预算与用量明细

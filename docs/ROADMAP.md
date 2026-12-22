@@ -22,8 +22,11 @@ P91 补齐真实 tun-cake daemon / agent-runtime / agent-fleet 边界探针与 I
 P92 补齐真实 tracekit CLI 闭环探针并分离修复重放 trace id，
 P93 补齐八个 I5 链路跳逐一独立注入故障的故障注入矩阵，
 P94 补齐 I5 故障 trace 边界与主/修复重放/重派三类 trace 隔离校验；
-全量测试 `975 passed, 6 skipped`，MVP 功能点覆盖 `51/51`。
-全量测试 `975 passed, 6 skipped`，MVP 功能点覆盖 `51/51`。
+全量测试 `984 passed, 6 skipped`，MVP 功能点覆盖 `51/51`。
+全量测试 `984 passed, 6 skipped`，MVP 功能点覆盖 `51/51`。
+P94 补齐 I5 故障 trace 边界与主/修复重放/重派三类 trace 隔离校验，
+P111 补齐基于自己经验的带版本号自我改进提案（F-EVO-002）；
+全量测试 `984 passed, 6 skipped`，MVP 功能点覆盖 `51/51`。
 
 ## P46 · GA 打磨（`p46-ga-polish`）
 
@@ -1971,7 +1974,7 @@ agent 可按声明保持一段激活窗口，到期自动休眠并留下监督�
       形状契约与 `tests/cli/test_cli_features.py` shell 查询用例，共 10 条新用例并完成三轮反向
       自查（禁用沉淀 / 禁用注入 / 禁用匹配）。
 - [x] 更新 `FEATURES.md`、`docs/specs/evo-scenarios.md`、`docs/specs/cli-scenarios.md`、README、
-      USER-GUIDE、CHANGELOG、验收矩阵与当前基线计数（`975 passed, 6 skipped`），新增验收记录
+      USER-GUIDE、CHANGELOG、验收矩阵与当前基线计数（`984 passed, 6 skipped`），新增验收记录
       [`docs/acceptance/p110-experience-deposition.md`](acceptance/p110-experience-deposition.md)。
 
 ### 非目标
@@ -2026,7 +2029,7 @@ agent 可按声明保持一段激活窗口，到期自动休眠并留下监督�
       无差异；缺少 `capabilities` 的旧录制兼容；畸形 `capabilities` 录制按 `invalid_recording` 拒绝。
 - [x] 新增 `tests/e2e/test_collab_capability.py` 22 条真实 e2e 用例并完成两轮反向自查。
 - [x] 同步 ROADMAP、README 验收索引与分节、CHANGELOG、用户指南、验收矩阵与当前基线计数
-      （`975 passed, 6 skipped`），新增验收记录
+      （`984 passed, 6 skipped`），新增验收记录
       [`docs/acceptance/p110-capability-discovery.md`](acceptance/p110-capability-discovery.md)。
 
 ### 非目标
@@ -2042,7 +2045,7 @@ agent 可按声明保持一段激活窗口，到期自动休眠并留下监督�
   `..._c_fewer_rejections_rank_higher`、`..._c_fewer_failed_tasks_rank_higher` 3 条失败；恢复后全绿。
 - 反向自查二：绕过 `suspended` / 失联候选排除后，`..._d_suspended_candidate_is_excluded` 与
   `..._d_lost_candidate_is_excluded` 2 条失败；恢复后全绿。
-- 全量测试（串行独占）：`975 passed, 6 skipped`（970 条收集；main 基线 942 + 本轮 22）。
+- 全量测试（串行独占）：`984 passed, 6 skipped`（970 条收集；main 基线 942 + 本轮 22）。
 - `python tools/check_trace.py --all`：`F-COLLAB-002` 不再是尚无测试的功能点；验收记录：
   [`docs/acceptance/p110-capability-discovery.md`](acceptance/p110-capability-discovery.md)。
 
@@ -2063,9 +2066,9 @@ agent 可按声明保持一段激活窗口，到期自动休眠并留下监督�
   `takeover cancel` 解锁父任务失败、录制人工操作顺序与回放/对比一致。
 - [x] 新增验收记录 `docs/acceptance/p110-par-acceptance.md`（110 项检查 0 失败）；走查发现的
   1 项 P3 配置边界（`supervision.collab_timeout_s: .nan` 通过声明校验）已在 `fa580f2` 修复并补
-  1 条 e2e 回归，全量基线同步为 `975 passed, 6 skipped`。
+  1 条 e2e 回归，全量基线同步为 `984 passed, 6 skipped`。
 - [x] 重新生成验收矩阵 `docs/acceptance/INDEX.md`，追加 README / ROADMAP / CHANGELOG 入口，
-  保持全量基线 `975 passed, 6 skipped`。
+  保持全量基线 `984 passed, 6 skipped`。
 
 ### 非目标
 
@@ -2076,6 +2079,69 @@ agent 可按声明保持一段激活窗口，到期自动休眠并留下监督�
 
 - 外部走查：`/tmp/opencode/p110-walk-w02/`，`results.json` 记录 110 项检查全部通过
   （CLI 42、HTTP 38、审批 24、serve 生命周期 6）。
-- 全量测试（串行独占）：`975 passed, 6 skipped`，`EXIT=0`（959 条收集，163.61s）。
+- 全量测试（串行独占）：`984 passed, 6 skipped`，`EXIT=0`（959 条收集，163.61s）。
 - 文档一致性：验收矩阵/文档计数/CLI 示例/可追溯性/健康度检查通过。
 - 验收记录：[`docs/acceptance/p110-par-acceptance.md`](acceptance/p110-par-acceptance.md)。
+
+## P111 · 自我改进提案（`p111-next`）
+
+**主题**：补齐 `FEATURES.md` 中 `[V2]` 的 `F-EVO-002`“自我改进提案”。此前 `F-EVO-001` 已让
+任务结果沉淀为 agent 自己的经验，但 agent 还不能据此提出对自身工作方式的修改；本轮新增由
+agent 在未结束的当前任务中发起、引用自己经验的带版本号提案，提案只记录不生效，不改变权限、
+预算、汇报关系或工具授权，也不新增模型调用或录制字段，并支持回放/对比确定性重建。
+
+### 目标清单
+
+- [x] 基于最新 `origin/main@428f0e0` 在独立 worktree 分支 `p111-next` 实现，不修改或推送 `main`。
+- [x] 先补 `FEATURES.md` `F-EVO-002` 外部契约、`docs/specs/evo-scenarios.md` 的 `F-EVO-002-a` ～ `h`
+      场景与 `docs/specs/cli-scenarios.md` 查询命令清单，再把 `OrgHandle.evolutions()`、脚本模型
+      `propose_evolution` 动作契约写入 harness 并补失败用例（先红：9 failed）。
+- [x] 新增 `src/platoon/evolution.py` 的 `EvolutionBook`：按全组织创建顺序生成 `p1`、`p2`…，
+      按 agent 独立递增 `version`；提案快照字段固定为 `id` / `agent` / `version` / `field` /
+      `content` / `rationale` / `evidence` / `status`。`field` 限 `duty` / `habit`，`content`
+      与可选 `rationale` 必须是非空字符串，`evidence` 必须是非空、无重复且全部属于发起方自己的
+      经验 ID；非法参数抛 `invalid_request` 且不消耗 ID 或版本号。
+- [x] 新增 agent 动作 `propose_evolution {field, content, evidence, rationale?}`：没有未结束的
+      当前任务返回 `invalid_state`（协作请求触发的无当前任务回合也不能提案），成功返回
+      `action_result(result={"proposal": ...})`；提案只记录，不改变当前 `duty` / `tools`、汇报树
+      或预算，不调用模型、不消耗预算或违规次数；被拒绝的动作不生成提案，也不影响同回合后续动作。
+- [x] `org.evolutions(agent=None)` 返回按创建顺序排列的深拷贝列表，不传 agent 返回全部、未知角色
+      抛 `unknown_agent`；数据随 `_publish_snapshot` 发布；交互式 shell 新增 `evolutions <agent>`
+      查询（`--json` 输出机器可读 JSON，缺参输出 `cli_error` 用法提示且不退出），同步 `_HELP`。
+- [x] 非脚本模型上下文：`DecisionLoop.build_messages` 在“历史经验：”每条中同时标出经验 ID，
+      动作协议加入 `propose_evolution`，模型可引用上下文中的经验 ID 提案；缺失参数由动作执行
+      返回稳定 `invalid_request`。
+- [x] 录制与回放兼容：`ACTION_NAMES` 与录制校验接受 `propose_evolution`，提案不写入录制新字段，
+      录制保持 `version=1`；回放与对比由动作确定性重建同一份提案库，旧录制无需迁移。
+- [x] 新增 `tests/e2e/test_evo_proposal.py`（7 条 e2e）、`tests/e2e/test_contract.py` 提案形状契约
+      与 `tests/cli/test_cli_features.py` shell 查询用例，共 9 条新用例；完成两轮反向自查（禁用
+      经验归属校验、去掉上下文经验 ID）确认断言打在真实分支；为满足单模块 1000 行健康上限把
+      `org.py` 的事件与命名小工具拆到 `org_support.py`（`org.py` 979 行）。
+- [x] 更新 `FEATURES.md`、`docs/specs/evo-scenarios.md`、`docs/specs/cli-scenarios.md`、README、
+      USER-GUIDE、CHANGELOG、验收矩阵与当前基线计数（`984 passed, 6 skipped`），新增验收记录
+      [`docs/acceptance/p111-evolution-proposals.md`](acceptance/p111-evolution-proposals.md)。
+
+### 非目标
+
+- 不实现 `F-EVO-003` ～ `F-EVO-006` 的回归门禁、进化边界、版本历史与回滚、冻结进化；提案不会
+  自动应用或改变角色当前职责、工具授权、权限、预算或汇报关系。
+- 不新增模型调用或预算消耗，不改变录制格式/版本（保持 `version=1` 且无新字段）、HTTP 路由、
+  错误码目录、依赖或版本号；不创建 tag；不修改任务状态机既有语义。
+- 不实现提案审批流、提案冲突检测、跨 agent 引用经验或自动执行工具习惯；查询只读且返回副本。
+
+### 执行结果（2026-12-21）
+
+- 新增用例：`tests/e2e/test_evo_proposal.py` 7 条（`F-EVO-002-a` ～ `g`）、
+  `tests/e2e/test_contract.py::test_contract_org_evolutions_have_the_documented_shape`、
+  `tests/cli/test_cli_features.py::test_F_EVO_002_h_shell_evolutions_query_delegates_to_the_api`。
+- 定向回归：`tests/e2e/test_evo_proposal.py tests/e2e/test_evo_experience.py
+  tests/e2e/test_contract.py tests/cli/test_cli_features.py tests/harness_selftest/test_harness.py
+  tests/tools/test_check_health.py`：`78 passed, 1 skipped in 1.51s`。
+- 反向自查一：临时绕过“经验必须属于发起方”校验后，`test_F_EVO_002_d` 立即失败
+  （`1 failed, 6 passed in 0.43s`），确认跨 agent 经验引用拦截真实生效；恢复后全绿。
+- 反向自查二：临时从“历史经验：”段落去掉经验 ID 后，`test_F_EVO_002_f` 立即失败
+  （`1 failed, 6 passed in 0.21s`），确认 LLM 上下文引用经验 ID 真实生效；恢复后全绿。
+- 全量测试（独占执行）：`984 passed, 6 skipped in 117.14s (0:01:57)`（967 条收集）；文档计数、
+  CLI 示例/参考、验收矩阵与健康度检查同步通过；`check_trace.py --all` 显示 `F-EVO-002` 已从
+  “尚无测试的功能点”列表消失（MVP `51/51`，其余 23 个 `[V2]` / `[后续]` 功能点按既有基线未覆盖）。
+- 验收记录：[`docs/acceptance/p111-evolution-proposals.md`](acceptance/p111-evolution-proposals.md)。

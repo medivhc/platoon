@@ -92,6 +92,20 @@ class FakeOrg:
             }
         ]
 
+    def evolutions(self, agent: str | None = None) -> list[dict[str, Any]]:
+        return [
+            {
+                "id": "p1",
+                "agent": agent or "pm",
+                "version": 1,
+                "field": "duty",
+                "content": "先写测试再实现",
+                "rationale": None,
+                "evidence": ["e1"],
+                "status": "proposed",
+            }
+        ]
+
     def kb_get(self, key: str) -> str:
         return f"value:{key}"
 
@@ -201,6 +215,28 @@ def test_shell_experiences_query_delegates_to_the_api(
     captured = capsys.readouterr()
     assert "cli_error" in captured.err
     assert "experiences <agent>" in captured.err
+    assert cli._dispatch(org, "agents", as_json=True) is True
+    assert json.loads(capsys.readouterr().out) == [{"role": "pm", "state": "active"}]
+
+
+@pytest.mark.feature("F-EVO-002")
+def test_F_EVO_002_h_shell_evolutions_query_delegates_to_the_api(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    org = FakeOrg(tmp_path)
+
+    _dispatch(org, "evolutions dev")
+    [proposal] = json.loads(capsys.readouterr().out)
+    assert proposal["agent"] == "dev"
+    assert proposal["id"] == "p1"
+    assert proposal["version"] == 1
+    assert proposal["field"] == "duty"
+    assert proposal["status"] == "proposed"
+
+    assert cli._dispatch(org, "evolutions", as_json=True) is True
+    captured = capsys.readouterr()
+    assert "cli_error" in captured.err
+    assert "evolutions <agent>" in captured.err
     assert cli._dispatch(org, "agents", as_json=True) is True
     assert json.loads(capsys.readouterr().out) == [{"role": "pm", "state": "active"}]
 

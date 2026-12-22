@@ -27,6 +27,8 @@ from .errors import (
     InternalError,
     PlatoonError,
 )
+from .evolution import EvolutionBook
+from .experience import ExperienceBook
 from .ids import Ids
 from .kb import KnowledgeBase
 from .task import Task, TaskTable, normalize_deadline, normalize_priority
@@ -69,6 +71,9 @@ class ActionContext:
     role_capabilities: Mapping[str, tuple[str, ...]] = field(default_factory=dict)
     agent_states: Mapping[str, str] = field(default_factory=dict)
     unavailable_agents: frozenset[str] = frozenset()
+    # F-EVO-002：自己的经验库与组织级进化提案库。
+    experience: ExperienceBook | None = None
+    evolutions: EvolutionBook | None = None
 
 
 class ActionExecutor:
@@ -98,6 +103,8 @@ class ActionExecutor:
             return self._collab_request(turn, context)
         if action == "collab_respond":
             return self._collab_respond(turn, context)
+        if action == "propose_evolution":
+            return self._propose_evolution(turn, context)
         if action == "hang":
             return self._hang(turn, context)
         if action == "spend":
@@ -389,6 +396,28 @@ class ActionExecutor:
             {"event": "collab_answered", "task": updated.snapshot(), "request": snapshot},
         )
         return _result("collab_respond", result={"request": snapshot})
+
+    def _propose_evolution(
+        self, turn: Mapping[str, Any], context: ActionContext
+    ) -> ActionResult:
+        """记录基于自己经验的带版本号提案；只记录，不改变职责或权限。"""
+        task = context.task
+        if task is None or task.state in TERMINAL_TASK_STATES:
+            return _result("propose_evolution", ok=False, error=ERR_INVALID_STATE)
+        if context.evolutions is None or context.experience is None:
+            return _result("propose_evolution", ok=False, error=ERR_INVALID_STATE)
+        try:
+            proposal = context.evolutions.propose(
+                context.actor,
+                field=turn.get("field"),
+                content=turn.get("content"),
+                evidence=turn.get("evidence"),
+                rationale=turn.get("rationale"),
+                experiences=context.experience,
+            )
+        except PlatoonError as exc:
+            return _result("propose_evolution", ok=False, error=exc.code)
+        return _result("propose_evolution", result={"proposal": proposal})
 
     def _hang(self, turn: Mapping[str, Any], context: ActionContext) -> ActionResult:
         return _result("hang", result={})

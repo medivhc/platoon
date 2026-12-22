@@ -7,11 +7,23 @@
 
 ### 当前基线
 
-- 全量测试 `975 passed, 6 skipped`，MVP 功能点覆盖 `51/51`。
-- 全量测试 `975 passed, 6 skipped`，MVP 功能点覆盖 `51/51`。
+- 全量测试 `984 passed, 6 skipped`，MVP 功能点覆盖 `51/51`。
+- 全量测试 `984 passed, 6 skipped`，MVP 功能点覆盖 `51/51`。
+- 全量测试 `984 passed, 6 skipped`，MVP 功能点覆盖 `51/51`。
 
 ### 新增
 
+- 自我改进提案（P111，F-EVO-002）：agent 可在未结束的当前任务中执行
+  `propose_evolution {field, content, evidence, rationale?}`，基于自己经验库里的经验提出
+  `duty`（工作说明）或 `habit`（工具使用习惯）修改提案，形成按全组织 `p1`、`p2`… 与按 agent
+  独立递增版本号的进化提案；提案状态固定为 `proposed`，只记录不生效，不改变角色当前职责、
+  工具授权、汇报关系或预算，也不新增模型调用或消耗预算。`org.evolutions(agent)` 与交互式
+  shell `evolutions <agent>` 可查询任一角色提案，未知角色返回 `unknown_agent`；非法参数返回
+  `invalid_request`，没有未结束当前任务返回 `invalid_state`，被拒绝动作不消耗提案 ID 或版本号。
+  非脚本模型决策上下文的“历史经验：”段落标出经验 ID，并可按统一 JSON 动作协议输出
+  `propose_evolution`；回放与对比由动作确定性重建提案库，录制格式保持 `version=1`。新增
+  9 条 e2e / 契约 / CLI 用例。验收记录见
+  [`docs/acceptance/p111-evolution-proposals.md`](docs/acceptance/p111-evolution-proposals.md)。
 - 经验沉淀（P110，F-EVO-001）：任务成功完成、交付被打回或失败时，任务状态机确定性地向
   执行方 agent 的经验库追加一条带来源任务 ID 的条目（`id` / `agent` / `task` / `kind` /
   `goal` / `acceptance` / `reason` / `summary`），取消不沉淀；`org.experiences(agent)` 与
@@ -71,7 +83,7 @@
   HTTP 走查 110 项检查 0 失败，覆盖协作接受/拒绝/超时、录制回放与旧录制兼容、空闲休眠、
   重做/取消/成员、审批接管继续与取消、指标及 SIGTERM 导出回放；走查发现的 P3
   `supervision.collab_timeout_s: .nan` 非有限数值校验边界已在同一分支修复并补 1 条 e2e 回归，
-  全量基线同步为 `975 passed, 6 skipped`（959 条收集）。验收记录见
+  全量基线同步为 `984 passed, 6 skipped`（959 条收集）。验收记录见
   [`docs/acceptance/p110-par-acceptance.md`](docs/acceptance/p110-par-acceptance.md)。
 - 任务优先级与截止时间调度（P104，F-BUDGET-003）：任务新增可选 `priority`（整数，默认 `0`，
   数值越大越先执行）与 `deadline`（ISO 8601 字符串或 `null`，默认 `null`，快照保留原始文本）。

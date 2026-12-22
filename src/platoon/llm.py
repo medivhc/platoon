@@ -44,6 +44,7 @@ _PROTOCOL = (
     "  publish   {channel, body}         向频道发布\n"
     "  collab_request {to, ask} 或 {capability, ask}  向任一其他 agent 或按能力发起平级协作请求（不转移责任）\n"
     "  collab_respond {decision, response?}  接受/拒绝触发本轮协作请求（accept/reject）\n"
+    "  propose_evolution {field, content, evidence, rationale?}  基于自己的经验提出改进提案\n"
     "  hang      {}                      停止存活信号\n"
     "  spend     {amount}                消耗预算\n"
     "  wait      {}                      结束本轮"
@@ -132,7 +133,10 @@ class DecisionLoop:
             lines.append("历史经验：")
             for item in experiences:
                 label = KIND_LABELS.get(str(item.get("kind")), str(item.get("kind")))
-                lines.append(f"- [{label}] {item.get('summary', '')}（来自任务 {item.get('task', '')}）")
+                lines.append(
+                    f"- [{label}] {item.get('summary', '')}"
+                    f"（经验 {item.get('id', '')}，来自任务 {item.get('task', '')}）"
+                )
 
         if last_action_result is not None:
             lines.append(f"上一个动作结果：{_dump(last_action_result)}")

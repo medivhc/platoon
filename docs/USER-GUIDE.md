@@ -83,10 +83,12 @@ python tools/check_trace.py              # 可追溯性：每个 [MVP] 功能点
 在当前分支上的预期结果（与本指南编写时一致）：
 
 ```text
-975 passed, 6 skipped                   # 不设置 PLATOON_PENDING
-975 passed, 6 skipped                   # PLATOON_PENDING=xfail
-975 passed, 6 skipped                   # 不设置 PLATOON_PENDING
-975 passed, 6 skipped                   # PLATOON_PENDING=xfail
+984 passed, 6 skipped                   # 不设置 PLATOON_PENDING
+984 passed, 6 skipped                   # PLATOON_PENDING=xfail
+984 passed, 6 skipped                   # 不设置 PLATOON_PENDING
+984 passed, 6 skipped                   # PLATOON_PENDING=xfail
+984 passed, 6 skipped                   # 不设置 PLATOON_PENDING
+984 passed, 6 skipped                   # PLATOON_PENDING=xfail
 功能点 89 个，其中 MVP 51 个；已有测试覆盖的 MVP：51/51
 ```
 
@@ -263,6 +265,7 @@ finally:
 | `publish(channel, body, *, actor=None)` | 可用 | 成员向频道发布消息 |
 | `received(agent)` | 可用 | 返回该 agent 收到过的 `[{channel, body}]` |
 | `experiences(agent=None)` | 可用 | 返回经验库条目 `[{id, agent, task, kind, goal, acceptance, reason, summary}]`，按沉淀顺序排列；不传 agent 返回全部；未知 agent 抛 `unknown_agent`（F-EVO-001） |
+| `evolutions(agent=None)` | 可用 | 返回进化提案 `[{id, agent, version, field, content, rationale, evidence, status}]`，按创建顺序排列；不传 agent 返回全部；未知 agent 抛 `unknown_agent`（F-EVO-002） |
 | `kb_get(key)` | 可用 | 返回 `{value, version, owner}`；不存在抛 `kb_not_found` |
 | `budget(agent=None)` | 可用 | 返回 `{used, limit}`；不传 agent 返回全组织合计；未知 agent 抛 `unknown_agent` |
 | `usage(agent=None)` | 可用 | 预算与用量明细：`used/limit/remaining/model_calls/model_cost/spend/utilization` |
@@ -398,7 +401,7 @@ platoon errors --category member --json
   提供候选声明或脚本后，输出任务状态、打回次数、结果、失败原因、预算与模型调用次数差异。
   有差异仍以退出码 `0` 返回，便于脚本读取；录制非法才是 `invalid_recording`（退出码 2）。
 - 交互式 shell 提供 `agents`、`tree`、`tasks`、`task <id>`、`submit`、`cancel`、`takeover`、
-  `publish`、`received`、`experiences`、`kb`、`budget`、`usage`、`supervisor`、`violations`、`approvals`、
+  `publish`、`received`、`experiences`、`evolutions`、`kb`、`budget`、`usage`、`supervisor`、`violations`、`approvals`、
   `export`、`recording`、`stop`；以及成员命令 `whoami`、`members`、`member`、`invite`、`invitations`、
   `accept`、`revoke`、`remove`、`role`、`permissions`、`audit` 和切换身份的 `su <member>`。
   `approvals` 直接列出等待人工接管的任务，在 `reason` 中给出连续打回次数与最近一次打回原因，
@@ -938,6 +941,7 @@ Agent 的回合来自模型。当前可执行的动作：
 | `publish` | `channel, body` | 发布频道消息，不触发其他 agent 轮次 |
 | `collab_request` | `to, ask` 或 `capability, ask` | 向组织内任一其他 agent 或按能力发起不转移责任的平级协作请求（F-COLLAB-001 / F-COLLAB-002）；成功不建子任务、不改执行方，请求进入发起任务快照的 `collaborations` 追溯列表。指定 `to` 时：`to` 是自己返回 `invalid_request`、未知角色返回 `unknown_agent`；按能力时：`to` 与 `capability` 互斥，系统按空闲程度（未结束的 `accepted`/`running` 任务更少优先，数量相同时待命优先）、历史表现（成功数多、累计打回少、失败数少）与角色名升序选出候选，返回 `{"request", "capability", "candidates"}` 并只通知第一候选；`capability` 为空或非字符串、非法 `ask` 返回 `invalid_request`，没有可用候选返回 `no_capable_agent` |
 | `collab_respond` | `decision, response?` | 答复触发本轮的 `collab_requested`：`accept` 写 `accepted`，`reject` 写 `rejected`/`reason=declined`；没有待答复请求、已答复或已超时返回 `invalid_state`，非法参数返回 `invalid_request` |
+| `propose_evolution` | `field, content, evidence, rationale?` | 基于自己经验库里的经验提出带版本号的自我改进提案（F-EVO-002）：`field` 为 `duty`（工作说明）或 `habit`（工具使用习惯），`evidence` 是自己的非空经验 ID 列表；只记录不生效，不改变职责/工具/汇报/预算，不消耗模型调用或预算；非法参数返回 `invalid_request`，没有未结束当前任务返回 `invalid_state` |
 | `hang` | 无 | 停止存活信号，心跳超时后任务以 `assignee_lost` 失败 |
 | `spend` | `amount` | 从本 agent 预算扣费；扣完即判定耗尽 |
 
@@ -977,6 +981,9 @@ Agent 的回合来自模型。当前可执行的动作：
 `accepted`/`running` 任务数升序、待命优先于激活、成功任务数降序、累计打回次数升序、失败任务数
 升序、角色名升序排序；请求快照字段与 F-COLLAB-001 相同，`to` 为选中候选。角色声明的
 `capabilities` 会写入录制，缺少该字段的旧录制按空能力兼容。
+自我改进提案（F-EVO-002）里，非法 `field`、空白或非字符串 `content`、空/重复/不存在/引用他人
+经验的 `evidence`、非法 `rationale` 或缺少必需参数返回 `invalid_request`；没有未结束的当前任务
+返回 `invalid_state`。被拒绝的动作不生成提案、不消耗提案 ID 或版本号，也不影响同回合后续动作。
 
 CLI 命令层错误、对应的 `提示：...` 与排查建议见 [6.5 CLI 错误提示与排查](#65-cli-错误提示与排查)；
 每个错误码的分类、退出码与 HTTP 状态码见 [6.6 错误码目录](#66-错误码目录)。
@@ -1129,6 +1136,26 @@ HTTP 端点的请求/响应结构与字段枚举由
 - 回放与对比由任务状态转换确定性地重建同一份经验库，录制格式保持 `version=1` 且无需新增字段；
   实现见 [`src/platoon/experience.py`](../src/platoon/experience.py)。
 
+### 8.5 自我改进提案（F-EVO-002，已实现）
+
+- agent 只能在**未结束的当前任务**中通过动作 `propose_evolution {field, content, evidence, rationale?}`
+  提出提案：`field` 只能是 `duty`（工作说明）或 `habit`（工具使用习惯）；`content` 必须是非空
+  字符串；`evidence` 是非空经验 ID 列表，每条经验必须存在、属于发起方自己且不能重复；`rationale`
+  可选，省略或 `null` 记为 `null`，提供时必须是非空字符串。
+- 成功返回 `action_result(ok=True, result={"proposal": ...})`，提案字段固定为
+  `{id, agent, version, field, content, rationale, evidence, status}`：`id` 为全组织按创建顺序
+  递增的 `p1`、`p2`…；`agent` 为发起方；`version` 按 agent 独立递增（每个 agent 从 `1` 开始）；
+  `status` 固定为 `proposed`。被拒绝的动作不生成提案，也不消耗 ID 或版本号。
+- 提案只记录，**不会立即生效**：不改变角色当前 `duty` / `tools`、汇报关系、权限或预算，也不
+  新增模型调用或消耗预算；是否生效留给后续回归门禁（F-EVO-003）。
+- `org.evolutions(agent=None)` 返回按创建顺序排列的深拷贝列表；不传 agent 返回全部，未知角色抛
+  `unknown_agent`。交互式 shell 用 `evolutions <agent>` 查询，加 `--json` 输出机器可读 JSON。
+- 非脚本模型决策上下文的“历史经验：”段落会同时标出经验 ID（如 `（经验 e1，来自任务 t1）`），
+  模型可按统一 JSON 动作协议输出 `propose_evolution` 引用这些 ID；动作协议不新增必填解析门槛，
+  参数非法时由动作执行返回稳定错误结果。
+- 回放与对比由 `propose_evolution` 动作确定性重建同一份提案库，录制格式保持 `version=1` 且不写
+  新字段；实现见 [`src/platoon/evolution.py`](../src/platoon/evolution.py)。
+
 ---
 
 ## 9. 编写一条 scripted e2e 用例（当前推荐的试用方式）
@@ -1185,8 +1212,9 @@ python tools/check_trace.py      # 确认你引用的功能点 ID 真实存在
 ## 10. 当前能力边界
 
 下表是当前代码的真实状态（1.2.0 正式发布）。完整测试全绿：
-**975 passed / 6 skipped**（不设置 `PLATOON_PENDING` 也全绿，没有 xfailed；跳过项为 Windows 专用脚本用例、无 PowerShell 时的语法解析用例与 API 已存在的自检）。
-**975 passed / 6 skipped**（不设置 `PLATOON_PENDING` 也全绿，没有 xfailed；跳过项为 Windows 专用脚本用例、无 PowerShell 时的语法解析用例与 API 已存在的自检）。
+**984 passed / 6 skipped**（不设置 `PLATOON_PENDING` 也全绿，没有 xfailed；跳过项为 Windows 专用脚本用例、无 PowerShell 时的语法解析用例与 API 已存在的自检）。
+**984 passed / 6 skipped**（不设置 `PLATOON_PENDING` 也全绿，没有 xfailed；跳过项为 Windows 专用脚本用例、无 PowerShell 时的语法解析用例与 API 已存在的自检）。
+**984 passed / 6 skipped**（不设置 `PLATOON_PENDING` 也全绿，没有 xfailed；跳过项为 Windows 专用脚本用例、无 PowerShell 时的语法解析用例与 API 已存在的自检）。
 
 ### 已实现
 
@@ -1238,6 +1266,9 @@ python tools/check_trace.py      # 确认你引用的功能点 ID 真实存在
 - 经验沉淀（F-EVO-001）：任务成功、被打回或失败时向执行方经验库追加带来源任务 ID 的确定性
   条目，取消不沉淀；`org.experiences(agent)` 与 shell `experiences <agent>` 可查询任一角色；
   同类任务在非脚本模型决策上下文中引用最近最多 3 条匹配经验，回放/对比可确定性重建
+- 自我改进提案（F-EVO-002）：agent 在未结束的当前任务中引用自己的经验提出带版本号的
+  `duty` / `habit` 修改提案，`org.evolutions(agent)` 与 shell `evolutions <agent>` 可查询任一
+  角色提案；提案只记录不生效，不改变职责/工具/汇报/预算，不新增模型调用，回放/对比可重建
 - 组织模板：`platoon template` 列出内置模板（“软件小队” `software-team`：`pm` / `dev` / `qa`），
   或生成可直接 `platoon validate` / `platoon run` 的确定性组织声明；支持 stdout、`--output`
   写文件、已有文件 `--force` 覆盖保护与 `--json` 稳定摘要（F-ORG-005）
@@ -1254,8 +1285,8 @@ python tools/check_trace.py      # 确认你引用的功能点 ID 真实存在
 - CLI 的对话式建组织等更高级交互；模板生成已由 F-ORG-005（`platoon template`）实现，
   现有 CLI 行为已收口为 F-CLI-001 ～ F-CLI-011（W-53、P33、P67），新增 CLI 功能点仍需先改 `FEATURES.md` 确认。
 - V2 / 后续功能点：部门广播与摘要汇总（F-COMM-002/003）、
-  组织进化、自动回归门禁与模型分配等。回放对比（F-REC-003）已由阶段三实现；
-  它只比较纯组织行为，工作区/工具副作用仍不重跑。
+  组织进化的后续能力（回归门禁、进化边界、版本回滚与冻结，F-EVO-003..006）与模型分配等。
+  回放对比（F-REC-003）已由阶段三实现；它只比较纯组织行为，工作区/工具副作用仍不重跑。
 - 平级协作请求（F-COLLAB-001）已由 P109 实现；按能力找人、临时小组、开放任务认领、
   协作不越权（F-COLLAB-002..005）等其余协作能力仍待后续。
 

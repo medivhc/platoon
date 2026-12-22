@@ -16,6 +16,7 @@
   collab_request  向组织内任一其他 agent 发起不转移责任的协作请求  F-COLLAB-001
                   也可以按能力找人：collab_request {capability, ask}  F-COLLAB-002
   collab_respond  接受或拒绝收到的协作请求                    F-COLLAB-001
+  propose_evolution  基于自己的经验提出带版本号的自我改进提案     F-EVO-002
   hang       停止发出存活信号（模拟失联）  F-SUP-001
   spend      消耗指定数量的预算           F-BUDGET-001
   wait       结束本轮，等待下一个事件（不是动作，不产生 action_result）
@@ -34,6 +35,7 @@
                  —— to 与 capability 二选一：to 是任一其他角色；capability 按能力标签
                     由系统选出可用候选（F-COLLAB-002）；ask 是非空请求描述
   collab_respond  decision, response?   —— decision ∈ {accept, reject}，作用于触发本轮的那条请求
+  propose_evolution  field, content, evidence, rationale?   —— field ∈ {duty, habit}，evidence 是自己经验 ID 列表
   hang                       —— 此后不再发出存活信号，也不再取回合
   spend      amount          —— 只有 spend 消耗预算
 
@@ -72,6 +74,7 @@ ACTIONS = {
     "publish",
     "collab_request",
     "collab_respond",
+    "propose_evolution",
     "hang",
     "spend",
     "wait",

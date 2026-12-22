@@ -74,3 +74,78 @@
 **When** 用户在 shell 中执行 `experiences <agent>`（可带 `--json`）
 **Then** 输出该 agent 的经验列表，字段与 `org.experiences(agent)` 一致
 **And** 缺少角色参数时输出 `cli_error` 用法提示，shell 不退出。
+
+
+---
+
+# 自我改进提案场景（Given / When / Then）
+
+> 本文描述 `FEATURES.md` 中 `F-EVO-002` 的对外可观察行为。进化提案由 agent 在未结束的当前任务中
+> 通过动作提出，只记录不生效，不新增模型调用、不消耗预算，也不改变录制格式与版本。
+
+## 公共背景
+
+- 标准组织与 `F-EVO-001` 相同：`pm`、`dev`、`qa` 三个 scripted 角色；提出提案前，该 agent 自己
+  必须已经有至少一条经验可供引用。
+- 提案快照字段固定为 `id` / `agent` / `version` / `field` / `content` / `rationale` / `evidence` /
+  `status`；每个 agent 的版本号独立递增，提案 ID 在全组织内按创建顺序递增。
+
+## F-EVO-002-a 基于自己的经验提出提案
+
+**Given** `dev` 曾经有一次失败任务，经验库里有经验 `e1`
+**When** `dev` 在新任务中执行 `propose_evolution {field, content, evidence, rationale}`
+**Then** 返回 `action_result(ok=True)` 与提案快照，`status="proposed"`、`version=1`、`agent="dev"`，
+`evidence` 与原因保留
+**And** `org.evolutions("dev")` 可查询到该提案，`org.evolutions()` 包含它，`pm` / `qa` 的提案列表为空
+**And** 角色的当前 `duty`、`tools`、汇报树与预算不变，提案不会立即生效
+
+## F-EVO-002-b 版本号按 agent 独立递增、提案 ID 全组织递增
+
+**Given** `dev` 与 `qa` 各自已有自己的经验
+**When** `dev` 先后提出两份提案、`qa` 提出一份提案
+**Then** 三份提案的 `id` 依次为 `p1`、`p2`、`p3`
+**And** `dev` 的两份提案 `version` 依次为 `1`、`2`，`qa` 的提案 `version` 为 `1`
+
+## F-EVO-002-c 提案库隔离、可查询且返回副本
+
+**Given** `dev` 与 `qa` 各自提出过提案
+**When** 分别查询 `org.evolutions("dev")`、`org.evolutions("qa")` 与 `org.evolutions()`
+**Then** 每个 agent 只看到自己的提案，全部查询按创建顺序包含两者
+**And** 修改返回的列表或条目不会影响组织中的提案库；查询未知角色抛 `unknown_agent`
+
+## F-EVO-002-d 非法提案被拒绝且不产生副作用
+
+**Given** `dev` 正持有未结束的任务，并有自己的经验 `e2`
+**When** `dev` 依次提交非法 `field`、空白 `content`、空/重复/不存在/引用他人经验的 `evidence`、
+非法 `rationale` 或缺少必需参数的 `propose_evolution`
+**Then** 每次动作返回 `ok=False, error="invalid_request"`
+**And** 不生成提案、不消耗提案 ID 或版本号；同一回合后续的合法提案仍成功并得到 `p1` / `version=1`
+
+## F-EVO-002-e 没有未结束的当前任务不能提出提案
+
+**Given** `dev` 没有自己的未结束任务，只收到一条 `collab_requested` 观察
+**When** `dev` 的执行回合里提交 `propose_evolution`
+**Then** 动作返回 `ok=False, error="invalid_state"`，不生成提案
+**And** 同一回合仍可正常答复该协作请求
+
+## F-EVO-002-f 非脚本模型基于上下文中的经验 ID 提出提案
+
+**Given** `dev` 使用非脚本模型，第一次任务失败后产生经验 `e1`
+**When** `dev` 执行下一次任务，模型在决策上下文中看到带经验 ID 的“历史经验：”并输出
+`propose_evolution`
+**Then** 系统解析动作并生成引用 `e1` 的提案，随后模型可继续交付使任务成功
+**And** 决策上下文与动作协议保持稳定 JSON 契约
+
+## F-EVO-002-g 回放与对比确定性重建提案库
+
+**Given** 一次包含 `propose_evolution` 动作与后续成功交付的运行录制
+**When** 导出录制、执行 `replay` 与 `compare`
+**Then** 回放得到的 `org.evolutions(...)` 与原运行完全一致，回放不调用模型
+**And** `compare` 的结果为无差异，录制格式保持 `version=1` 且没有新增提案字段
+
+## F-EVO-002-h 交互式 shell 查询提案库
+
+**Given** 组织中已有提案
+**When** 用户在 shell 中执行 `evolutions <agent>`（可带 `--json`）
+**Then** 输出该 agent 的提案列表，字段与 `org.evolutions(agent)` 一致
+**And** 缺少角色参数时输出 `cli_error` 用法提示，shell 不退出

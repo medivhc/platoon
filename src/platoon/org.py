@@ -27,6 +27,7 @@ from .errors import (
     TERMINAL_TASK_STATES,
     PlatoonError,
 )
+from .evolution import EvolutionBook, select_evolutions
 from .experience import ExperienceBook, select_experiences
 from .ids import Ids
 from .kb import KnowledgeBase, KnowledgeEntry
@@ -39,6 +40,7 @@ from .membership import (
     ACTION_VIEW_ORG,
     MemberRegistry,
 )
+from .org_support import HUMAN, _event_source, _event_task_id, _safe_name
 from .ratelimit import RateLimiter
 from .recorder import Recorder
 from .scheduler import Scheduler
@@ -49,7 +51,6 @@ from .tracing import collect_trace, stage_end, stage_start
 from .tracing import emit as trace_emit
 from .workspace import WorkspaceManager
 
-HUMAN = "human"
 
 # 审批项的下一步动作；API 与交互式 shell 共用，避免两处提示漂移。
 _APPROVAL_ACTIONS: list[dict[str, Any]] = [
@@ -77,6 +78,7 @@ class Org:
     scheduler: Scheduler
     tasks: TaskTable
     experience_book: ExperienceBook
+    evolution_book: EvolutionBook
     bus: ChannelBus
     kb: KnowledgeBase
     budgets: BudgetBook
@@ -113,6 +115,7 @@ class Org:
         self.scheduler = Scheduler(self.clock)
         self.collabs = CollabTable()
         self.experience_book = ExperienceBook()
+        self.evolution_book = EvolutionBook()
         self.tasks = TaskTable(self.recorder, self.experience_book)
         self.kb = KnowledgeBase(
             {
@@ -167,6 +170,7 @@ class Org:
             "supervisor": {"state": "normal", "reason": None, "task": None, "events": []},
             "violations": {},
             "experiences": [],
+            "evolutions": [],
         }
         self.scheduler.event_handler = self._handle_event
         self.scheduler.tick_handler = self._on_tick
@@ -361,6 +365,9 @@ class Org:
 
     def experiences(self, agent: str | None = None) -> list[dict[str, Any]]:
         return select_experiences(self._snapshot.get("experiences", []), agent, self.spec.roles)
+
+    def evolutions(self, agent: str | None = None) -> list[dict[str, Any]]:
+        return select_evolutions(self._snapshot.get("evolutions", []), agent, self.spec.roles)
 
     def metrics(self) -> dict[str, Any]:
         """聚合任务、审批、角色、预算与监督状态，供 HTTP UI/API 和外部采集器读取。
@@ -749,6 +756,7 @@ class Org:
             "supervisor": self.supervisor_impl.snapshot(all_tasks),
             "violations": {name: self.supervisor_impl.violations(name) for name in self.spec.roles},
             "experiences": self.experience_book.snapshot(),
+            "evolutions": self.evolution_book.snapshot(),
         }
 
     def _task_snapshot(self, task: Any) -> dict[str, Any]:
@@ -797,6 +805,7 @@ class Org:
                 ids=self.ids, bus=self.bus,
                 kb=self.kb,
                 experience=self.experience_book,
+                evolutions=self.evolution_book,
                 subordinates=frozenset(self.spec.subordinates(name)),
                 agents=frozenset(self.spec.roles),
                 notify=self._notify,
@@ -968,33 +977,3 @@ class Org:
             "children": [self._tree_node(child) for child in self.spec.subordinates(name)],
         }
 
-
-def _event_task_id(payload: Any) -> str | None:
-    task = payload.get("task") if isinstance(payload, dict) else None
-    task_id = task.get("id") if isinstance(task, dict) else None
-    return str(task_id) if task_id is not None else None
-
-
-def _event_source(event: dict[str, Any]) -> str:
-    kind = event.get("event")
-    task = event.get("task")
-    task = task if isinstance(task, dict) else {}
-    if kind == "task_assigned":
-        return str(task.get("issuer") or HUMAN)
-    if kind in {"task_delivered", "task_failed"}:
-        return str(task.get("assignee") or "system")
-    if kind in {"task_rejected", "instruction"}:
-        return str(task.get("issuer") or HUMAN)
-    if kind in {"collab_requested", "collab_answered"}:
-        request = event.get("request")
-        if isinstance(request, dict):
-            if kind == "collab_requested":
-                return str(request.get("from") or "system")
-            if request.get("reason") == REASON_TIMEOUT:
-                return "system"
-            return str(request.get("to") or "system")
-    return "system"
-
-
-def _safe_name(value: str) -> str:
-    return "".join(char if char.isalnum() or char in {"-", "_"} else "-" for char in value) or "org"

@@ -152,6 +152,13 @@ class OrgHandle(Protocol):
     #   kind ∈ {"success", "rejection", "failure"}；按沉淀顺序返回，每条经验都带来源
     #   任务 ID（task）；不传 agent 返回全部，未知 agent 抛 unknown_agent。
 
+    # 进化提案（F-EVO-002）
+    def evolutions(self, agent: str | None = None) -> list[dict[str, Any]]: ...
+    #   [{"id", "agent", "version", "field", "content", "rationale", "evidence", "status"}]
+    #   id 为全组织按创建顺序递增的 p1、p2…；version 为按 agent 独立递增的正整数；
+    #   field ∈ {"duty", "habit"}；evidence 是该 agent 自己的非空经验 ID 列表；
+    #   status 固定为 "proposed"；不传 agent 返回全部，未知角色抛 unknown_agent。
+
     # 录制
     def export_recording(self, path: Path) -> Path: ...
 

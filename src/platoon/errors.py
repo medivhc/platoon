@@ -242,6 +242,7 @@ ACTION_NAMES = frozenset(
         "publish",
         "collab_request",
         "collab_respond",
+        "propose_evolution",
         "hang",
         "spend",
         "wait",

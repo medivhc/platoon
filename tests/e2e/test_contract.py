@@ -85,6 +85,20 @@ EXPERIENCE_FIELDS = {
 }
 EXPERIENCE_KINDS = {"success", "rejection", "failure"}
 
+# OrgHandle.evolutions() 每个条目的字段（F-EVO-002）。
+EVOLUTION_FIELDS = {
+    "id",
+    "agent",
+    "version",
+    "field",
+    "content",
+    "rationale",
+    "evidence",
+    "status",
+}
+EVOLUTION_TARGETS = {"duty", "habit"}
+EVOLUTION_STATUSES = {"proposed"}
+
 
 def _run_minimal_loop(launch, model):
     """pm 委派 → dev 交付 → pm 验收并交付给人类，产生消息/任务事件/模型调用。"""
@@ -346,6 +360,40 @@ def test_contract_org_experiences_have_the_documented_shape(launch, model):
     assert isinstance(entry["summary"], str) and entry["summary"]
     assert org.experiences("pm") == []
     assert org.experiences() == [entry]
+
+
+@pytest.mark.later
+@pytest.mark.feature("F-EVO-002")
+def test_contract_org_evolutions_have_the_documented_shape(launch, model):
+    org = launch()
+    assert org.evolutions() == []
+    for name in org.agents():
+        assert org.evolutions(name) == []
+    expect_error(lambda: org.evolutions("nobody"), "unknown_agent")
+
+    model.script(
+        "dev",
+        turn("deliver", status="failure", reason="缺少错误处理"),
+        turn("propose_evolution", field="duty", content="先写测试再实现", evidence=["e1"]),
+        deliver_ok("login.py"),
+    )
+    first = org.submit("实现登录接口", "单测全部通过", to="dev")
+    org.wait_task(first, "failed")
+    second = org.submit("实现登录接口", "单测全部通过", to="dev")
+    org.wait_task(second, "succeeded")
+
+    [proposal] = org.evolutions("dev")
+    assert set(proposal) == EVOLUTION_FIELDS, f"提案条目字段漂移：{sorted(proposal)}"
+    assert proposal["id"] == "p1"
+    assert proposal["agent"] == "dev"
+    assert proposal["version"] == 1
+    assert proposal["field"] in EVOLUTION_TARGETS
+    assert proposal["content"] == "先写测试再实现"
+    assert proposal["rationale"] is None
+    assert proposal["evidence"] == ["e1"]
+    assert proposal["status"] in EVOLUTION_STATUSES
+    assert org.evolutions("pm") == []
+    assert org.evolutions() == [proposal]
 
 
 # ---------------------------------------------------------------- REC ----

@@ -293,7 +293,30 @@ ASCII 字母数字词（长度至少 2）与连续汉字的二元组（单个汉
 沉淀经验。回放与对比由任务状态转换确定性地重建同一份经验库，旧录制无需新增字段即可兼容。
 
 ### F-EVO-002 自我改进提案 [V2]
-agent 可以基于经验，提出对自身工作方式（工作说明、工具使用习惯）的修改，形成一份带版本号的进化提案。
+agent 可以在未结束的当前任务中基于自己经验库里的经验，提出对自身工作方式（工作说明、工具使用习惯）
+的修改，形成一份按 agent 递增版本号的进化提案；提案只记录，不改变权限、预算、汇报关系、工具授权
+或运行中的职责，也不立即生效（是否生效由回归门禁 F-EVO-003 决定）。
+
+外部契约如下：
+- agent 执行动作 `propose_evolution {field, content, evidence, rationale?}`。`field` 只能是 `duty`
+  （工作说明）或 `habit`（工具使用习惯）；`content` 必须是非空字符串；`evidence` 是非空经验 ID 列表，
+  每条经验必须存在且属于发起方自己，不允许重复；`rationale` 可选，省略或 `null` 时记录为 `null`，
+  提供时必须是非空字符串。
+- 成功返回 `action_result(ok=True, result={"proposal": <提案快照>})`。提案快照字段固定为
+  `{"id", "agent", "version", "field", "content", "rationale", "evidence", "status"}`：`id` 为全组织
+  按创建顺序递增的 `p1`、`p2`…；`agent` 为发起方；`version` 为按 agent 独立递增的正整数（每个 agent
+  第一份为 `1`）；`status` 固定为 `proposed`。
+- 没有未结束的当前任务返回 `ok=False, error="invalid_state"`；`field` 非法、`content` 为空或非字符串、
+  `evidence` 非列表/为空/含重复/含不存在或非本人的经验 ID、`rationale` 类型或内容非法、缺少必需参数
+  返回 `ok=False, error="invalid_request"`。被拒绝的动作不生成提案、不消耗提案 ID 或版本号，也不中断
+  后续回合。
+- `org.evolutions(agent=None)` 返回按创建顺序排列的提案深拷贝列表；不传 `agent` 返回全部提案，传
+  `agent` 只返回该 agent 的提案，未知角色抛 `unknown_agent`；交互式 shell 提供 `evolutions <agent>`
+  查询（`--json` 输出机器可读 JSON）。
+- 非脚本模型的决策上下文在“历史经验：”中同时标出经验 ID 以便引用；模型按统一 JSON 动作协议输出
+  `propose_evolution`。提案不新增模型调用、不消耗预算，不改变角色当前 `duty` / `tools` 与汇报树。
+- 录制与回放：提案不写入录制新字段，录制格式保持 `version=1`；回放与对比由 `propose_evolution` 动作
+  确定性重建同一份提案库，`compare` 不因提案分叉；旧录制无需迁移。
 
 ### F-EVO-003 回归门禁 [V2]
 进化提案生效前，系统用该 agent 的历史录制做回放对比。只有成功率、打回次数、预算用量都不变差时才生效；否则提案被拒绝，并记录是哪项指标变差。
@@ -435,7 +458,7 @@ agent 每次决策时都能看到：当前任务的目标与验收标准、此�
 
 ### F-CLI-004 查询组织、任务与监督状态 [MVP]
 交互式 shell 可以查询 `agents`、`tree`、`tasks`、`task <id>`、`budget`、`usage`、`supervisor`、
-`violations`、`approvals`、`kb`、`received` 与 `experiences <agent>`。查询不改变组织状态；`--json` 让所有查询输出机器可读 JSON。
+`violations`、`approvals`、`kb`、`received`、`experiences <agent>` 与 `evolutions <agent>`。查询不改变组织状态；`--json` 让所有查询输出机器可读 JSON。
 
 ### F-CLI-005 人工接管、取消与发布 [MVP]
 交互式 shell 可以执行 `submit`、`cancel`、`takeover` 与 `publish`，语义与 `platoon.api` 的人类操作一致。

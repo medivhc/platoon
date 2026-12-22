@@ -20,6 +20,7 @@ from .errors import (
     InternalError,
     PlatoonError,
 )
+from .evolution import EvolutionBook
 from .experience import ExperienceBook
 from .ids import Ids
 from .kb import KnowledgeBase
@@ -50,6 +51,7 @@ class AgentRunner:
         bus: ChannelBus | None = None,
         kb: KnowledgeBase | None = None,
         experience: ExperienceBook | None = None,
+        evolutions: EvolutionBook | None = None,
         subordinates: frozenset[str] = frozenset(),
         agents: frozenset[str] = frozenset(),
         notify: Callable[[str, dict[str, Any]], None] | None = None,
@@ -76,6 +78,7 @@ class AgentRunner:
         self._bus = bus
         self._kb = kb
         self._experience = experience
+        self._evolutions = evolutions
         self._subordinates = subordinates
         self._agents = agents
         self._notify = notify
@@ -343,6 +346,8 @@ class AgentRunner:
             role_capabilities=self._role_capabilities,
             agent_states=agent_states,
             unavailable_agents=unavailable,
+            experience=self._experience,
+            evolutions=self._evolutions,
         )
 
     def _mark_busy(self) -> None:

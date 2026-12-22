@@ -85,10 +85,6 @@ python tools/check_trace.py              # 可追溯性：每个 [MVP] 功能点
 ```text
 984 passed, 6 skipped                   # 不设置 PLATOON_PENDING
 984 passed, 6 skipped                   # PLATOON_PENDING=xfail
-984 passed, 6 skipped                   # 不设置 PLATOON_PENDING
-984 passed, 6 skipped                   # PLATOON_PENDING=xfail
-984 passed, 6 skipped                   # 不设置 PLATOON_PENDING
-984 passed, 6 skipped                   # PLATOON_PENDING=xfail
 功能点 89 个，其中 MVP 51 个；已有测试覆盖的 MVP：51/51
 ```
 

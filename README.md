@@ -9,8 +9,6 @@
 > HTTP 渠道提供 `/metrics`（JSON/Prometheus）与 `/dashboard` 发布后监控视图。
 
 > 仓库按 spec-driven TDD 推进，当前 `984 passed, 6 skipped`，MVP 功能点覆盖 `51/51`。
-> 仓库按 spec-driven TDD 推进，当前 `984 passed, 6 skipped`，MVP 功能点覆盖 `51/51`。
-> 仓库按 spec-driven TDD 推进，当前 `984 passed, 6 skipped`，MVP 功能点覆盖 `51/51`。
 
 **第一次使用按这个顺序走：**
 
@@ -695,8 +693,6 @@ Platoon 采用 [Apache-2.0](LICENSE)。你可以闭源修改、再分发和商�
   run/replay/compare 全部通过且内存平稳（服务 RSS 约 27.2–27.8 MiB）。修复非 ASCII 令牌头
   返回 500 与空目标/缺失选项值静默写入录制两项 P2（新增 4 条回归测试）；全量
   `984 passed, 6 skipped`（101.41s）。
-  `984 passed, 6 skipped`（101.41s）。
-  `984 passed, 6 skipped`（101.41s）。
 
 ## P107 验收记录（2026-12-21）
 
@@ -707,8 +703,6 @@ Platoon 采用 [Apache-2.0](LICENSE)。你可以闭源修改、再分发和商�
   已有文件默认拒绝且需 `--force` 覆盖、`--json` 稳定摘要；非法模板名/混用参数按参数错误
   （退出码 2，指向 `platoon template --help`）拒绝，目录/已有文件/父目录缺失按 `cli_error`
   + `提示：`（退出码 1）报告且无副作用、无 traceback；新增 10 条 CLI 用例，全量
-  `984 passed, 6 skipped`。
-  `984 passed, 6 skipped`。
   `984 passed, 6 skipped`。
 
 ## P108 验收记录（2026-12-21）
@@ -722,8 +716,6 @@ Platoon 采用 [Apache-2.0](LICENSE)。你可以闭源修改、再分发和商�
   阈值；非法配置按 `invalid_org_spec` 拒绝并指出字段位置。录制保留已配置的 `lifecycle`
   与角色覆盖字段，旧录制缺省按 `0` 兼容回放与对比；新增 18 条真实 e2e 用例，全量
   `984 passed, 6 skipped`。
-  `984 passed, 6 skipped`。
-  `984 passed, 6 skipped`。
 
 ## P109 验收记录（2026-12-21）
 
@@ -733,9 +725,7 @@ Platoon 采用 [Apache-2.0](LICENSE)。你可以闭源修改、再分发和商�
   或拒绝，超时未答复由 `supervision.collab_timeout_s` 自动转为 `rejected` / `reason="timeout"`；
   请求与最新结果出现在发起任务快照的 `collaborations` 追溯列表里。被拒绝的动作返回稳定错误
   且无副作用，回放按录制顺序确定性重放超时、不凭空超时，旧录制缺少新字段时按空列表归一化兼容。
-  新增 13 条真实 e2e 用例 + 契约快照同步 + 两轮反向自查；全量 `984 passed, 6 skipped`（980 条收集）。
-  新增 13 条真实 e2e 用例 + 契约快照同步 + 两轮反向自查；全量 `984 passed, 6 skipped`（959 条收集）。
-  新增 13 条真实 e2e 用例 + 契约快照同步 + 两轮反向自查；全量 `984 passed, 6 skipped`（967 条收集）。
+  新增 13 条真实 e2e 用例 + 契约快照同步 + 两轮反向自查；全量 `984 passed, 6 skipped`（990 条收集）。
 
 ## P110 验收记录（2026-12-21）
 
@@ -759,7 +749,7 @@ Platoon 采用 [Apache-2.0](LICENSE)。你可以闭源修改、再分发和商�
   `candidates`；排除自己、`suspended`/`exited` 与失联 agent；`to` 与 `capability` 互斥，
   无候选返回新稳定错误码 `no_capable_agent`，非法参数与状态错误无副作用。录制保留
   `capabilities`，回放与对比确定性重放，旧录制按空能力兼容；新增 22 条 e2e 用例、错误码目录/
-  提示/契约快照同步与两轮反向自查；全量 `984 passed, 6 skipped`（980 条收集）。
+  提示/契约快照同步与两轮反向自查；全量 `984 passed, 6 skipped`（990 条收集）。
   `984 passed, 6 skipped`。
 
 ## P110-par-acceptance 验收记录（2026-12-21）

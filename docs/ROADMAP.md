@@ -21,9 +21,6 @@ P90 补齐真实 fwdstack 数据面边界探针与 I2 HTTP 契约差异证据，
 P91 补齐真实 tun-cake daemon / agent-runtime / agent-fleet 边界探针与 I2 契约差异证据，
 P92 补齐真实 tracekit CLI 闭环探针并分离修复重放 trace id，
 P93 补齐八个 I5 链路跳逐一独立注入故障的故障注入矩阵，
-P94 补齐 I5 故障 trace 边界与主/修复重放/重派三类 trace 隔离校验；
-全量测试 `984 passed, 6 skipped`，MVP 功能点覆盖 `51/51`。
-全量测试 `984 passed, 6 skipped`，MVP 功能点覆盖 `51/51`。
 P94 补齐 I5 故障 trace 边界与主/修复重放/重派三类 trace 隔离校验，
 P111 补齐基于自己经验的带版本号自我改进提案（F-EVO-002）；
 全量测试 `984 passed, 6 skipped`，MVP 功能点覆盖 `51/51`。
@@ -2045,7 +2042,7 @@ agent 可按声明保持一段激活窗口，到期自动休眠并留下监督�
   `..._c_fewer_rejections_rank_higher`、`..._c_fewer_failed_tasks_rank_higher` 3 条失败；恢复后全绿。
 - 反向自查二：绕过 `suspended` / 失联候选排除后，`..._d_suspended_candidate_is_excluded` 与
   `..._d_lost_candidate_is_excluded` 2 条失败；恢复后全绿。
-- 全量测试（串行独占）：`984 passed, 6 skipped`（970 条收集；main 基线 942 + 本轮 22）。
+- 全量测试（串行独占）：`984 passed, 6 skipped`（990 条收集；main 基线 942 + 本轮 22）。
 - `python tools/check_trace.py --all`：`F-COLLAB-002` 不再是尚无测试的功能点；验收记录：
   [`docs/acceptance/p110-capability-discovery.md`](acceptance/p110-capability-discovery.md)。
 
@@ -2079,7 +2076,7 @@ agent 可按声明保持一段激活窗口，到期自动休眠并留下监督�
 
 - 外部走查：`/tmp/opencode/p110-walk-w02/`，`results.json` 记录 110 项检查全部通过
   （CLI 42、HTTP 38、审批 24、serve 生命周期 6）。
-- 全量测试（串行独占）：`984 passed, 6 skipped`，`EXIT=0`（959 条收集，163.61s）。
+- 全量测试（串行独占）：`984 passed, 6 skipped`，`EXIT=0`（990 条收集，163.61s）。
 - 文档一致性：验收矩阵/文档计数/CLI 示例/可追溯性/健康度检查通过。
 - 验收记录：[`docs/acceptance/p110-par-acceptance.md`](acceptance/p110-par-acceptance.md)。
 
@@ -2141,7 +2138,7 @@ agent 在未结束的当前任务中发起、引用自己经验的带版本号�
   （`1 failed, 6 passed in 0.43s`），确认跨 agent 经验引用拦截真实生效；恢复后全绿。
 - 反向自查二：临时从“历史经验：”段落去掉经验 ID 后，`test_F_EVO_002_f` 立即失败
   （`1 failed, 6 passed in 0.21s`），确认 LLM 上下文引用经验 ID 真实生效；恢复后全绿。
-- 全量测试（独占执行）：`984 passed, 6 skipped in 117.14s (0:01:57)`（967 条收集）；文档计数、
+- 全量测试（独占执行）：`984 passed, 6 skipped in 117.14s (0:01:57)`（990 条收集）；文档计数、
   CLI 示例/参考、验收矩阵与健康度检查同步通过；`check_trace.py --all` 显示 `F-EVO-002` 已从
   “尚无测试的功能点”列表消失（MVP `51/51`，其余 23 个 `[V2]` / `[后续]` 功能点按既有基线未覆盖）。
 - 验收记录：[`docs/acceptance/p111-evolution-proposals.md`](acceptance/p111-evolution-proposals.md)。

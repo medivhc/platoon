@@ -727,7 +727,7 @@ Platoon 采用 [Apache-2.0](LICENSE)。你可以闭源修改、再分发和商�
   且无副作用，回放按录制顺序确定性重放超时、不凭空超时，旧录制缺少新字段时按空列表归一化兼容。
   新增 13 条真实 e2e 用例 + 契约快照同步 + 两轮反向自查；全量 `984 passed, 6 skipped`（990 条收集）。
 
-## P110 验收记录（2026-12-21）
+## P110 验收记录（2026-12-21）· 经验沉淀
 
 - [P110 经验沉淀](docs/acceptance/p110-experience-deposition.md)：
   任务成功完成、交付被打回或失败时，任务状态机确定性地向执行方 agent 的经验库追加一条
@@ -739,7 +739,7 @@ Platoon 采用 [Apache-2.0](LICENSE)。你可以闭源修改、再分发和商�
   同一份经验库且录制格式保持 `version=1`；新增 10 条 e2e/契约/CLI 用例，全量
   `984 passed, 6 skipped`。
 
-## P110 验收记录（2026-12-21）
+## P110 验收记录（2026-12-21）· 按能力找人
 
 - [P110 按能力找人](docs/acceptance/p110-capability-discovery.md)：
   `F-COLLAB-002` 从零补齐：角色可在组织声明中声明可选 `capabilities` 标签（非列表、空字符串、
@@ -750,7 +750,6 @@ Platoon 采用 [Apache-2.0](LICENSE)。你可以闭源修改、再分发和商�
   无候选返回新稳定错误码 `no_capable_agent`，非法参数与状态错误无副作用。录制保留
   `capabilities`，回放与对比确定性重放，旧录制按空能力兼容；新增 22 条 e2e 用例、错误码目录/
   提示/契约快照同步与两轮反向自查；全量 `984 passed, 6 skipped`（990 条收集）。
-  `984 passed, 6 skipped`。
 
 ## P110-par-acceptance 验收记录（2026-12-21）
 
@@ -761,7 +760,6 @@ Platoon 采用 [Apache-2.0](LICENSE)。你可以闭源修改、再分发和商�
   远程 CLI 审批继续/取消、SIGTERM 优雅退出与录制导出回放；走查发现的 P3
   `supervision.collab_timeout_s: .nan` 非有限数值边界已在同一分支修复并补 1 条 e2e 回归，
   全量 `984 passed, 6 skipped`。
-  `984 passed, 6 skipped`。
 
 ## P111 验收记录（2026-12-21）
 
